@@ -176,7 +176,22 @@ class AuditTests(Base):
         self.assertEqual(code, 1)
         self.assertEqual([row['check'] for row in doc['rows']], ['prompt-shape'])
 
-    def test_clean_tracked_prompt_symlink_uses_target_mtime(self):
+    def test_git_history_matches_prompt_path_literally(self):
+        root = self.dir / 'clean-local'
+        old = root / 'lanes/W12-x.md'
+        old.write_text('# not shaped\n')
+        subprocess.run(['git', 'init', '-q'], cwd=root, env=GIT_ENV, check=True)
+        subprocess.run(['git', 'add', '.'], cwd=root, env=GIT_ENV, check=True)
+        subprocess.run(['git', 'commit', '-q', '-m', 'old prompt'], cwd=root,
+                       env=dated_git_env(), check=True)
+        recent = root / 'lanes/W12-[x].md'
+        recent.write_text('# malformed new prompt\n')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
+                         [('clean-local/lanes/W12-[x].md', 'prompt-shape')])
+
+    def test_clean_tracked_prompt_symlink_uses_git_history(self):
         root = self.dir / 'clean-local'
         subprocess.run(['git', 'init', '-q'], cwd=root, env=GIT_ENV, check=True)
         target = self.tmp / 'target-prompt.md'
@@ -188,12 +203,10 @@ class AuditTests(Base):
                        env=dated_git_env(), check=True)
         stamp = dt.datetime(2026, 11, 28, 12, tzinfo=dt.timezone.utc).timestamp()
         os.utime(target, (stamp, stamp))
-        code, doc = self.audit('clean-local')
-        self.assertEqual(code, 1)
-        self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
-                         [('clean-local/lanes/W14-linked.md', 'prompt-shape')])
+        self.assertEqual(self.audit('clean-local'), (0, {'version': 1, 'date': TODAY,
+                                                         'notes': [], 'rows': []}))
 
-    def test_ignored_prompt_uses_local_mtime_instead_of_old_git_history(self):
+    def test_ignored_prompt_uses_old_git_history_instead_of_clone_mtime(self):
         root = self.dir / 'clean-local'
         prompt = root / 'lanes/W16-ignored.md'
         prompt.write_text('# previously tracked\n')
@@ -210,10 +223,8 @@ class AuditTests(Base):
         prompt.write_text('# malformed local prompt\n')
         stamp = dt.datetime(2026, 11, 28, 12, tzinfo=dt.timezone.utc).timestamp()
         os.utime(prompt, (stamp, stamp))
-        code, doc = self.audit('clean-local')
-        self.assertEqual(code, 1)
-        self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
-                         [('clean-local/lanes/W16-ignored.md', 'prompt-shape')])
+        self.assertEqual(self.audit('clean-local'), (0, {'version': 1, 'date': TODAY,
+                                                         'notes': [], 'rows': []}))
 
     def test_dangling_prompt_symlink_is_reported_without_crashing(self):
         link = self.dir / 'clean-local/lanes/W15-dangling.md'
