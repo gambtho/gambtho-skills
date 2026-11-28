@@ -490,6 +490,22 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(calls[1][:7], ['lane', 'wait', '--all', '--by', 'sample-coord',
                                         '--cursor', 'baseline'])
 
+    def test_quiet_changes_advance_cursor_without_waking(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, _, cursor_path, calls = self.run_watch([
+                {'out': self.result('baseline')},
+                {'out': self.result('working-cursor', [self.row(state='working'),
+                                                       self.row(lane='example-8', task='Start watch',
+                                                                state='starting')])},
+                {'out': self.result('unknown-cursor', [self.row(state='unknown')])},
+            ], max_hours=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout.getvalue(), 'example-7 | Ship watch | unknown | inspect status\n')
+        self.assertEqual(cursor_path.read_text(), 'unknown-cursor\n')
+        self.assertEqual(len(calls), 3)
+        self.assertIn('--cursor', calls[2])
+        self.assertIn('working-cursor', calls[2])
+
     def test_failed_wait_retries_after_thirty_seconds(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO):
             code, sleeps, _, calls = self.run_watch([

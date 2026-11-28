@@ -49,6 +49,8 @@ REVIEW_PR_LIMIT = 200
 WATCH_TIMEOUT = 1800
 WATCH_RETRY_SECONDS = 30
 WATCH_DEFAULT_HOURS = 6
+WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
+                               'stopped', 'failed', 'unknown'))
 INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
 
 
@@ -541,6 +543,8 @@ def watch_lines(rows: list) -> list[str]:
                 not isinstance(row.get(key), str) or not row[key].strip()
                 for key in ('lane', 'task', 'state')):
             raise ValueError('lane wait returned an invalid changed row')
+        if row['state'] not in WATCH_WAKE_STATES:
+            continue
         lines.append(' | '.join((one_line(row['lane']), one_line(row['task']),
                                  one_line(row['state']), one_line(short_need(row)))))
     return lines
