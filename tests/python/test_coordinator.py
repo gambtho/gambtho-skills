@@ -176,6 +176,21 @@ class AuditTests(Base):
         self.assertEqual(code, 1)
         self.assertEqual([row['check'] for row in doc['rows']], ['prompt-shape'])
 
+    def test_git_history_matches_prompt_path_literally(self):
+        root = self.dir / 'clean-local'
+        old = root / 'lanes/W12-x.md'
+        old.write_text('# not shaped\n')
+        subprocess.run(['git', 'init', '-q'], cwd=root, env=GIT_ENV, check=True)
+        subprocess.run(['git', 'add', '.'], cwd=root, env=GIT_ENV, check=True)
+        subprocess.run(['git', 'commit', '-q', '-m', 'old prompt'], cwd=root,
+                       env=dated_git_env(), check=True)
+        recent = root / 'lanes/W12-[x].md'
+        recent.write_text('# malformed new prompt\n')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
+                         [('clean-local/lanes/W12-[x].md', 'prompt-shape')])
+
     def test_clean_tracked_prompt_symlink_uses_git_history(self):
         root = self.dir / 'clean-local'
         subprocess.run(['git', 'init', '-q'], cwd=root, env=GIT_ENV, check=True)

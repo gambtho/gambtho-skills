@@ -218,7 +218,8 @@ def prompt_date(root: pathlib.Path, path: pathlib.Path, today: dt.date) -> dt.da
         if repository.returncode != 0 or repository.stdout.strip() != 'true':
             return filesystem_date(path)
         inside_repository = True
-        commit = subprocess.run(['git', '-C', str(root), 'log', '-1', '--format=%ct', '--', str(relative)],
+        commit = subprocess.run(['git', '--literal-pathspecs', '-C', str(root), 'log', '-1',
+                                 '--format=%ct', '--', str(relative)],
                                 capture_output=True, text=True, timeout=TIMEOUT,
                                 stdin=subprocess.DEVNULL, env=git_environment(), check=False)
         if commit.returncode == 0 and commit.stdout.strip().isdigit():
