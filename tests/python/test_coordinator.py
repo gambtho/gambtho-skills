@@ -440,6 +440,7 @@ sys.exit(response.get('exit', 0))
                'XDG_CACHE_HOME': str(self.tmp / 'cache')}
         now = [0.0]
         sleeps = []
+        self.watch_timeouts = []
 
         def clock():
             return now[0]
@@ -449,6 +450,7 @@ sys.exit(response.get('exit', 0))
             now[0] += seconds
 
         def run(command, **kwargs):
+            self.watch_timeouts.append(kwargs['timeout'])
             result = subprocess.run(command, **kwargs)
             now[0] += advance
             return result
@@ -484,6 +486,7 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(cursor_path.read_text(), 'changed\n')
         self.assertNotIn('--cursor', calls[0])
         self.assertEqual(calls[0][-3:], ['--timeout', '0', '--json'])
+        self.assertEqual(self.watch_timeouts[0], 30)
         self.assertEqual(calls[1][:7], ['lane', 'wait', '--all', '--by', 'sample-coord',
                                         '--cursor', 'baseline'])
 

@@ -583,7 +583,8 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         if cursor:
             command[5:5] = ['--cursor', cursor]
         try:
-            result = run(command, capture_output=True, text=True, timeout=max(1, int(left) + 30),
+            result = run(command, capture_output=True, text=True,
+                         timeout=max(0.001, min(left, timeout + WATCH_RETRY_SECONDS)),
                          stdin=subprocess.DEVNULL, env=env, check=False)
             if result.returncode != 0:
                 if cursor and invalid_wait_cursor(result.stderr):
