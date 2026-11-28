@@ -156,7 +156,8 @@ folder (`~/<project>-local/`) the name is optional, and with several, ask. Comma
 budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [shared checker](references/morning.md)),
 grant no authority, and a failed check is **unknown**, never clean.
 
-**Coordinate:** read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING;
+**Coordinate:** keep `scripts/coordinator.py watch --by <coordinator-id>` running as the
+base rule requires. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING;
 run the pick-up test and repair STATE if it fails; if the drift report is missing, older
 than the last STATE commit or about 18 hours old, run the drift check; run the morning
 sweep; flag `weekly <project>` if `Last weekly pass:` is missing or over 7 days old (don't
