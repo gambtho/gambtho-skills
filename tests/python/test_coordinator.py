@@ -506,6 +506,12 @@ sys.exit(response.get('exit', 0))
         self.assertIn('--cursor', calls[2])
         self.assertIn('working-cursor', calls[2])
 
+    def test_output_uses_public_label_instead_of_internal_lane_name(self):
+        module = self.load()
+        self.assertEqual(
+            module.watch_lines([self.row(lane='example-7', label='W539', state='done')]),
+            ['W539 | Ship watch | done | inspect report'])
+
     def test_failed_wait_retries_after_thirty_seconds(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO):
             code, sleeps, _, calls = self.run_watch([
@@ -543,20 +549,19 @@ sys.exit(response.get('exit', 0))
         self.assertIn('example-7', stdout.getvalue())
         self.assertEqual(cursor_path.read_text(), 'changed\n')
 
-    def test_invalid_saved_cursor_is_replaced_after_retry_delay(self):
-        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO):
+    def test_invalid_saved_cursor_exits_for_status_inspection(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
             code, sleeps, cursor_path, calls = self.run_watch([
                 {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
-                {'out': self.result('baseline')},
-                {'out': self.result('changed', [self.row(state='done')])},
             ], max_hours=1, initial_cursor='old')
-        self.assertEqual(code, 0)
-        self.assertEqual(sleeps, [30])
-        self.assertIn('--cursor', calls[0])
-        self.assertNotIn('--cursor', calls[1])
-        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [])
+        self.assertIn('watch cursor expired', stdout.getvalue())
+        self.assertIn('inspect current lane status', stdout.getvalue())
+        self.assertFalse(cursor_path.exists())
+        self.assertEqual(len(calls), 1)
 
-    def test_invalid_cursor_unlink_failure_still_allows_rebaseline(self):
+    def test_invalid_cursor_unlink_failure_still_wakes_coordinator(self):
         original_unlink = pathlib.Path.unlink
 
         def unlink(path, *args, **kwargs):
@@ -565,16 +570,17 @@ sys.exit(response.get('exit', 0))
             return original_unlink(path, *args, **kwargs)
 
         with mock.patch.object(pathlib.Path, 'unlink', new=unlink), \
-                mock.patch('sys.stdout', new_callable=__import__('io').StringIO):
+                mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout, \
+                mock.patch('sys.stderr', new_callable=__import__('io').StringIO) as stderr:
             code, sleeps, cursor_path, calls = self.run_watch([
                 {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
-                {'out': self.result('baseline')},
-                {'out': self.result('changed', [self.row(state='done')])},
             ], max_hours=1, initial_cursor='old')
-        self.assertEqual(code, 0)
-        self.assertEqual(sleeps, [30])
-        self.assertNotIn('--cursor', calls[1])
-        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [])
+        self.assertIn('watch cursor expired', stdout.getvalue())
+        self.assertIn('cannot clear watch cursor', stderr.getvalue())
+        self.assertEqual(cursor_path.read_text(), 'old\n')
+        self.assertEqual(len(calls), 1)
 
     def test_max_hours_message_tells_coordinator_to_restart(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:

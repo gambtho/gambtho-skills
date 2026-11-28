@@ -543,9 +543,12 @@ def watch_lines(rows: list) -> list[str]:
                 not isinstance(row.get(key), str) or not row[key].strip()
                 for key in ('lane', 'task', 'state')):
             raise ValueError('lane wait returned an invalid changed row')
+        label = row.get('label', row['lane'])
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError('lane wait returned an invalid changed row label')
         if row['state'] not in WATCH_WAKE_STATES:
             continue
-        lines.append(' | '.join((one_line(row['lane']), one_line(row['task']),
+        lines.append(' | '.join((one_line(label), one_line(row['task']),
                                  one_line(row['state']), one_line(short_need(row)))))
     return lines
 
@@ -592,11 +595,13 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                          stdin=subprocess.DEVNULL, env=env, check=False)
             if result.returncode != 0:
                 if cursor and invalid_wait_cursor(result.stderr):
+                    print('watch cursor expired; inspect current lane status, then restart '
+                          '`coordinator.py watch`.', file=stdout)
                     try:
                         cursor_path.unlink()
-                    except OSError:
-                        pass
-                    cursor, first = '', True
+                    except OSError as error:
+                        print(f'cannot clear watch cursor {cursor_path}: {error}', file=stderr)
+                    return 1
                 raise ValueError('lane wait failed')
             document = json.loads(result.stdout)
             if not isinstance(document, dict):
