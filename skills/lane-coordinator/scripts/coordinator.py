@@ -199,28 +199,34 @@ def git_environment() -> dict[str, str]:
     return env
 
 
-def prompt_date(root: pathlib.Path, path: pathlib.Path) -> dt.date:
-    """Use Git age for clean tracked prompts; fall back to mtime for local changes."""
-    if path.is_symlink():
-        try:
-            modified = path.stat().st_mtime
-        except OSError:
-            modified = path.lstat().st_mtime
-        return dt.datetime.fromtimestamp(modified, dt.timezone.utc).date()
-    relative = path.relative_to(root)
+def filesystem_date(path: pathlib.Path) -> dt.date:
     try:
-        status = subprocess.run(['git', '-C', str(root), 'status', '--porcelain', '--untracked-files=all',
-                                 '--ignored', '--', str(relative)], capture_output=True, text=True, timeout=TIMEOUT,
-                                stdin=subprocess.DEVNULL, env=git_environment(), check=False)
-        if status.returncode == 0 and not status.stdout.strip():
-            commit = subprocess.run(['git', '-C', str(root), 'log', '-1', '--format=%ct', '--', str(relative)],
+        modified = path.stat().st_mtime
+    except OSError:
+        modified = path.lstat().st_mtime
+    return dt.datetime.fromtimestamp(modified, dt.timezone.utc).date()
+
+
+def prompt_date(root: pathlib.Path, path: pathlib.Path, today: dt.date) -> dt.date:
+    """Use the last Git commit for prompts; use filesystem age outside a repository."""
+    relative = path.relative_to(root)
+    inside_repository = False
+    try:
+        repository = subprocess.run(['git', '-C', str(root), 'rev-parse', '--is-inside-work-tree'],
                                     capture_output=True, text=True, timeout=TIMEOUT,
                                     stdin=subprocess.DEVNULL, env=git_environment(), check=False)
-            if commit.returncode == 0 and commit.stdout.strip().isdigit():
-                return dt.datetime.fromtimestamp(int(commit.stdout.strip()), dt.timezone.utc).date()
+        if repository.returncode != 0 or repository.stdout.strip() != 'true':
+            return filesystem_date(path)
+        inside_repository = True
+        commit = subprocess.run(['git', '--literal-pathspecs', '-C', str(root), 'log', '-1',
+                                 '--format=%ct', '--', str(relative)],
+                                capture_output=True, text=True, timeout=TIMEOUT,
+                                stdin=subprocess.DEVNULL, env=git_environment(), check=False)
+        if commit.returncode == 0 and commit.stdout.strip().isdigit():
+            return dt.datetime.fromtimestamp(int(commit.stdout.strip()), dt.timezone.utc).date()
     except (OSError, subprocess.TimeoutExpired, ValueError):
-        pass
-    return dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc).date()
+        return today if inside_repository else filesystem_date(path)
+    return today
 
 
 def is_placeholder(value: str) -> bool:
@@ -320,7 +326,7 @@ class Audit:
         for path in sorted(lanes.glob('*.md')) if lanes.is_dir() else []:
             if not PROMPT_NAME.match(path.name) or re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
                 continue
-            if prompt_date(root, path) < cutoff:
+            if prompt_date(root, path, self.today) < cutoff:
                 continue
             lines = (read(path) or '').splitlines()
             found = [next((n for n, line in enumerate(lines, 1) if line.strip() == heading), None)
