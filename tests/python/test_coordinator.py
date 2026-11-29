@@ -610,6 +610,76 @@ sys.exit(response.get('exit', 0))
         self.assertIn('lane wait timed out after 600 s three times; check `lane status`',
                       stdout.getvalue())
 
+    def test_warning_before_json_does_not_count_as_bad_json(self):
+        document = json.dumps(self.result('baseline'))
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'raw': 'lane: warning: worker is asleep\n' + document},
+                {'out': self.result('changed', [self.row(state='done')])},
+            ], max_hours=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn('bad JSON', stdout.getvalue())
+
+    def test_nonzero_text_failure_reports_and_logs_captured_output(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'raw': 'worker output ' + ('x' * 500),
+                 'err': 'worker stderr ' + ('y' * 500), 'exit': 2},
+            ] * 3, max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [30, 30])
+        self.assertEqual(len(calls), 3)
+        self.assertIn('lane wait exited 2 three times', stdout.getvalue())
+        self.assertIn('rc=2', stdout.getvalue())
+        self.assertIn('worker output ', stdout.getvalue())
+        self.assertIn('worker stderr ', stdout.getvalue())
+        failure_logs = list(cursor_path.parent.glob('*.failures.log'))
+        self.assertEqual(len(failure_logs), 1)
+        saved = json.loads(failure_logs[0].read_text())
+        self.assertEqual(saved['exit_code'], 2)
+        self.assertLessEqual(len(saved['stdout'].encode()), 400)
+        self.assertLessEqual(len(saved['stderr'].encode()), 400)
+
+    def test_failure_diagnostics_do_not_claim_an_unwritten_log(self):
+        module = self.load()
+        original = module.write_watch_cursor
+
+        def fail_log(path, value):
+            if path.suffixes[-2:] == ['.failures', '.log']:
+                raise PermissionError('read-only cache')
+            return original(path, value)
+
+        with mock.patch.dict(os.environ, {'XDG_CACHE_HOME': str(self.tmp / 'cache')}, clear=False), \
+                mock.patch.object(module, 'write_watch_cursor', new=fail_log), \
+                mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout, \
+                mock.patch('sys.stderr', new_callable=__import__('io').StringIO) as stderr:
+            code = module.run_watch(types.SimpleNamespace(by='sample-coord', max_hours=1),
+                                    clock=iter([0, 0, 0, 0, 0, 0, 0, 0]).__next__,
+                                    sleep=lambda _: None,
+                                    run=lambda *args, **kwargs: subprocess.CompletedProcess(
+                                        args[0], 0, 'not-json', 'diagnostic'),
+                                    env=os.environ, stdout=stdout, stderr=stderr)
+        self.assertEqual(code, 1)
+        self.assertNotIn(' log=', stdout.getvalue())
+        self.assertIn('cannot save watch failure log', stderr.getvalue())
+
+    def test_bad_json_reports_and_logs_captured_output(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, _, cursor_path, _ = self.run_watch([
+                {'raw': 'warning\nnot-json', 'err': 'lane diagnostic', 'exit': 0},
+            ] * 3, max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
+        self.assertIn('rc=0', stdout.getvalue())
+        failure_log = cursor_path.with_suffix('.failures.log')
+        self.assertTrue(failure_log.exists())
+        saved = json.loads(failure_log.read_text())
+        self.assertEqual(saved['stdout'][:400], 'warning\nnot-json')
+        self.assertEqual(saved['stderr'], 'lane diagnostic')
+
     def test_three_consecutive_nonzero_exits_or_bad_json_exit_loudly(self):
         cases = (
             ({'out': {}, 'err': 'temporary failure', 'exit': 2}, 'lane wait exited 2 three times'),

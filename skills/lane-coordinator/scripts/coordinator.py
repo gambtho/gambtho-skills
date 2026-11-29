@@ -598,6 +598,39 @@ def invalid_wait_cursor(error: str) -> bool:
     return bool(re.search(r'Cursor (?:not recognized|belongs to)', error, re.I))
 
 
+def parse_wait_document(text: str) -> dict:
+    """Parse the final JSON object, allowing human-readable lines before it."""
+    decoder = json.JSONDecoder()
+    for start in reversed([match.start() for match in re.finditer(r'\{', text)]):
+        try:
+            document, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(document, dict) and not text[end:].strip():
+            return document
+    raise json.JSONDecodeError('no final JSON object', text, 0)
+
+
+def output_preview_bytes(value: str) -> str:
+    return value.encode('utf-8', 'backslashreplace')[:400].decode('utf-8', 'replace')
+
+
+def record_wait_failure(cursor_path: pathlib.Path, result, reason: str, stderr) -> str:
+    stdout = output_preview_bytes(result.stdout)
+    error = output_preview_bytes(result.stderr)
+    detail = (f'rc={result.returncode} stdout[400]={json.dumps(stdout, ensure_ascii=True)} '
+              f'stderr[400]={json.dumps(error, ensure_ascii=True)}')
+    log_path = cursor_path.with_suffix('.failures.log')
+    record = {'reason': reason, 'exit_code': result.returncode,
+              'stdout': stdout, 'stderr': error}
+    try:
+        write_watch_cursor(log_path, json.dumps(record, ensure_ascii=True).rstrip('\n'))
+    except OSError as exc:
+        print(f'cannot save watch failure log {log_path}: {exc}', file=stderr)
+        return detail
+    return detail + f' log={log_path}'
+
+
 def save_watch_cursor(path: pathlib.Path, cursor: str, stderr) -> bool:
     try:
         write_watch_cursor(path, cursor)
@@ -636,6 +669,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         grace = WATCH_SUBPROCESS_GRACE_SECONDS if first else WATCH_RETRY_SECONDS
         subprocess_timeout = max(0.001, min(left, timeout + grace))
         failure = None
+        failure_detail = None
         try:
             result = run(command, capture_output=True, text=True, encoding='utf-8',
                          timeout=subprocess_timeout,
@@ -654,9 +688,10 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     failure_causes.clear()
                     continue
                 failure = f'lane wait exited {result.returncode}'
+                failure_detail = record_wait_failure(cursor_path, result, failure, stderr)
             else:
                 try:
-                    document = json.loads(result.stdout)
+                    document = parse_wait_document(result.stdout)
                     if not isinstance(document, dict):
                         raise ValueError('lane wait did not return an object')
                     next_cursor = document.get('cursor')
@@ -671,6 +706,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                         lines = []
                 except (json.JSONDecodeError, RecursionError, UnicodeError, ValueError, TypeError):
                     failure = 'lane wait returned bad JSON'
+                    failure_detail = record_wait_failure(cursor_path, result, failure, stderr)
         except subprocess.TimeoutExpired:
             failure = f'lane wait timed out after {subprocess_timeout:g} s'
         except UnicodeError:
@@ -687,7 +723,10 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     summary = f'{failure} three times'
                 else:
                     summary = f'lane wait failed three times (last failure: {failure})'
-                print(f'{summary}; check `lane status`.', file=stdout)
+                print(f'{summary}; check `lane status`.', end='', file=stdout)
+                if failure_detail:
+                    print(f' {failure_detail}', end='', file=stdout)
+                print(file=stdout)
                 return 1
             left = deadline - clock()
             if left > 0:
