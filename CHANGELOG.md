@@ -3,6 +3,21 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.3] - 2026-11-29
+
+### Changed
+
+- Lane coordination now uses the bundled `lane` worker workflow only. Legacy Herdr
+  launch, messaging and handoff support was removed. Finished or blocked lanes write
+  one report; a handoff is only for a paused lane that another session must resume.
+  Held instructions are delivered through `lane instruct` before outward steps. (#16)
+
+### Fixed
+
+- `coordinator.py watch` allows a slow first `lane wait` read to save its cursor, then
+  exits loudly after three consecutive failed reads instead of retrying silently for
+  hours. Invalid output cannot poison the saved cursor. (#15)
+
 ## [0.3.2] - 2026-11-29
 
 ### Added
