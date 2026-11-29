@@ -130,8 +130,20 @@ class AuditTests(Base):
 
     def test_audit_accepts_read_only_legacy_archive_references(self):
         state = self.dir / 'clean-local/STATE.md'
+        original = state.read_text()
+        for instruction in (
+                'Existing `CLOSED-*.md` files are read-only legacy history.',
+                'Never store new rows in `CLOSED-2026-11.md`.',
+                'Do not save or put new rows in `CLOSED-2026-11.md`.'):
+            with self.subTest(instruction=instruction):
+                state.write_text(original + f'\n- {instruction}\n')
+                code, doc = self.audit('clean-local')
+                self.assertEqual((code, doc['rows']), (0, []))
+
+    def test_audit_accepts_copying_legacy_history_into_canonical_archive(self):
+        state = self.dir / 'clean-local/STATE.md'
         state.write_text(state.read_text() +
-                         '\n- Existing `CLOSED-*.md` files are read-only legacy history.\n')
+                         '\n- Copy existing rows from `CLOSED-2026-11.md` to `STATE-archive.md`.\n')
         code, doc = self.audit('clean-local')
         self.assertEqual((code, doc['rows']), (0, []))
 
@@ -444,7 +456,8 @@ class RoutineTests(Base):
         self.assertIn('| `drifted-local/STATE.md:15` | stale-fact |', result.stdout)
         self.assertIn('- line 3 (39d, generic ?): 2026-10-20: told the human', result.stdout)
         self.assertIn('- line 4 (2d, generic y)', result.stdout)
-        self.assertIn('STATE.md:16: W11', result.stdout)
+        self.assertNotIn('Archive candidates', result.stdout)
+        self.assertNotIn('STATE.md:16: W11', result.stdout)
         self.assertEqual(json.loads(out.read_text())['date'], TODAY)
 
 
@@ -723,6 +736,19 @@ sys.exit(response.get('exit', 0))
         self.assertIn('--cursor', calls[0])
         self.assertNotIn('--cursor', calls[1])
         self.assertIn('baseline', calls[2])
+
+    def test_invalid_cursor_recovery_wakes_on_actionable_baseline(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
+                {'out': self.result('baseline', [self.row(state='done')])},
+                {'out': self.result('changed', [self.row(state='done')])},
+            ], max_hours=1, initial_cursor='old')
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [])
+        self.assertIn('example-7 | Ship watch | done | inspect report', stdout.getvalue())
+        self.assertEqual(cursor_path.read_text(), 'baseline\n')
+        self.assertEqual(len(calls), 2)
 
     def test_invalid_cursor_unlink_failure_still_recovers(self):
         original_unlink = pathlib.Path.unlink

@@ -54,12 +54,15 @@ WATCH_DEFAULT_HOURS = 6
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
 INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
-LEGACY_ARCHIVE = re.compile(r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md', re.I)
-ARCHIVE_WRITE = re.compile(
-    r'\b(?:append|archive|copy|create|fold|migrate|move|save|store|write|put)\b', re.I)
+LEGACY_ARCHIVE_TEXT = r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md'
+LEGACY_ARCHIVE = re.compile(LEGACY_ARCHIVE_TEXT, re.I)
+ARCHIVE_VERBS = r'append|archive|copy|create|fold|migrate|move|put|save|store|write'
+LEGACY_ARCHIVE_WRITE = re.compile(
+    rf'\b(?:{ARCHIVE_VERBS})\b(?:[^.;\n]{{0,120}}?\b(?:to|into|in)\s+|\s+)[`"]?'
+    rf'({LEGACY_ARCHIVE_TEXT})', re.I)
 ARCHIVE_READ_ONLY = re.compile(
-    r'\b(?:read[- ]only|legacy history|migration input|never (?:append|archive|copy|create|fold|migrate|move|write)|'
-    r'do not (?:append|archive|copy|create|fold|migrate|move|write))\b', re.I)
+    rf'\b(?:read[- ]only|legacy history|migration input|never (?:{ARCHIVE_VERBS})|'
+    rf'do not (?:{ARCHIVE_VERBS}))\b', re.I)
 
 
 def load_morning():
@@ -344,10 +347,10 @@ class Audit:
                 archive_sources[path.relative_to(root).as_posix()] = read(path)
         for name, text in archive_sources.items():
             for number, line in enumerate((text or '').splitlines(), 1):
-                archive_match = LEGACY_ARCHIVE.search(line)
-                if archive_match and ARCHIVE_WRITE.search(line) and not ARCHIVE_READ_ONLY.search(line):
+                archive_write = LEGACY_ARCHIVE_WRITE.search(line)
+                if archive_write and not ARCHIVE_READ_ONLY.search(line):
                     self.add(f'{label}/{name}', number, 'archive-write', owner,
-                             f'directs a new write to {archive_match[0]}; '
+                             f'directs a new write to {archive_write[1]}; '
                              'new entries belong in STATE-archive.md', key=line.strip())
 
         # Shape: STATE, prompts, launch lines.
@@ -616,6 +619,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         print(f'cannot read watch cursor {cursor_path}: {error}', file=stderr)
         return 1
     first = not cursor
+    recovering_cursor = False
     deadline = clock() + args.max_hours * 3600
     failures = 0
     failure_causes = []
@@ -645,6 +649,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                         print(f'cannot clear watch cursor {cursor_path}: {error}', file=stderr)
                     cursor = ''
                     first = True
+                    recovering_cursor = True
                     failures = 0
                     failure_causes.clear()
                     continue
@@ -662,7 +667,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     next_cursor.encode('utf-8')
                     rows = document['rows']
                     lines = watch_lines(rows)
-                    if first:
+                    if first and not recovering_cursor:
                         lines = []
                 except (json.JSONDecodeError, RecursionError, UnicodeError, ValueError, TypeError):
                     failure = 'lane wait returned bad JSON'
@@ -691,9 +696,20 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         failures = 0
         failure_causes.clear()
         if first:
+            if recovering_cursor and lines:
+                try:
+                    for line in lines:
+                        print(line, file=stdout)
+                    stdout.flush()
+                except (BrokenPipeError, OSError):
+                    return 1
+                if not save_watch_cursor(cursor_path, next_cursor, stderr):
+                    return 1
+                return 0
             if not save_watch_cursor(cursor_path, next_cursor, stderr):
                 return 1
             cursor, first = next_cursor, False
+            recovering_cursor = False
             continue
         if lines:
             try:
@@ -788,16 +804,6 @@ def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:
     return asks.run(refs + [ref for ref in bare if ref not in covered], default), None
 
 
-def archive_candidates(root: pathlib.Path) -> list[str]:
-    state = read(root / 'STATE.md') or ''
-    rows = []
-    for number, line in section(state, 'Open lanes'):
-        if line.startswith('|') and not line.startswith('|---') and re.search(
-                r'\b(merged and tried|retired|cleaned up|closed)\b', line, re.I) and 'awaiting try' not in line.lower():
-            rows.append(f'STATE.md:{number}: {line.split("|")[1].strip()}')
-    return rows
-
-
 def friction_lines(root: pathlib.Path, today: dt.date) -> list[str]:
     text = read(root / 'reports' / 'SKILL-FRICTION.md')
     if text is None:
@@ -857,8 +863,6 @@ def routine(args, mode: str) -> int:
             out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
         out.append('\n## Friction lines (retire each: covered, mechanics, generic → the weekly skill PR, one-off)')
         out.extend(friction_lines(root, today))
-        out.append('\n## Archive candidates (never `awaiting try`)')
-        out.extend(archive_candidates(root) or ['none'])
     print('\n'.join(out))
     return 0 if ok else 1
 
@@ -895,7 +899,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for name, text in (('morning', 'lane brief, morning.py sweep, disk, open asks'),
                        ('eod', 'as morning, with morning.py --check --no-save'),
-                       ('weekly', 'as eod, plus audit, friction lines and archive candidates')):
+                       ('weekly', 'as eod, plus audit and friction lines')):
         p = sub.add_parser(name, help=text)
         common(p)
         p.add_argument('--project', action='append', help='lane project for `lane brief` (repeatable)')

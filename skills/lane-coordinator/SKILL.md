@@ -95,8 +95,8 @@ other lanes' context or credentials. A restart elsewhere reuses the same prompt 
 question cards, task closure and archive order. Add the project's policy here:
 
 1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`.
-   Only a try moves an outcome; a closed task with an untried outcome stays `awaiting try`
-   in the outcome table with an owner and next try.
+   Only a try moves an outcome; after closure before a try, its status remains `untried`.
+   Record the pending try, owner and next try date separately from the allowed status values.
 2. Apply [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)
    for tested head, CI revision, size, overlaps and merge order.
 3. **Reply** with the action and owner first, then evidence re-observed now, not copied

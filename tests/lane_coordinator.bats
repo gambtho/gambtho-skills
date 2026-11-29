@@ -189,10 +189,10 @@ assert "off-goal and **stop and ask**" in partner
 for phrase in ("**3 merges in one area**", "overrides it in one word", "log the override",
                "`tried: <how>` or `guess`", "recorded environment limits", "`Decisions in force: D3, D7`"):
     assert phrase in partner, phrase
-for phrase in ("Only a try moves an outcome", "closed task with an untried outcome",
+for phrase in ("Only a try moves an outcome", "after closure before a try",
                "You propose outcome rows and status changes; the human confirms them",
                "If a row's wording or status is in question, ask", "mark stale outcome rows by hand",
-               "`awaiting try`"):
+               "status remains `untried`", "pending try, owner and next try date"):
     assert phrase in main, phrase
 state = read(refs / "state-template.md")
 for phrase in ("## Outcomes (required, 3–7 rows)", "works / partly / doesn't / untried",
@@ -610,7 +610,7 @@ flat = " ".join(text.split())
 assert "**Replace, don't add**" in flat and "each outcome's status and the human's next decision" in flat
 assert "200 lines" not in flat, "STATE budgets are in words"
 for phrase in ("bundled skill's task closure and archive procedure", "closure as outcome acceptance",
-               "within its word budget", "`awaiting try`", "every decision still in force"):
+               "within its word budget", "every decision still in force"):
     assert phrase in flat, phrase
 eod = " ".join(text.split("**End of day:**", 1)[1].split("**Weekly:**", 1)[0].split())
 for phrase in ("drift check", "budget", "step-back paragraph", "tomorrow's first actions",
