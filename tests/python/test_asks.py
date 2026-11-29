@@ -14,7 +14,8 @@ def pr(**fields):
     data = {'url': 'https://github.com/example/project/pull/7', 'state': 'OPEN', 'isDraft': False,
             'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'isInMergeQueue': False, 'mergedAt': None,
             'headRefOid': HEAD, 'commits': {'nodes': [{'commit': {'oid': HEAD, 'committedDate': '2026-11-27T10:00:00Z'}}]},
-            'timelineItems': {'nodes': []}, **fields}
+            'timelineItems': {'nodes': []}, 'reviewThreads': {'nodes': [], 'pageInfo': {'hasNextPage': False}},
+            **fields}
     return {'out': json.dumps({'data': {'repository': {'pullRequest': data}}})}
 
 
@@ -70,6 +71,47 @@ class AsksTests(base.Base):
         self.assertIn('    > nit: rename x', text)
         self.assertIn('    > looks fine', text)
         self.assertNotIn('hidden', text)
+
+    def test_unresolved_review_threads_since_the_last_push_are_reported(self):
+        """Missing thread evidence would hide an unresolved review from a merge decision."""
+        threads = {'nodes': [{'isResolved': False, 'comments': {
+            'nodes': [{'author': {'login': 'alice'}, 'body': 'fix the edge case on Windows',
+                       'createdAt': '2026-11-27T11:30:00Z'}],
+            'pageInfo': {'hasPreviousPage': False}}}],
+            'pageInfo': {'hasNextPage': False}}
+        self.respond_pr(reviewThreads=threads)
+        result = self.asks('example/project#7', '--json')
+        [row] = json.loads(result.stdout)['rows']
+        self.assertEqual(row['unresolved_threads'], [{
+            'author': 'alice', 'created_at': '2026-11-27T11:30:00Z',
+            'excerpt': 'fix the edge case on Windows'}])
+        text = self.asks('example/project#7').stdout
+        self.assertIn('unresolved review threads since the last push: 1', text)
+        self.assertIn('  - alice 2026-11-27T11:30:00Z: fix the edge case on Windows', text)
+
+    def test_terminal_pr_still_reports_unresolved_thread_evidence(self):
+        """A terminal verdict must not erase review evidence that is still relevant to the report."""
+        threads = {'nodes': [{'isResolved': False, 'comments': {
+            'nodes': [{'author': {'login': 'alice'}, 'body': 'still unresolved',
+                       'createdAt': '2026-11-27T11:30:00Z'}],
+            'pageInfo': {'hasPreviousPage': False}}}],
+            'pageInfo': {'hasNextPage': False}}
+        self.respond_pr(reviewThreads=threads, state='MERGED', mergedAt='2026-11-28T09:00:00Z')
+        [row] = json.loads(self.asks('example/project#7', '--json').stdout)['rows']
+        self.assertEqual(row['verdict'], "DON'T ASK")
+        self.assertEqual(row['unresolved_threads'], [{
+            'author': 'alice', 'created_at': '2026-11-27T11:30:00Z',
+            'excerpt': 'still unresolved'}])
+
+    def test_terminal_verdict_survives_incomplete_thread_coverage(self):
+        """Incomplete optional evidence must not erase a known terminal PR state."""
+        self.respond_pr(reviewThreads={'nodes': [], 'pageInfo': {'hasNextPage': True}},
+                        state='MERGED', mergedAt='2026-11-28T09:00:00Z')
+        result = self.asks('example/project#7', '--json')
+        [row] = json.loads(result.stdout)['rows']
+        self.assertEqual(row['verdict'], "DON'T ASK")
+        self.assertEqual(row['reason'], 'merged 2026-11-28T09:00:00Z')
+        self.assertEqual(row['thread_coverage'], 'unknown: review threads truncated; coverage unknown')
 
     def test_force_push_moves_the_boundary(self):
         pages = [[review('b', 'CHANGES_REQUESTED', '2026-11-27T11:00:00Z', OLD, 'fix it')]]

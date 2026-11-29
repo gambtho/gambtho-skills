@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Re-check PRs live before asking the human to merge, queue or look at them.
 
-For each PR: state, mergeable, merge state, merge queue, head, and the full body of every
-review since the last push. The verdict line says ASK only for an open, mergeable, unqueued,
+For each PR: state, mergeable, merge state, merge queue, head, review states and full bodies,
+and unresolved thread comments since the last push. The verdict line says ASK only for an open, mergeable, unqueued,
 non-draft PR with no change request since the last push. Read-only; uses `gh`.
 
 Exit 0: every PR is ASK. Exit 1: at least one is DON'T ASK or unknown. Exit 2: usage error.
@@ -19,7 +19,9 @@ import sys
 QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
   pullRequest(number:$number){url state isDraft mergeable mergeStateStatus isInMergeQueue mergedAt headRefOid
     commits(last:1){nodes{commit{oid committedDate}}}
-    timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],last:1){nodes{... on HeadRefForcePushedEvent{createdAt}}}}}}'''
+    timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],last:1){nodes{... on HeadRefForcePushedEvent{createdAt}}}
+    reviewThreads(first:100){nodes{isResolved comments(last:100){nodes{author{login} body createdAt}
+      pageInfo{hasPreviousPage}}} pageInfo{hasNextPage}}}}}'''
 TIMEOUT = 30
 REF = re.compile(r'(?:https://github\.com/)?([\w.-]+)/([\w.-]+)(?:#|/pull/)(\d+)/?')
 BARE = re.compile(r'#(\d+)')
@@ -64,6 +66,31 @@ def when(value: str | None) -> dt.datetime | None:
     return dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
 
 
+def unresolved_since(pr: dict, boundary: dt.datetime | None) -> list[dict]:
+    """Unresolved thread comments at or after the push boundary; never hide truncation."""
+    connection = pr['reviewThreads']
+    if connection['pageInfo']['hasNextPage'] is not False:
+        raise ReadError('review threads truncated; coverage unknown')
+    found = []
+    for thread in connection['nodes']:
+        if thread['isResolved']:
+            continue
+        comments = thread['comments']
+        if comments['pageInfo']['hasPreviousPage'] is not False:
+            raise ReadError('review thread comments truncated; coverage unknown')
+        for comment in comments['nodes']:
+            created = when(comment.get('createdAt'))
+            if boundary and created and created < boundary:
+                continue
+            body = re.sub(r'<!--.*?-->', '', comment.get('body') or '', flags=re.S).strip()
+            excerpt = ' '.join(body.split())
+            if len(excerpt) > 160:
+                excerpt = f'{excerpt[:157]}...'
+            found.append({'author': (comment.get('author') or {}).get('login', 'unknown'),
+                          'created_at': comment.get('createdAt'), 'excerpt': excerpt or '(no body)'})
+    return found
+
+
 def check(repo: str, number: int) -> dict:
     """One PR's live state, reviews since the last push and verdict. Never raises ReadError."""
     owner, name = repo.split('/', 1)
@@ -91,10 +118,16 @@ def check(repo: str, number: int) -> dict:
     row.update(url=pr['url'], state=pr['state'], draft=pr['isDraft'], mergeable=pr['mergeable'],
                merge_state=pr['mergeStateStatus'], queued=pr['isInMergeQueue'], merged_at=pr['mergedAt'],
                head=head, push_boundary=boundary.isoformat() if boundary else None,
-               older_reviews=len(reviews) - len(since),
+               older_reviews=len(reviews) - len(since), unresolved_threads=[],
                reviews=[{'author': (r.get('user') or {}).get('login', 'unknown'), 'state': r.get('state'),
                          'submitted_at': r.get('submitted_at'), 'commit': r.get('commit_id'),
                          'body': r.get('body') or ''} for r in since])
+    try:
+        row['unresolved_threads'] = unresolved_since(pr, boundary)
+        thread_coverage = 'complete'
+    except (ReadError, KeyError, TypeError, ValueError) as error:
+        thread_coverage = f'unknown: {error}'
+    row['thread_coverage'] = thread_coverage
     if pr['state'] == 'MERGED':
         reason = f"merged {pr['mergedAt'] or ''}".strip()
     elif pr['state'] != 'OPEN':
@@ -107,11 +140,14 @@ def check(repo: str, number: int) -> dict:
         reason = 'conflicting'
     elif pr['mergeable'] != 'MERGEABLE':
         reason = f"unknown: mergeable is {pr['mergeable']} (GitHub may still be computing; run again)"
-    elif any(r['state'] == 'CHANGES_REQUESTED' for r in row['reviews']):
-        reason = 'changes requested since the last push'
     else:
-        row.update(verdict='ASK', reason=f"open, MERGEABLE, merge state {pr['mergeStateStatus']}")
-        return row
+        if any(r['state'] == 'CHANGES_REQUESTED' for r in row['reviews']):
+            reason = 'changes requested since the last push'
+        elif thread_coverage != 'complete':
+            reason = thread_coverage
+        else:
+            row.update(verdict='ASK', reason=f"open, MERGEABLE, merge state {pr['mergeStateStatus']}")
+            return row
     row.update(verdict="DON'T ASK", reason=reason)
     return row
 
@@ -128,6 +164,11 @@ def render(row: dict) -> str:
                          f"on {(review['commit'] or 'unknown')[:12]}")
             body = re.sub(r'<!--.*?-->', '', review['body'], flags=re.S).strip()
             lines.extend(f'    > {line}' for line in (body.splitlines() or ['(no body)']))
+        thread_summary = (str(len(row['unresolved_threads'])) if row['thread_coverage'] == 'complete'
+                          else row['thread_coverage'])
+        lines.append(f"  unresolved review threads since the last push: {thread_summary}")
+        for thread in row['unresolved_threads']:
+            lines.append(f"  - {thread['author']} {thread['created_at']}: {thread['excerpt']}")
     return '\n'.join(lines)
 
 

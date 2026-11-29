@@ -305,7 +305,8 @@ class RoutineTests(Base):
                           'url': 'https://github.com/example/project/pull/7', 'state': 'MERGED', 'isDraft': False,
                           'mergeable': 'UNKNOWN', 'mergeStateStatus': 'UNKNOWN', 'isInMergeQueue': False,
                           'mergedAt': '2026-11-28T09:00:00Z', 'headRefOid': 'a' * 40,
-                          'commits': {'nodes': []}, 'timelineItems': {'nodes': []}}}}})},
+                          'commits': {'nodes': []}, 'timelineItems': {'nodes': []},
+                          'reviewThreads': {'nodes': [], 'pageInfo': {'hasNextPage': False}}}}}})},
                       'gh api --paginate': {'out': '[[]]'}})
         result = self.run_script('morning', '--root', 'clean-local', '--project', 'example', '--fleet', 'fleet.md')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
