@@ -72,16 +72,10 @@ cross-family review then comes from the other CLI, through the bundled scripts.
 3. A person starts `claude` once in the host's project-local folder and accepts the trust
    dialog. The launch never answers it.
 
-**Codex lane** (started from the host's project-local folder when the project explicitly
-uses Codex):
-
-```sh
-codex -s workspace-write -a on-request --add-dir <worktree-root> \
-  --add-dir <canonical-checkout>/.git -c sandbox_workspace_write.network_access=true \
-  "Read <prompt> and follow it."
-```
-
-Network is on for git and gh; `on-request` asks the person only for steps outside the sandbox.
+**Codex sessions** are not `lane` hosts in the bundled worker model. A manually started
+Codex session may use the review scripts below, but it is not a second task launcher and
+does not replace an enrolled lane. Configure a supported lane harness in the worker
+enrollment instead of documenting or running a direct Codex task command here.
 
 **Cross-family review.** Resolve the script paths to this skill's `scripts/` before delivery.
 Each script writes `<out-prefix>.md`, `.stderr` and `.exit`, and exits with the reviewer's status:

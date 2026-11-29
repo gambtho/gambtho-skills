@@ -164,6 +164,8 @@ assert 'CLOSED-*.md' in (refs / 'morning.md').read_text()
 assert 'herdr workspace report-metadata' not in (refs / 'claude-lane-settings.json').read_text()
 assert "otherwise blank/`herdr`" not in (refs / 'coordination-template.md').read_text()
 assert 'Remove the handoff' in (refs / 'handoff-template.md').read_text()
+assert 'codex -s workspace-write' not in (refs / 'harness-notes.md').read_text()
+assert 'held instructions are delivered' in (refs / 'lane-rules.md').read_text()
 PY
   [ "$status" -eq 0 ] || {
     echo "$output"
@@ -871,7 +873,7 @@ assert "the gate lists you as an approver" in main and "lists it as an approver 
 for phrase in ("Read status immediately before answering", "pass that row's card hash",
                "If the card changed since you matched it to the rule, stop"):
     assert phrase in covered, phrase
-assert "Instructions travel through `lane instruct`" in common
+assert "held instructions are delivered through `lane instruct`" in common
 assert "read only notes its prompt names" not in common
 
 reply = main.split("3. **Reply**")[1].split("4. Answer")[0]
@@ -898,7 +900,7 @@ for name in ("lane-template.md", "lane-rules.md"):
     assert "`pr-text`" in text, name
 common = " ".join((refs / "lane-rules.md").read_text().split())
 for phrase in ("never STATE", "source-verified human decision", "never permits a resend, fallback",
-               "An unreadable prompt or named input means blocked", "Instructions travel through `lane instruct`"):
+               "An unreadable prompt or named input means blocked", "held instructions are delivered through `lane instruct`"):
     assert phrase in common, phrase
 assert not (refs / "legacy-herdr.md").exists()
 opinion = " ".join((skills / "second-opinion-core/SKILL.md").read_text().split())

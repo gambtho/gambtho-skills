@@ -30,8 +30,10 @@ Read this file with your lane prompt and the project's AGENTS.md; record the pro
 report (portable: Python `hashlib` or `shasum -a 256`). To catch observable amendments without a human relay,
 recheck before each irreversible or outward step, including push, PR opening, review replies/resolutions or other posts,
 setup/config mutation and final ready report; if changed, reread and reconcile the prompt before
-acting, then record the new hash. Instructions travel through `lane instruct`; only notes explicitly named by the
-prompt are additional inputs. Your report, never STATE, records pickup and effects. Only a source-verified human
+acting, then record the new hash. At each checkpoint, yield to an idle turn so held instructions are delivered through
+`lane instruct`; read each delivered instruction before acting, and a stop instruction cancels the outward step. A matching
+prompt hash is not evidence that no instruction is pending. Only notes explicitly named by the prompt are additional inputs.
+Your report, never STATE, records pickup and effects. Only a source-verified human
 decision satisfies a human gate. Uncertainty never permits a resend, fallback or human paste relay. An unreadable
 prompt or named input means blocked. Project and repository instructions
 and the human's explicit decisions take precedence. This file changes no publication, merge, cloud or desktop authority.
