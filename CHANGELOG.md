@@ -3,6 +3,19 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.4] - 2026-11-29
+
+### Changed
+
+- Lane-coordinator guidance delegates lane mechanics to the bundled coordinator contract,
+  and its audit reads canonical, legacy and mixed archive history.
+
+### Fixed
+
+- `coordinator.py watch` recovers from expired cursors, accepts warning output before JSON,
+  tolerates odd changed rows with missing text, and records bounded failure diagnostics.
+  (#18)
+
 ## [0.3.3] - 2026-11-29
 
 ### Changed
