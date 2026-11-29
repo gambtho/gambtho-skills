@@ -415,7 +415,7 @@ with log.open('a') as output:
     output.write(json.dumps([pathlib.Path(sys.argv[0]).name, *sys.argv[1:]]) + '\\n')
 responses = json.loads(pathlib.Path(os.environ['FAKE_RESPONSES']).read_text())
 response = responses[min(count, len(responses) - 1)]
-sys.stdout.write(json.dumps(response.get('out', {})))
+sys.stdout.write(response['raw'] if 'raw' in response else json.dumps(response.get('out', {})))
 sys.stderr.write(response.get('err', ''))
 sys.exit(response.get('exit', 0))
 '''
@@ -441,6 +441,7 @@ sys.exit(response.get('exit', 0))
                'XDG_CACHE_HOME': str(self.tmp / 'cache')}
         now = [0.0]
         sleeps = []
+        attempts = 0
         self.watch_timeouts = []
 
         def clock():
@@ -451,7 +452,13 @@ sys.exit(response.get('exit', 0))
             now[0] += seconds
 
         def run(command, **kwargs):
+            nonlocal attempts
             self.watch_timeouts.append(kwargs['timeout'])
+            response = responses[min(attempts, len(responses) - 1)]
+            attempts += 1
+            if response.get('timeout'):
+                now[0] += response['timeout']
+                raise subprocess.TimeoutExpired(command, kwargs['timeout'])
             result = subprocess.run(command, **kwargs)
             now[0] += advance
             return result
@@ -473,21 +480,21 @@ sys.exit(response.get('exit', 0))
         return dict(cursor=cursor, rows=list(rows), timed_out=not rows, stale=False,
                     partial=False, unreachable=[], observed_at='2026-11-28T12:00:00Z', **extra)
 
-    def test_first_run_records_cursor_silently_then_exits_on_one_line_per_change(self):
+    def test_first_run_saves_cursor_after_slow_read_then_wakes_on_change(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
             code, _, cursor_path, calls = self.run_watch([
                 {'out': self.result('baseline')},
                 {'out': self.result('changed', [self.row(attention='decision',
                                                          card={'question': 'Approve the watch?'}),
                                                 self.row(lane='example-8', task='Try release', state='done')])},
-            ], max_hours=2, advance=1800)
+            ], max_hours=2, advance=60)
         self.assertEqual(code, 0)
         self.assertEqual(stdout.getvalue(), 'example-7 | Ship watch | needs | decision: Approve the watch?\n'
                                              'example-8 | Try release | done | inspect report\n')
         self.assertEqual(cursor_path.read_text(), 'changed\n')
         self.assertNotIn('--cursor', calls[0])
         self.assertEqual(calls[0][-3:], ['--timeout', '0', '--json'])
-        self.assertEqual(self.watch_timeouts[0], 30)
+        self.assertGreaterEqual(self.watch_timeouts[0], 600)
         self.assertEqual(calls[1][:7], ['lane', 'wait', '--all', '--by', 'sample-coord',
                                         '--cursor', 'baseline'])
 
@@ -523,6 +530,33 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(code, 0)
         self.assertEqual(sleeps, [30])
         self.assertEqual(len(calls), 3)
+
+    def test_three_consecutive_timeouts_exit_with_clear_message(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'timeout': 600},
+                {'timeout': 600},
+                {'timeout': 600},
+            ], max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [30, 30])
+        self.assertEqual(calls, [])
+        self.assertFalse(cursor_path.exists())
+        self.assertIn('lane wait timed out after 600 s three times; check `lane status`',
+                      stdout.getvalue())
+
+    def test_three_consecutive_nonzero_exits_or_bad_json_exit_loudly(self):
+        cases = (
+            ({'out': {}, 'err': 'temporary failure', 'exit': 2}, 'lane wait exited 2 three times'),
+            ({'raw': 'not json'}, 'lane wait returned bad JSON three times'),
+        )
+        for response, message in cases:
+            with self.subTest(message=message), \
+                    mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+                code, sleeps, _, _ = self.run_watch([response] * 3, max_hours=1)
+            self.assertEqual(code, 1)
+            self.assertEqual(sleeps, [30, 30])
+            self.assertIn(message + '; check `lane status`', stdout.getvalue())
 
     def test_output_failure_does_not_consume_the_changed_cursor(self):
         class BrokenOutput(__import__('io').StringIO):

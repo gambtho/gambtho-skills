@@ -48,6 +48,8 @@ TIMEOUT = 60
 REVIEW_PR_LIMIT = 200
 WATCH_TIMEOUT = 1800
 WATCH_RETRY_SECONDS = 30
+WATCH_SUBPROCESS_GRACE_SECONDS = 600
+WATCH_FAILURE_LIMIT = 3
 WATCH_DEFAULT_HOURS = 6
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
@@ -579,6 +581,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         return 1
     first = not cursor
     deadline = clock() + args.max_hours * 3600
+    failures = 0
     while True:
         left = deadline - clock()
         if left <= 0:
@@ -589,9 +592,11 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                    '--timeout', str(timeout), '--json']
         if cursor:
             command[5:5] = ['--cursor', cursor]
+        subprocess_timeout = max(0.001, min(left, timeout + WATCH_SUBPROCESS_GRACE_SECONDS))
+        failure = None
         try:
             result = run(command, capture_output=True, text=True,
-                         timeout=max(0.001, min(left, timeout + WATCH_RETRY_SECONDS)),
+                         timeout=subprocess_timeout,
                          stdin=subprocess.DEVNULL, env=env, check=False)
             if result.returncode != 0:
                 if cursor and invalid_wait_cursor(result.stderr):
@@ -602,22 +607,34 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     except OSError as error:
                         print(f'cannot clear watch cursor {cursor_path}: {error}', file=stderr)
                     return 1
-                raise ValueError('lane wait failed')
-            document = json.loads(result.stdout)
-            if not isinstance(document, dict):
-                raise ValueError('lane wait did not return an object')
-            next_cursor = document.get('cursor')
-            if not isinstance(next_cursor, str) or not next_cursor or \
-                    not isinstance(document.get('rows'), list):
-                raise ValueError('lane wait did not return a usable result')
-            rows = document['rows']
-            lines = [] if first else watch_lines(rows)
-        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, ValueError, TypeError):
+                failure = f'lane wait exited {result.returncode}'
+            else:
+                try:
+                    document = json.loads(result.stdout)
+                    if not isinstance(document, dict):
+                        raise ValueError('lane wait did not return an object')
+                    next_cursor = document.get('cursor')
+                    if not isinstance(next_cursor, str) or not next_cursor or \
+                            not isinstance(document.get('rows'), list):
+                        raise ValueError('lane wait did not return a usable result')
+                    rows = document['rows']
+                    lines = [] if first else watch_lines(rows)
+                except (json.JSONDecodeError, ValueError, TypeError):
+                    failure = 'lane wait returned bad JSON'
+        except subprocess.TimeoutExpired:
+            failure = f'lane wait timed out after {subprocess_timeout:g} s'
+        except OSError as error:
+            failure = f'lane wait could not run ({error.__class__.__name__})'
+        if failure:
+            failures += 1
+            if failures >= WATCH_FAILURE_LIMIT:
+                print(f'{failure} three times; check `lane status`.', file=stdout)
+                return 1
             left = deadline - clock()
-            if left <= 0:
-                continue
-            sleep(min(WATCH_RETRY_SECONDS, left))
+            if left > 0:
+                sleep(min(WATCH_RETRY_SECONDS, left))
             continue
+        failures = 0
         if first:
             if not save_watch_cursor(cursor_path, next_cursor, stderr):
                 return 1
