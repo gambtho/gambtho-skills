@@ -53,13 +53,10 @@ in [lane-rules.md](lane-rules.md).
 - Prompts use [lane-template.md](lane-template.md): `# Goal / # Scope / # Done when / # Report location`.
 - Each limit in a prompt says what it protects; resource names match the target host's
   naming rules. Stop rules name the failures that count, never "anything".
-- Launch with the bundled skill's start command in one form: a fresh creation ID saved in
-  STATE before the first attempt, `--label <prefix><n>` (the project's lane number with its
-  prefix, so the sidebar shows it), `--by <project>-coord`, and as `--input` only the
-  project overlay (`AGENTS.md`, plus any overlay file the prompt names),
-  [lane-rules.md](lane-rules.md) resolved on the worker's host, any effort file and any
-  selected review profile. Save the full start output;
-  its request ID is what the bundled lookup needs. The bundled skill owns the flags' meaning.
+- Launch through the installed bundled coordinator's start, recovery and input contract.
+  Add only the project overlay, [lane-rules.md](lane-rules.md), any effort file and any
+  selected review profile that the task needs. Save the bundle's receipt and use its exact
+  lookup path for uncertainty; never invent a second launch recipe here.
 - Whenever a lane is open, keep `scripts/coordinator.py watch --by <coordinator-id>` running
   as a **background** command (Claude Code: `run_in_background`). On a harness without a
   background-command tool, run it in a separate persistent terminal, not as an untracked
@@ -71,12 +68,10 @@ in [lane-rules.md](lane-rules.md).
   skill describes; withdraw an undelivered one before cleanup. A lane that works straight
   through gets it only at its report, so put facts it needs in the prompt before start.
 - Lanes keeps one pending instruction per task and a new `instruct` silently replaces a held one: send one combined note, and check for a held instruction before sending another.
-- Reading a lane you can't see: check its status and question cards first, then its report
-  and live activity/pane. "Not at an idle editor" or a refused instruction usually means busy
-  (a shell or build), not a hidden question. Re-check that activity before repeating that a lane is stuck or waiting
-  on the human. An instruction is held and delivered at idle: check `instruction-status`,
-  and withdraw and resend one still held after idle. Ask the human only to look at a pane,
-  never to paste, unless delivery failed at idle.
+- Reading a lane you cannot see starts with the bundled skill's status, report and instruction
+  mechanics. Re-check live activity before calling it stuck or waiting on the human. For a
+  held instruction or failed delivery, use the bundle's lookup and recovery path; ask the
+  human for a pane check only, never to paste a prompt.
 - An issue-based lane: before writing its prompt, check merged PRs for `#<n>` and read the
   default branch; its PR says `Closes #<n>` or `Part of #<n>`.
 - Read each repository's instruction files one at a time, after listing them.

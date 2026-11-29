@@ -89,6 +89,52 @@ class AuditTests(Base):
         code, doc = self.audit('clean-local')
         self.assertEqual((code, doc['rows']), (0, []))
 
+    def test_audit_reads_canonical_legacy_and_mixed_archive_history(self):
+        root = self.dir / 'clean-local'
+        for names in (('STATE-archive.md',), ('CLOSED-2026-11.md',),
+                      ('STATE-archive.md', 'CLOSED-2026-11.md')):
+            with self.subTest(names=names):
+                for path in root.glob('STATE-archive.md'):
+                    path.unlink()
+                for path in root.glob('CLOSED-*.md'):
+                    path.unlink()
+                for index, name in enumerate(names, 1):
+                    (root / name).write_text(f'| W{index} | archived |\n')
+                code, doc = self.audit('clean-local')
+                self.assertEqual((code, doc['rows']), (0, []))
+
+    def test_audit_reports_unreadable_archive_history(self):
+        for name in ('STATE-archive.md', 'CLOSED-2026-11.md'):
+            with self.subTest(name=name):
+                for path in self.dir.glob('clean-local/*archive.md'):
+                    path.unlink()
+                for path in self.dir.glob('clean-local/CLOSED-*.md'):
+                    path.unlink()
+                (self.dir / 'clean-local' / name).write_bytes(b'\xff')
+                code, doc = self.audit('clean-local')
+                self.assertEqual(code, 1)
+                self.assertTrue(any(row['check'] == 'archive' for row in doc['rows']), doc['rows'])
+
+    def test_audit_rejects_new_writes_to_legacy_monthly_archives(self):
+        state = self.dir / 'clean-local/STATE.md'
+        original = state.read_text()
+        for instruction in ('append its row to', 'fold its row into'):
+            with self.subTest(instruction=instruction):
+                state.write_text(original +
+                                 f'\n- When a lane closes, {instruction} `CLOSED-2026-11.md`.\n')
+                code, doc = self.audit('clean-local')
+                row = next(item for item in doc['rows'] if item['check'] == 'archive-write')
+                self.assertEqual(code, 1)
+                self.assertIn('STATE-archive.md', row['detail'])
+                self.assertIn('CLOSED-2026-11.md', row['detail'])
+
+    def test_audit_accepts_read_only_legacy_archive_references(self):
+        state = self.dir / 'clean-local/STATE.md'
+        state.write_text(state.read_text() +
+                         '\n- Existing `CLOSED-*.md` files are read-only legacy history.\n')
+        code, doc = self.audit('clean-local')
+        self.assertEqual((code, doc['rows']), (0, []))
+
     def test_drifted_folder_is_flagged_with_file_line_rows(self):
         code, doc = self.audit('clean-local', 'drifted-local')
         self.assertEqual(code, 1)
@@ -662,19 +708,23 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(cursor_path.read_text(), 'baseline\n')
         self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
 
-    def test_invalid_saved_cursor_exits_for_status_inspection(self):
+    def test_invalid_saved_cursor_takes_a_fresh_cursor_and_continues(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
             code, sleeps, cursor_path, calls = self.run_watch([
                 {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
+                {'out': self.result('baseline')},
+                {'out': self.result('changed', [self.row(state='done')])},
             ], max_hours=1, initial_cursor='old')
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertEqual(sleeps, [])
-        self.assertIn('watch cursor expired', stdout.getvalue())
-        self.assertIn('inspect current lane status', stdout.getvalue())
-        self.assertFalse(cursor_path.exists())
-        self.assertEqual(len(calls), 1)
+        self.assertIn('taking a fresh cursor', stdout.getvalue())
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertEqual(len(calls), 3)
+        self.assertIn('--cursor', calls[0])
+        self.assertNotIn('--cursor', calls[1])
+        self.assertIn('baseline', calls[2])
 
-    def test_invalid_cursor_unlink_failure_still_wakes_coordinator(self):
+    def test_invalid_cursor_unlink_failure_still_recovers(self):
         original_unlink = pathlib.Path.unlink
 
         def unlink(path, *args, **kwargs):
@@ -687,13 +737,15 @@ sys.exit(response.get('exit', 0))
                 mock.patch('sys.stderr', new_callable=__import__('io').StringIO) as stderr:
             code, sleeps, cursor_path, calls = self.run_watch([
                 {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
+                {'out': self.result('baseline')},
+                {'out': self.result('changed', [self.row(state='done')])},
             ], max_hours=1, initial_cursor='old')
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertEqual(sleeps, [])
-        self.assertIn('watch cursor expired', stdout.getvalue())
+        self.assertIn('taking a fresh cursor', stdout.getvalue())
         self.assertIn('cannot clear watch cursor', stderr.getvalue())
-        self.assertEqual(cursor_path.read_text(), 'old\n')
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertEqual(len(calls), 3)
 
     def test_max_hours_message_tells_coordinator_to_restart(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:

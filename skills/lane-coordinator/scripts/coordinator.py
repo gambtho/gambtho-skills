@@ -54,6 +54,12 @@ WATCH_DEFAULT_HOURS = 6
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
 INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
+LEGACY_ARCHIVE = re.compile(r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md', re.I)
+ARCHIVE_WRITE = re.compile(
+    r'\b(?:append|archive|copy|create|fold|migrate|move|save|store|write|put)\b', re.I)
+ARCHIVE_READ_ONLY = re.compile(
+    r'\b(?:read[- ]only|legacy history|migration input|never (?:append|archive|copy|create|fold|migrate|move|write)|'
+    r'do not (?:append|archive|copy|create|fold|migrate|move|write))\b', re.I)
 
 
 def load_morning():
@@ -316,6 +322,34 @@ class Audit:
                     if re.search(rf'(?<![\w-]){re.escape(term)}(?![\w-])', line):
                         self.add(f'{label}/{name}', number, 'stale-fact', owner,
                                  f'names retired `{term}` as current', key=f'{term}:{line.strip()}')
+        # Read all current and legacy archive history. A missing archive is valid.
+        archive_paths = []
+        canonical = root / 'STATE-archive.md'
+        if canonical.is_file():
+            archive_paths.append(canonical)
+        legacy = sorted(root.glob('CLOSED-*.md'))
+        if len(legacy) > 100:
+            self.add(rel(root), 1, 'archive', owner, 'archive coverage truncated: more than 100 CLOSED-*.md files')
+            legacy = legacy[:100]
+        archive_paths.extend(legacy)
+        for path in archive_paths:
+            if read(path) is None:
+                self.add(rel(path), 1, 'archive', owner, f'unreadable archive history: {path.name}')
+
+        # Never direct new writes to monthly CLOSED files; legacy history stays read-only.
+        archive_sources = dict(scanned)
+        prompts = root / 'lanes'
+        for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
+            if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
+                archive_sources[path.relative_to(root).as_posix()] = read(path)
+        for name, text in archive_sources.items():
+            for number, line in enumerate((text or '').splitlines(), 1):
+                archive_match = LEGACY_ARCHIVE.search(line)
+                if archive_match and ARCHIVE_WRITE.search(line) and not ARCHIVE_READ_ONLY.search(line):
+                    self.add(f'{label}/{name}', number, 'archive-write', owner,
+                             f'directs a new write to {archive_match[0]}; '
+                             'new entries belong in STATE-archive.md', key=line.strip())
+
         # Shape: STATE, prompts, launch lines.
         if state is None:
             self.add(rel(state_path), 1, 'state-shape', owner, 'missing or unreadable STATE.md')
@@ -604,13 +638,16 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                          stdin=subprocess.DEVNULL, env=env, check=False)
             if result.returncode != 0:
                 if cursor and invalid_wait_cursor(result.stderr):
-                    print('watch cursor expired; inspect current lane status, then restart '
-                          '`coordinator.py watch`.', file=stdout)
+                    print('watch cursor expired; taking a fresh cursor.', file=stdout)
                     try:
                         cursor_path.unlink()
                     except OSError as error:
                         print(f'cannot clear watch cursor {cursor_path}: {error}', file=stderr)
-                    return 1
+                    cursor = ''
+                    first = True
+                    failures = 0
+                    failure_causes.clear()
+                    continue
                 failure = f'lane wait exited {result.returncode}'
             else:
                 try:
