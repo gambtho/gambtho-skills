@@ -577,20 +577,30 @@ def one_line(value) -> str:
     return text
 
 
-def watch_lines(rows: list) -> list[str]:
+def watch_lines(rows: list, skipped: list | None = None) -> list[str]:
     lines = []
-    for row in rows:
-        if not isinstance(row, dict) or any(
-                not isinstance(row.get(key), str) or not row[key].strip()
-                for key in ('lane', 'task', 'state')):
-            raise ValueError('lane wait returned an invalid changed row')
-        label = row.get('label', row['lane'])
-        if not isinstance(label, str) or not label.strip():
-            raise ValueError('lane wait returned an invalid changed row label')
-        if row['state'] not in WATCH_WAKE_STATES:
-            continue
-        lines.append(' | '.join((one_line(label), one_line(row['task']),
-                                 one_line(row['state']), one_line(short_need(row)))))
+    for index, row in enumerate(rows):
+        try:
+            if not isinstance(row, dict) or any(
+                    not isinstance(row.get(key), str) or not row[key].strip()
+                    for key in ('lane', 'state')):
+                raise ValueError('missing nonempty lane or state')
+            lane = row['lane']
+            state = row['state']
+            task = row.get('task', '')
+            if not isinstance(task, str):
+                raise ValueError('task is not a string')
+            label = row.get('label', '')
+            if not isinstance(label, str):
+                raise ValueError('label is not a string')
+            label = label or lane
+            if state not in WATCH_WAKE_STATES:
+                continue
+            lines.append(' | '.join((one_line(label), one_line(task),
+                                     one_line(state), one_line(short_need(row)))))
+        except (UnicodeError, TypeError, ValueError) as error:
+            if skipped is not None:
+                skipped.append({'index': index, 'reason': str(error)})
     return lines
 
 
@@ -615,7 +625,8 @@ def output_preview_bytes(value: str) -> str:
     return value.encode('utf-8', 'backslashreplace')[:400].decode('utf-8', 'replace')
 
 
-def record_wait_failure(cursor_path: pathlib.Path, result, reason: str, stderr) -> str:
+def record_wait_failure(cursor_path: pathlib.Path, result, reason: str, stderr,
+                        skipped: list | None = None) -> str:
     stdout = output_preview_bytes(result.stdout)
     error = output_preview_bytes(result.stderr)
     detail = (f'rc={result.returncode} stdout[400]={json.dumps(stdout, ensure_ascii=True)} '
@@ -623,6 +634,8 @@ def record_wait_failure(cursor_path: pathlib.Path, result, reason: str, stderr) 
     log_path = cursor_path.with_suffix('.failures.log')
     record = {'reason': reason, 'exit_code': result.returncode,
               'stdout': stdout, 'stderr': error}
+    if skipped:
+        record['skipped'] = skipped[:20]
     try:
         write_watch_cursor(log_path, json.dumps(record, ensure_ascii=True).rstrip('\n'))
     except OSError as exc:
@@ -701,7 +714,11 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                         raise ValueError('lane wait did not return a usable result')
                     next_cursor.encode('utf-8')
                     rows = document['rows']
-                    lines = watch_lines(rows)
+                    skipped = []
+                    lines = watch_lines(rows, skipped)
+                    if skipped:
+                        record_wait_failure(cursor_path, result,
+                                            'skipped invalid changed rows', stderr, skipped)
                     if first and not recovering_cursor:
                         lines = []
                 except (json.JSONDecodeError, RecursionError, UnicodeError, ValueError, TypeError):

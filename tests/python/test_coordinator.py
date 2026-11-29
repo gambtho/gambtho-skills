@@ -585,6 +585,34 @@ sys.exit(response.get('exit', 0))
             module.watch_lines([self.row(lane='example-7', label='W539', state='done')]),
             ['W539 | Ship watch | done | inspect report'])
 
+    def test_empty_task_is_rendered_without_failing_the_read(self):
+        module = self.load()
+        skipped = []
+        rows = [self.row(task='', label='', state='done')]
+        missing = self.row(state='done')
+        missing.pop('task')
+        missing.pop('label', None)
+        rows.append(missing)
+        lines = module.watch_lines(rows, skipped)
+        self.assertEqual(lines, ['example-7 |  | done | inspect report'] * 2)
+        self.assertEqual(skipped, [])
+
+    def test_valid_rows_survive_an_odd_changed_row(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, _ = self.run_watch([
+                {'out': self.result('baseline')},
+                {'out': self.result('changed', [42, self.row(lane='example-8', state='done', task='')])},
+            ], max_hours=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [])
+        self.assertIn('example-8 |  | done | inspect report', stdout.getvalue())
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        failure_log = cursor_path.with_suffix('.failures.log')
+        self.assertTrue(failure_log.exists())
+        saved = json.loads(failure_log.read_text())
+        self.assertEqual(saved['reason'], 'skipped invalid changed rows')
+        self.assertEqual(saved['exit_code'], 0)
+
     def test_failed_wait_retries_after_thirty_seconds(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO):
             code, sleeps, _, calls = self.run_watch([
@@ -739,7 +767,7 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(cursor_path.read_text(), 'baseline\n')
         self.assertEqual(len(calls), 2)
 
-    def test_invalid_changed_rows_retry_without_advancing(self):
+    def test_invalid_changed_rows_are_skipped_without_retry(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
             code, sleeps, cursor_path, calls = self.run_watch([
                 {'out': self.result('baseline')},
@@ -747,20 +775,24 @@ sys.exit(response.get('exit', 0))
                 {'out': self.result('changed', [self.row(state='done')])},
             ], max_hours=1)
         self.assertEqual(code, 0)
-        self.assertEqual(sleeps, [30])
+        self.assertEqual(sleeps, [])
         self.assertEqual(len(calls), 3)
         self.assertIn('example-7', stdout.getvalue())
         self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertEqual(json.loads(cursor_path.with_suffix('.failures.log').read_text())['reason'],
+                         'skipped invalid changed rows')
 
-    def test_invalid_initial_rows_do_not_save_a_cursor(self):
+    def test_invalid_initial_rows_are_skipped_and_cursor_is_saved(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
-            code, sleeps, cursor_path, _ = self.run_watch([
+            code, sleeps, cursor_path, calls = self.run_watch([
                 {'out': self.result('bad', [42])},
-            ] * 3, max_hours=1)
-        self.assertEqual(code, 1)
-        self.assertEqual(sleeps, [30, 30])
-        self.assertFalse(cursor_path.exists())
-        self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
+                {'out': self.result('changed', [self.row(state='done')])},
+            ], max_hours=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertIn('example-7', stdout.getvalue())
 
     def test_unusable_cursors_are_not_saved_or_passed_to_subprocess(self):
         for cursor in ('bad\0cursor', '   ', ' leading', 'trailing '):
@@ -768,28 +800,28 @@ sys.exit(response.get('exit', 0))
                     mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
                 code, sleeps, cursor_path, calls = self.run_watch([
                     {'out': self.result(cursor)},
-                    {'out': self.result('bad', [42])},
-                    {'out': self.result('bad', [42])},
-                    {'out': self.result('bad', [42])},
+                    {'out': self.result('baseline', [42])},
+                    {'out': self.result('changed', [self.row(state='done')])},
                 ], max_hours=1)
-            self.assertEqual(code, 1)
-            self.assertEqual(sleeps, [30, 30])
-            self.assertFalse(cursor_path.exists())
-            self.assertTrue(calls)
-            self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(sleeps, [30])
+            self.assertEqual(cursor_path.read_text(), 'changed\n')
+            self.assertNotIn(cursor, calls[-1])
+            self.assertIn('example-7', stdout.getvalue())
 
-    def test_surrogate_in_changed_row_is_a_failed_read(self):
+    def test_surrogate_in_changed_row_is_skipped(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
             code, sleeps, cursor_path, _ = self.run_watch([
                 {'out': self.result('baseline')},
                 {'out': self.result('bad', [self.row(task='bad\ud800')])},
-                {'out': self.result('bad', [self.row(task='bad\ud800')])},
-                {'out': self.result('bad', [self.row(task='bad\ud800')])},
+                {'out': self.result('changed', [self.row(state='done')])},
             ], max_hours=1)
-        self.assertEqual(code, 1)
-        self.assertEqual(sleeps, [30, 30])
-        self.assertEqual(cursor_path.read_text(), 'baseline\n')
-        self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertIn('example-7', stdout.getvalue())
+        self.assertEqual(json.loads(cursor_path.with_suffix('.failures.log').read_text())['reason'],
+                         'skipped invalid changed rows')
 
     def test_invalid_saved_cursor_takes_a_fresh_cursor_and_continues(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
