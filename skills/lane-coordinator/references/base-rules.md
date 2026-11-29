@@ -70,6 +70,7 @@ in [lane-rules.md](lane-rules.md).
 - After you steer a running lane, check that the instruction was delivered, as the bundled
   skill describes; withdraw an undelivered one before cleanup. A lane that works straight
   through gets it only at its report, so put facts it needs in the prompt before start.
+- Lanes keeps one pending instruction per task and a new `instruct` silently replaces a held one: send one combined note, and check for a held instruction before sending another.
 - Reading a lane you can't see: check its status and question cards first, then its report
   and live activity/pane. "Not at an idle editor" or a refused instruction usually means busy
   (a shell or build), not a hidden question. Re-check that activity before repeating that a lane is stuck or waiting
