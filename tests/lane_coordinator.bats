@@ -106,19 +106,16 @@ skill = Path(sys.argv[1])
 raw = (skill / 'SKILL.md').read_text()
 coordinator = ' '.join(raw.split())
 pointer = ' '.join(raw.split('## Where things live\n', 1)[1].split('\n## ', 1)[0].split())
-for phrase in ('`Worker: lane`', 'bundled with developerlanes',
-               'resources/skills/lane-coordinator/SKILL.md', '`lane init` prints it',
-               'the `lane` on PATH runs from', 'does not cover an operation or flag named here',
-               'stop and tell the human', 'wins on commands', 'ours wins on habits',
-               'neither adds authority', 'no second launcher contract'):
+for phrase in ('`Worker: lane`', 'coordinator bundled with `lane`', '`lane init` prints its path',
+               'report lifecycle, closure and archive order', 'ours adds habits but no authority'):
     assert phrase in pointer, phrase
 assert '**every user message**' in coordinator
 attention = ' '.join(raw.split('## Every turn\n', 1)[1].split('\n## ', 1)[0].split())
 for phrase in ('bundled skill describes', 'Instructions and human gates travel through `lane`',
                'no separate notes or messaging channel'):
     assert phrase in attention, phrase
-# The rewrite's budget: about 180 lines; a friction fix replaces lines rather than adding them.
-assert len(raw.splitlines()) <= 200, 'The skill holds habits; mechanics belong to the bundled coordinator'
+# The trimmed skill stays focused on habits; mechanics belong to the bundled coordinator.
+assert len(raw.splitlines()) <= 180, 'The skill holds habits; mechanics belong to the bundled coordinator'
 # Mechanics live in the bundled skill: the coordinator's own files carry no lane command lines.
 commands = re.compile(r'`lane (?:--host \S+ )?(?:start|status|instruct|answer|report|retire|cleanup|launch-status|inbox)\b')
 allowed = {'references/covered-answers.md': 1}
@@ -192,11 +189,10 @@ assert "off-goal and **stop and ask**" in partner
 for phrase in ("**3 merges in one area**", "overrides it in one word", "log the override",
                "`tried: <how>` or `guess`", "recorded environment limits", "`Decisions in force: D3, D7`"):
     assert phrase in partner, phrase
-for phrase in ("only a try moves an outcome row, never a merge",
+for phrase in ("Only a try moves an outcome", "after closure before a try",
                "You propose outcome rows and status changes; the human confirms them",
-               "If a row's wording or status is in question, ask",
-               "agree with the human each time who tries it", "mark stale outcome rows by hand",
-               "Done means tried", "`awaiting try`"):
+               "If a row's wording or status is in question, ask", "mark stale outcome rows by hand",
+               "status remains `untried`", "pending try, owner and next try date"):
     assert phrase in main, phrase
 state = read(refs / "state-template.md")
 for phrase in ("## Outcomes (required, 3–7 rows)", "works / partly / doesn't / untried",
@@ -223,10 +219,9 @@ import sys
 text = Path(sys.argv[1]).read_text()
 reports = text.split("## Handling a report\n", 1)[1].split("\n## ", 1)[0]
 reply = reports.split("**Reply**", 1)[1].split("\n4.", 1)[0]
-assert "action and its owner first" in reply
-first_line = reply.split("```text\n", 1)[1].splitlines()[0].strip()
-assert first_line == "W<n> needs <action> from <owner>."
-assert "not a done/not-done verdict" in " ".join(reply.split())
+assert "action and owner first" in reply
+assert "re-observed now" in " ".join(reply.split())
+assert "one batched instruction" in " ".join(reply.split())
 PY
   [ "$status" -eq 0 ]
 }
@@ -286,7 +281,7 @@ common = " ".join((skill / "references/lane-rules.md").read_text().split())
 closeout = " ".join((skill.parent / "pr-closeout/SKILL.md").read_text().split())
 check = " ".join((skill.parent / "pr-closeout/references/coordinator-check.md").read_text().split())
 
-for phrase in ("deliver every named input to the target host", "host paths verified to exist"):
+for phrase in ("deliver named inputs through the bundled contract only", "saved host/worker enrollment"):
     assert phrase in coordinator, phrase
 for phrase in ("uniqueness or identity assumption", "tested by a lane"):
     assert phrase in coordinator, phrase
@@ -354,9 +349,7 @@ import sys
 
 skill = Path(sys.argv[1])
 text = " ".join((skill / "SKILL.md").read_text().split())
-for phrase in ("../<name>/SKILL.md", "not the current session's skill list or slash commands",
-               "Never remove or swap them",
-               "lane prompt, template or project's rules", "report it to the human and stop"):
+for phrase in ("Required siblings", "beside them", "if one is missing, stop"):
     assert phrase in text, phrase
 for name in ("pr-closeout", "polish-core", "second-opinion-core", "adversarial-review"):
     assert name in text and (skill.parent / name / "SKILL.md").is_file(), name
@@ -493,7 +486,7 @@ PY
   grep -Fq "paused lane must be resumed by another" "$SKILL_DIR/references/lane-template.md"
   grep -Fq 'reports/W<n>-HANDOFF.md' "$SKILL_DIR/references/lane-template.md"
   grep -Fq 'finished or blocked lane writes no handoff' "$SKILL_DIR/references/lane-template.md"
-  grep -Fq 'only for a paused lane another session must resume' "$SKILL_DIR/SKILL.md"
+  grep -Fq 'Report and handoff mechanics come' "$SKILL_DIR/SKILL.md"
 }
 
 @test "routine prompt wrappers select the named routine with unchanged project arguments" {
@@ -545,11 +538,11 @@ prompt = " ".join(text.split("## Partner checks\n", 1)[1].split("\n## Start only
 for phrase in ("Before advising action",
                "refresh the live PR/head/CI and session state it relies on",
                "an open lane is not a running session",
-               "existing tool already covers it", "sibling projects' Routines and tools"):
+               "Reuse an existing lane, PR, issue or tool", "numbering the next lane"):
     assert phrase in prompt, phrase
 # A merge moves no outcome; merges are counted per area and the check lists what a PR unblocks.
 flat = " ".join(text.split())
-assert "only a try moves an outcome row, never a merge" in flat
+assert "Only a try moves an outcome" in flat
 assert "**3 merges in one area**" in flat
 check = " ".join((skill.parent / "pr-closeout/references/coordinator-check.md").read_text().split())
 assert "every lane the PR unblocks or conflicts with" in check
@@ -601,27 +594,27 @@ text = (skill / "SKILL.md").read_text()
 # Write-time steps live in the template's header; the skill keeps the rule and the pick-up test.
 updates = " ".join(state.split("<!-- Writing it:", 1)[1].split("-->", 1)[0].split())
 decisions = " ".join(state.split("## Decisions in force\n", 1)[1].split("\n## ", 1)[0].split())
-for phrase in ("Closing a lane", "same update", "STATE-archive.md", "archive", "Replace, don't add", "one home",
-               "at each cleanup and at end of day", "- <date> · retired · <one-line outcome>",
-               "word budget", "1,600 words", "never while `awaiting try`", "A decision still in force never moves to the archive",
-               "staging named files only", "`coordinator.py now`"):
+for phrase in ("Keep only open task rows", "bundled coordinator's", "STATE-archive.md", "archive",
+               "Replace, don't add", "one home", "Task closure does not accept an outcome",
+               "word budget", "1,600 words", "read-only legacy history", "never new destinations",
+               "A decision still in force never moves to the archive", "staging named files only",
+               "`coordinator.py now`"):
     assert phrase in updates, phrase
 for phrase in ("25 words", "full record", "Done or superseded", "rule files", "move to the archive",
                "ask the human which to retire", "D1 ("):
     assert phrase in decisions, phrase
-for phrase in ("exact deletion list with sizes", "paused lane's handoff",
-               "**Needs the human** until decided", "only after the human approves that exact list",
+for phrase in ("exact deletion list with sizes", "require approval of that list before deletion",
                "Unknown safety or size is not deletion-ready", "refuse to overwrite a file changed since"):
     assert phrase in updates, phrase
 flat = " ".join(text.split())
 assert "**Replace, don't add**" in flat and "each outcome's status and the human's next decision" in flat
 assert "200 lines" not in flat, "STATE budgets are in words"
-for phrase in ("`STATE-archive.md` in the same update", "dated outcome line", "within its word budget", "not `awaiting try`",
-               "keeps every decision in force"):
+for phrase in ("bundled skill's task closure and archive procedure", "closure as outcome acceptance",
+               "within its word budget", "every decision still in force"):
     assert phrase in flat, phrase
 eod = " ".join(text.split("**End of day:**", 1)[1].split("**Weekly:**", 1)[0].split())
-for phrase in ("drift check", "budget", "lane reports", "archive", "step-back paragraph",
-               "tomorrow's first actions", "Last end of day", "`Budgets`", "closed lanes"):
+for phrase in ("drift check", "budget", "step-back paragraph", "tomorrow's first actions",
+               "Last end of day", "`Budgets`", "bundled closure procedure"):
     assert phrase in eod, phrase
 weekly = " ".join(text.split("**Weekly:**", 1)[1].split("**Human away", 1)[0].split())
 for phrase in ("re-try each outcome row", "duplicate", "superseded", "intent check",
@@ -809,11 +802,10 @@ common = read(refs / "lane-rules.md")
 
 for text in (main, lane):
     assert "`Worker: lane`" in text or "`Worker` is `lane`" in text
-assert '--label "<prefix><n>"' in main and "--by <project>-coord" in main
-assert "as `--input`" in main
-for phrase in ("saved host/worker enrollment", "STATE, other lanes' context and credentials stay home",
-               "only to hosts the fleet file allows", "a displayed remote path is not a local copy",
-               "not a replacement", "(references/covered-answers.md)", "reuses the same prompt file"):
+assert "installed bundled coordinator's `lane` start, recovery and input contract" in main
+assert "another command recipe" in main
+for phrase in ("saved host/worker enrollment", "Never send STATE, other lanes' context or credentials",
+               "reuses the same prompt file", "(references/covered-answers.md)"):
     assert phrase in main, phrase
 assert "| Worker |" in coordination and "Every worker is `lane`" in coordination
 assert "no manual or Herdr-specific fallback" in lane
@@ -829,7 +821,8 @@ for phrase in ("`reports/<number>-evidence.json` next to its report", "with the 
 for phrase in ("writes the evidence file the shared workflow describes", "readiness checks",
                "**observed** (command or source) or **inferred**"):
     assert phrase in lane, phrase
-assert "`readiness` is evidence beside these checks" in main and "verify the PR yourself" in main
+assert "bundled skill for report retrieval, readiness" in main
+assert "tested head, CI revision, size, overlaps and merge order" in main
 goals = re.findall(r"(?m)^#{1,2} Goal[ \t]*\r?\n(?:\r?\n)*([^\r\n]+)", (refs / "lane-template.md").read_text())
 assert len(goals) == 1 and goals[0].strip(), goals
 PY
@@ -876,8 +869,8 @@ for phrase in ("Read status immediately before answering", "pass that row's card
 assert "held instructions are delivered through `lane instruct`" in common
 assert "read only notes its prompt names" not in common
 
-reply = main.split("3. **Reply**")[1].split("4. Answer")[0]
-assert "Re-observe before saying something waits on the human" in reply
+reply = main.split("3. **Reply**")[1].split("4. Use")[0]
+assert "evidence re-observed now" in reply
 assert "re-observed now, not copied from an earlier message" in main
 PY
   [ "$status" -eq 0 ] || {
@@ -1052,8 +1045,8 @@ flat = lambda path: " ".join(path.read_text().split())
 main = flat(skill / "SKILL.md")
 where = " ".join((skill / "SKILL.md").read_text().split("## Where things live\n", 1)[1].split("\n## ", 1)[0].split())
 # Skill = process, fleet file = machines, overlay = project facts; the fleet path is a parameter.
-for phrase in ("**Who owns what:**", "all shared process", "base-rules.md", "lane-rules.md", "fleet file",
-               "its path is a parameter", "`--fleet`", "never copy it", "project overlay"):
+for phrase in ("**Who owns what:**", "shared coordinator habits", "base-rules.md", "lane-rules.md", "fleet file",
+               "configured path", "never copy it", "project overlay"):
     assert phrase in where, phrase
 assert not re.search(r"~/coordinators|/home/", (skill / "SKILL.md").read_text()), "fleet path must not be hard-coded"
 base = flat(refs / "base-rules.md")
@@ -1062,14 +1055,13 @@ for phrase in ("Stop for the human", "Only the coordinator writes STATE", "pre-a
                "every review body since the last push", "`coordinator.py now`", "not a ruling",
                "one deciding question at a time", "rewritten in the human's voice",
                "Never pick a cloud subscription, region or resource group", "never `git add -A`",
-               "`--label <prefix><n>`", "`--by <project>-coord`", "fresh creation ID",
-               "exact title over a plain list", "At most about three areas", "disposable",
+               "installed bundled coordinator's start, recovery and input contract",
+               "never invent a second launch recipe", "exact title over a plain list", "At most about three areas", "disposable",
                "restriction ships with a check", "Learnings live with their subject", "`/cold-read`",
                "append-only", "pre-push hook", "security-concerns register", "one at a time",
                "- YYYY-MM-DD: what happened · what the human wanted · generic? (y/n)", "one skill PR a week",
-               "citing the merged commit", "Fleet file: <path>", "Reading a lane you can't see",
-               "status and question cards first", "usually means busy", "`instruction-status`",
-               "withdraw and resend one still held after idle", "never to paste, unless delivery failed at idle"):
+               "citing the merged commit", "Fleet file: <path>", "Reading a lane you cannot see",
+               "bundled skill's status, report and instruction mechanics", "never to paste a prompt"):
     assert phrase in base, phrase
 rules = flat(refs / "lane-rules.md")
 for phrase in ("sends this file **as it is**", "never copies or rewrites it", "### On a lane worker",
@@ -1089,7 +1081,8 @@ assert "lane-rules.md" in lane and "Each limit says what it protects" in lane
 state = flat(refs / "state-template.md")
 assert "word budget" in state and "200 lines" not in state
 assert "STATE-archive.md" in state
-assert "unchanged row" in state and "- <date> · retired ·" in state
+assert "bundled coordinator's task closure" in state
+assert "read-only legacy history" in state
 assert not (refs / "closed-template.md").exists()
 fleet = (refs / "fleet-template.md").read_text()
 for heading in ("## Machines", "## Harness", "## Disk", "## Retired"):

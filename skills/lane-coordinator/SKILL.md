@@ -14,24 +14,18 @@ permission to take over through your own edits or a shadow worker.
 
 ## Where things live
 
-- **Who owns what:** this skill = all shared process ([base-rules.md](references/base-rules.md),
-  [lane-rules.md](references/lane-rules.md) sent as-is, templates, `scripts/coordinator.py`). A
-  [fleet file](references/fleet-template.md) = machines, roles, harness setting, disk floor; its path
-  is a parameter (`Fleet file:` in COORDINATION.md, `--fleet`); read it, never copy it. The project
-  overlay = repos, people, grants, private material, project rules, decisions, lane prefix; it points here.
-- <a id="lane-mechanics-read-the-bundled-coordinator"></a>**Lane commands:** read the skill bundled with developerlanes
-  (`resources/skills/lane-coordinator/SKILL.md` in the package the `lane` on PATH runs from;
-  `lane init` prints it) once per session; record its path in COORDINATION.md. It wins on
-  commands, IDs, exit codes and order; ours wins on habits; neither adds authority. If it
-  does not cover an operation or flag named here, stop and tell the human. Every migrated
-  host uses `Worker: lane`; there is no second launcher contract.
-- **PR readiness and review profiles:** [pr-closeout](../pr-closeout/SKILL.md), its
-  [coordinator check](../pr-closeout/references/coordinator-check.md), and the [shared review
-  contract](../pr-closeout/references/project-review-contract.md); only you verify and write profiles.
-- **Sibling tools** (`pr-closeout`, `polish-core`, `second-opinion-core`, `adversarial-review`,
-  `pr-text`) ship as `../<name>/SKILL.md`, not the current session's skill list or slash
-  commands. Never remove or swap them in a lane prompt, template or project's rules; if one
-  is missing, report it to the human and stop. [Harness notes](references/harness-notes.md).
+- **Who owns what:** this skill owns shared coordinator habits ([base-rules.md](references/base-rules.md),
+  [lane-rules.md](references/lane-rules.md), templates and scripts). The [fleet file](references/fleet-template.md)
+  owns machines and host facts; read its configured path, never copy it. The project overlay owns
+  repos, people, grants, private material, decisions and lane prefix.
+- <a id="lane-mechanics-read-the-bundled-coordinator"></a>**Lane mechanics:** once per session read the
+  coordinator bundled with `lane` (`lane init` prints its path) and record that path in
+  COORDINATION.md. It wins on commands, IDs, exits, report lifecycle, closure and archive order;
+  ours adds habits but no authority. Every migrated host uses `Worker: lane`.
+- **Review:** [pr-closeout](../pr-closeout/SKILL.md), its [coordinator check](../pr-closeout/references/coordinator-check.md)
+  and [shared contract](../pr-closeout/references/project-review-contract.md) own readiness and profiles.
+  Required siblings (`polish-core`, `second-opinion-core`, `adversarial-review`, `pr-text`) live
+  beside them; if one is missing, stop. See [harness notes](references/harness-notes.md).
 
 ## Every turn
 
@@ -78,56 +72,41 @@ then the new idea. Ask only the question that decides; follow-ups wait.
 
 ## Proposing and writing work
 
-- Check first whether an open lane, PR, issue or existing tool already covers it, including
-  sibling projects' Routines and tools. Reuse or extend before starting another.
-- Number: highest `W<n>` in `lanes/` or STATE.md, plus one. Use
-  [lane-template.md](references/lane-template.md) and run its coordinator checklist.
-- **Host:** match each Hosts row's `Use for`; local only when none matches. Record host,
-  worker and reason in the `Host:` line and STATE. Verify a lane worker's saved host/worker
-  enrollment and project allowlist before first use. For a remote lane, deliver every named
-  input to the target host, or use only host paths verified to exist.
-- Every prompt names [lane-rules.md](references/lane-rules.md) and the overlay (a project not yet
-  migrated keeps naming its `lanes/COMMON-RULES.md`). Its header covers amending running lanes,
-  shared hot files and parallel efforts. Finished or blocked lanes write one report; a
-  [handoff](references/handoff-template.md) is only for a paused lane another session must resume.
-- New product work: design first, stop for the human's OK, then one PR at a time, under
-  the shared workflow's review sequence. Don't re-gate approved work. For state-transition
-  risk, optionally recommend one [state-model check](references/state-model-check.md).
+- Reuse an existing lane, PR, issue or tool before numbering the next lane. Use the
+  [prompt template](references/lane-template.md) and its checklist.
+- Match the fleet's host `Use for`; verify saved host/worker enrollment and allowlist, record
+  host, worker and reason in STATE, and deliver named inputs through the bundled contract only.
+- Name [lane-rules.md](references/lane-rules.md), the overlay, ownership and amendments in the prompt
+  (`lanes/COMMON-RULES.md` remains named until migration). Report and handoff mechanics come
+  from the bundled skill.
+- New product work gets a design, human approval, then one PR at a time. Don't re-gate approved
+  work. For state transitions, optionally use a [state-model check](references/state-model-check.md).
 
 ## Start only when asked
 
-Preparing a prompt never launches it. On explicit "start W<n>", start it once by the
-row's approved path, record it in STATE and never retry. A lane worker starts as the
-bundled skill says, in [base-rules' one form](references/base-rules.md#writing-prompts-and-starting-lanes)
-(`--label "<prefix><n>"`, `--by <project>-coord`; lanes appends the task ID), with only approved
-context as `--input`: the overlay, `lane-rules.md`, any effort file and selected review profile. STATE, other
-lanes' context and credentials stay home; content goes only to hosts the fleet file allows. A
-restart elsewhere reuses the same prompt file.
+Preparing a prompt never launches it. On explicit "start W<n>", use the installed
+bundled coordinator's `lane` start, recovery and input contract; our [base rules](references/base-rules.md#writing-prompts-and-starting-lanes)
+add project context and approval boundaries, not another command recipe. Never send STATE,
+other lanes' context or credentials. A restart elsewhere reuses the same prompt file.
 
 ## Handling a report
 
-<a id="handle-a-lane-report"></a>"W12 ready" means stopped for an action, not done. Fetch a remote report and save it under
-the project's report folder first; a displayed remote path is not a local copy, and a
-failed fetch is unknown. A status row's `readiness` is evidence beside these checks, not
-a replacement; a PR row without it means verify the PR yourself.
+<a id="handle-a-lane-report"></a>Use the bundled skill for report retrieval, readiness,
+question cards, task closure and archive order. Add the project's policy here:
 
-1. **Try result first.** Done means tried: a product report's top line is `works`,
-   `doesn't` or `not tried (why)`, and only a try moves an outcome row, never a merge. A
-   merged lane whose outcome is untried or stale stays in STATE as `awaiting try`; agree with the
-   human each time who tries it and when, and record that owner.
-2. **Then readiness**, by [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md):
-   tested head = PR head = CI revision, size, overlaps and merge order.
-3. **Reply** with the action and its owner first, not a done/not-done verdict:
-   ```text
-   W<n> needs <action> from <owner>.
-   ```
-   Re-observe before saying something waits on the human. Push a new human action once per
-   lane state change through [the harness tool](references/harness-notes.md); record it in STATE. Then give evidence,
-   issues (file:line), one recommendation and one batched instruction.
-4. Answer a question card yourself only under [covered answers](references/covered-answers.md):
-   the gate lists you as an approver and a recorded rule covers it. Anything unclear goes to the human.
-   Also verify report profile/learning candidates, write and sync the private store, and follow
-   the linked contract's feedback handoff; lanes only read it.
+1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`.
+   Only a try moves an outcome; after closure before a try, its status remains `untried`.
+   Record the pending try, owner and next try date separately from the allowed status values.
+2. Apply [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)
+   for tested head, CI revision, size, overlaps and merge order.
+3. **Reply** with the action and owner first, then evidence re-observed now, not copied
+   from an earlier message, one recommendation and one batched instruction. Push a new
+   human action once per lane state change through the [harness tool](references/harness-notes.md)
+   and record it in STATE.
+4. Use [covered answers](references/covered-answers.md) only when the gate lists you as an
+   approver and a recorded rule covers it. Anything unclear goes to the human. Verify report
+   profile/learning candidates and sync the private store only
+   under the [shared review contract](../pr-closeout/references/project-review-contract.md).
 
 ## Keeping STATE
 
@@ -140,12 +119,12 @@ or status is in question, ask. A row is stale when a merge touches its area afte
 try, or its last try is older than 7 days.
 
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
-**Replace, don't add**: one home per fact. Closing a lane (merged and tried, retired,
-cleaned up; not `awaiting try`) moves its unchanged row to `STATE-archive.md` in the same update as
-one dated outcome line; STATE stays within its word budget and keeps every decision in force. Bulky-output deletion waits for
-the human's OK on an exact list. Pick-up test: a fresh session can state the goal, each
-outcome's status and the human's next decision. Durable facts go to
-[COORDINATION.md](references/coordination-template.md) and [PEOPLE.md](references/people-template.md).
+**Replace, don't add**: one home per fact. Follow the bundled skill's task closure and
+archive procedure; do not treat closure as outcome acceptance. Keep STATE within its word
+budget and every decision still in force. Bulky-output deletion waits for the human's exact
+approved list. Pick-up test: a fresh session can state the goal, each outcome's status and
+the human's next decision. Durable facts go to [COORDINATION.md](references/coordination-template.md)
+and [PEOPLE.md](references/people-template.md).
 
 ## Routines
 
@@ -163,15 +142,15 @@ run it unasked); mark stale outcome rows by hand; then give the status reply.
 
 **End of day:** drift check and fix STATE; disk check per [morning.md](references/morning.md);
 the step-back paragraph; stop/resume lines for overnight lanes; tomorrow's first actions on
-top; then bring STATE within its word budget (drift check `Budgets`), moving closed lanes to the
-archive and detail to lane reports; stamp `Last end of day: <date time>`.
+top; then bring STATE within its word budget (drift check `Budgets`) while applying the bundled
+closure procedure where it applies; stamp `Last end of day: <date time>`.
 
 **Weekly:** re-try each outcome row or leave it stale with a reason; list decisions deferred
 more than two weeks ago and ask whether each still holds; disk check; check STATE trimming,
 rule-file budgets and parked lanes without stop/resume lines; run `coordinator.py weekly`
-(audit rows, friction ages, lane-review PR, archive candidates; edits nothing), fix your rows (two
-failing weeks go to the human), tidy cards, archive eligible rows (never `awaiting try`) and merge
-or close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules
+(audit rows, friction ages, lane-review PR and drift; edits nothing), fix your rows (two
+failing weeks go to the human), tidy cards, apply bundled closure as eligible and merge or
+close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules
 since the last intent check; propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each `reports/SKILL-FRICTION.md` line (below); stamp `Last weekly pass: <date>`.
 
 **Human away more than two days:** re-plan the critical path so stalls show.

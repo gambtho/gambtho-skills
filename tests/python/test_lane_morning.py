@@ -115,11 +115,24 @@ class MorningTests(unittest.TestCase):
         self.assertEqual(self.m.REPOS, ())
         self.assertFalse(hasattr(self.m, 'reserve_lane'))
 
-    def test_archive_reader_preserves_monthly_history_during_migration(self):
-        (self.root / 'STATE-archive.md').write_text('| current | canonical |\n')
-        (self.root / 'CLOSED-2026-11.md').write_text('| W12 | legacy owner |\n')
-        self.assertEqual(self.m.read_archive(self.root, self.root),
-                         '| current | canonical |\n| W12 | legacy owner |\n')
+    def test_archive_reader_accepts_canonical_legacy_and_mixed_history(self):
+        cases = (
+            (('STATE-archive.md',), '| current | canonical |\n'),
+            (('CLOSED-2026-11.md',), '| W12 | legacy owner |\n'),
+            (('STATE-archive.md', 'CLOSED-2026-11.md'),
+             '| current | canonical |\n| W12 | legacy owner |\n'),
+        )
+        for names, expected in cases:
+            with self.subTest(names=names):
+                (self.root / 'STATE-archive.md').unlink(missing_ok=True)
+                for path in self.root.glob('CLOSED-*.md'):
+                    path.unlink()
+                for name in names:
+                    if name == 'STATE-archive.md':
+                        (self.root / name).write_text('| current | canonical |\n')
+                    else:
+                        (self.root / name).write_text('| W12 | legacy owner |\n')
+                self.assertEqual(self.m.read_archive(self.root, self.root), expected)
 
     def test_legacy_prefixes_observe_full_ids_but_not_allocate_them(self):
         self.save(base={**self.config, 'lane_prefix': 'current-w',

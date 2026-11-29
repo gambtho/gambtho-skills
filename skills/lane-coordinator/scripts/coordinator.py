@@ -54,6 +54,15 @@ WATCH_DEFAULT_HOURS = 6
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
 INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
+LEGACY_ARCHIVE_TEXT = r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md'
+LEGACY_ARCHIVE = re.compile(LEGACY_ARCHIVE_TEXT, re.I)
+ARCHIVE_VERBS = r'append|archive|copy|create|fold|migrate|move|put|save|store|write'
+LEGACY_ARCHIVE_WRITE = re.compile(
+    rf'\b(?:{ARCHIVE_VERBS})\b(?:[^.;\n]{{0,120}}?\b(?:to|into|in)\s+|\s+)[`"]?'
+    rf'({LEGACY_ARCHIVE_TEXT})', re.I)
+ARCHIVE_READ_ONLY = re.compile(
+    rf'\b(?:read[- ]only|legacy history|migration input|never (?:{ARCHIVE_VERBS})|'
+    rf'do not (?:{ARCHIVE_VERBS}))\b', re.I)
 
 
 def load_morning():
@@ -316,6 +325,42 @@ class Audit:
                     if re.search(rf'(?<![\w-]){re.escape(term)}(?![\w-])', line):
                         self.add(f'{label}/{name}', number, 'stale-fact', owner,
                                  f'names retired `{term}` as current', key=f'{term}:{line.strip()}')
+        # Read all current and legacy archive history. A missing archive is valid.
+        archive_paths = []
+        canonical = root / 'STATE-archive.md'
+        if canonical.is_file():
+            archive_paths.append(canonical)
+        legacy = sorted(root.glob('CLOSED-*.md'))
+        if len(legacy) > 100:
+            self.add(rel(root), 1, 'archive', owner, 'archive coverage truncated: more than 100 CLOSED-*.md files')
+            legacy = legacy[:100]
+        archive_paths.extend(legacy)
+        for path in archive_paths:
+            if read(path) is None:
+                self.add(rel(path), 1, 'archive', owner, f'unreadable archive history: {path.name}')
+
+        # Never direct new writes to monthly CLOSED files; legacy history stays read-only.
+        archive_sources = dict(scanned)
+        prompts = root / 'lanes'
+        for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
+            if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
+                archive_sources[path.relative_to(root).as_posix()] = read(path)
+        for name, text in archive_sources.items():
+            for number, line in enumerate((text or '').splitlines(), 1):
+                archive_write = LEGACY_ARCHIVE_WRITE.search(line)
+                clause_start = max(line.rfind(';', 0, archive_write.start()),
+                                   line.rfind('.', 0, archive_write.start())) + 1 \
+                    if archive_write else 0
+                clause_end = min((position for position in (
+                    line.find(';', archive_write.end()),
+                    line.find('.', archive_write.end())) if position >= 0),
+                    default=len(line)) if archive_write else 0
+                clause = line[clause_start:clause_end]
+                if archive_write and not ARCHIVE_READ_ONLY.search(clause):
+                    self.add(f'{label}/{name}', number, 'archive-write', owner,
+                             f'directs a new write to {archive_write[1]}; '
+                             'new entries belong in STATE-archive.md', key=line.strip())
+
         # Shape: STATE, prompts, launch lines.
         if state is None:
             self.add(rel(state_path), 1, 'state-shape', owner, 'missing or unreadable STATE.md')
@@ -540,25 +585,74 @@ def one_line(value) -> str:
     return text
 
 
-def watch_lines(rows: list) -> list[str]:
+def watch_lines(rows: list, skipped: list | None = None) -> list[str]:
     lines = []
-    for row in rows:
-        if not isinstance(row, dict) or any(
-                not isinstance(row.get(key), str) or not row[key].strip()
-                for key in ('lane', 'task', 'state')):
-            raise ValueError('lane wait returned an invalid changed row')
-        label = row.get('label', row['lane'])
-        if not isinstance(label, str) or not label.strip():
-            raise ValueError('lane wait returned an invalid changed row label')
-        if row['state'] not in WATCH_WAKE_STATES:
-            continue
-        lines.append(' | '.join((one_line(label), one_line(row['task']),
-                                 one_line(row['state']), one_line(short_need(row)))))
+    for index, row in enumerate(rows):
+        try:
+            if not isinstance(row, dict) or any(
+                    not isinstance(row.get(key), str) or not row[key].strip()
+                    for key in ('lane', 'state')):
+                raise ValueError('missing nonempty lane or state')
+            lane = row['lane']
+            state = row['state']
+            task = row.get('task', '')
+            if not isinstance(task, str):
+                raise ValueError('task is not a string')
+            label = row.get('label', '')
+            if not isinstance(label, str):
+                raise ValueError('label is not a string')
+            label = label or lane
+            if state not in WATCH_WAKE_STATES:
+                continue
+            lines.append(' | '.join((one_line(label), one_line(task),
+                                     one_line(state), one_line(short_need(row)))))
+        except (UnicodeError, TypeError, ValueError) as error:
+            if skipped is not None:
+                skipped.append({'index': index, 'reason': str(error)})
     return lines
 
 
 def invalid_wait_cursor(error: str) -> bool:
     return bool(re.search(r'Cursor (?:not recognized|belongs to)', error, re.I))
+
+
+def parse_wait_document(text: str) -> dict:
+    """Parse the final JSON object, allowing human-readable lines before it."""
+    decoder = json.JSONDecoder()
+    for start in reversed([match.start() for match in re.finditer(r'\{', text)]):
+        try:
+            document, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(document, dict) and not text[end:].strip():
+            return document
+    raise json.JSONDecodeError('no final JSON object', text, 0)
+
+
+def output_preview_bytes(value) -> str:
+    raw = value if isinstance(value, bytes) else str(value or '').encode('utf-8', 'backslashreplace')
+    return raw[:400].decode('utf-8', 'replace')
+
+
+def record_wait_failure(cursor_path: pathlib.Path, result, reason: str, stderr,
+                        skipped: list | None = None) -> str:
+    stdout = output_preview_bytes(result.stdout)
+    error = output_preview_bytes(result.stderr)
+    returncode = result.returncode
+    shown_code = returncode if returncode is not None else 'unknown'
+    detail = (f'rc={shown_code} stdout[400]={json.dumps(stdout, ensure_ascii=True)} '
+              f'stderr[400]={json.dumps(error, ensure_ascii=True)}')
+    log_path = cursor_path.with_suffix('.failures.log')
+    record = {'reason': reason, 'exit_code': returncode,
+              'stdout': stdout, 'stderr': error}
+    if skipped:
+        record['skipped'] = skipped[:20]
+    try:
+        write_watch_cursor(log_path, json.dumps(record, ensure_ascii=True).rstrip('\n'))
+    except OSError as exc:
+        print(f'cannot save watch failure log {log_path}: {exc}', file=stderr)
+        return detail
+    return detail + f' log={log_path}'
 
 
 def save_watch_cursor(path: pathlib.Path, cursor: str, stderr) -> bool:
@@ -582,6 +676,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         print(f'cannot read watch cursor {cursor_path}: {error}', file=stderr)
         return 1
     first = not cursor
+    recovering_cursor = False
     deadline = clock() + args.max_hours * 3600
     failures = 0
     failure_causes = []
@@ -598,23 +693,25 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         grace = WATCH_SUBPROCESS_GRACE_SECONDS if first else WATCH_RETRY_SECONDS
         subprocess_timeout = max(0.001, min(left, timeout + grace))
         failure = None
+        failure_detail = None
         try:
             result = run(command, capture_output=True, text=True, encoding='utf-8',
                          timeout=subprocess_timeout,
                          stdin=subprocess.DEVNULL, env=env, check=False)
             if result.returncode != 0:
                 if cursor and invalid_wait_cursor(result.stderr):
-                    print('watch cursor expired; inspect current lane status, then restart '
-                          '`coordinator.py watch`.', file=stdout)
-                    try:
-                        cursor_path.unlink()
-                    except OSError as error:
-                        print(f'cannot clear watch cursor {cursor_path}: {error}', file=stderr)
-                    return 1
+                    print('watch cursor expired; taking a fresh cursor.', file=stdout)
+                    cursor = ''
+                    first = True
+                    recovering_cursor = True
+                    failures = 0
+                    failure_causes.clear()
+                    continue
                 failure = f'lane wait exited {result.returncode}'
+                failure_detail = record_wait_failure(cursor_path, result, failure, stderr)
             else:
                 try:
-                    document = json.loads(result.stdout)
+                    document = parse_wait_document(result.stdout)
                     if not isinstance(document, dict):
                         raise ValueError('lane wait did not return an object')
                     next_cursor = document.get('cursor')
@@ -624,19 +721,33 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                         raise ValueError('lane wait did not return a usable result')
                     next_cursor.encode('utf-8')
                     rows = document['rows']
-                    lines = watch_lines(rows)
-                    if first:
+                    skipped = []
+                    lines = watch_lines(rows, skipped)
+                    if skipped:
+                        record_wait_failure(cursor_path, result,
+                                            'skipped invalid changed rows', stderr, skipped)
+                    if first and not recovering_cursor:
                         lines = []
                 except (json.JSONDecodeError, RecursionError, UnicodeError, ValueError, TypeError):
                     failure = 'lane wait returned bad JSON'
-        except subprocess.TimeoutExpired:
+                    failure_detail = record_wait_failure(cursor_path, result, failure, stderr)
+        except subprocess.TimeoutExpired as error:
             failure = f'lane wait timed out after {subprocess_timeout:g} s'
-        except UnicodeError:
+            diagnostic = subprocess.CompletedProcess(command, None, error.stdout, error.stderr)
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
+        except UnicodeError as error:
             failure = 'lane wait returned bad JSON (output was not UTF-8)'
-        except ValueError:
+            diagnostic = subprocess.CompletedProcess(command, None,
+                                                     getattr(error, 'object', b''), str(error))
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
+        except ValueError as error:
             failure = 'lane wait could not run (invalid arguments)'
+            diagnostic = subprocess.CompletedProcess(command, None, '', str(error))
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
         except OSError as error:
             failure = f'lane wait could not run ({error.__class__.__name__})'
+            diagnostic = subprocess.CompletedProcess(command, None, '', str(error))
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
         if failure:
             failures += 1
             failure_causes.append(failure)
@@ -645,7 +756,10 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     summary = f'{failure} three times'
                 else:
                     summary = f'lane wait failed three times (last failure: {failure})'
-                print(f'{summary}; check `lane status`.', file=stdout)
+                print(f'{summary}; check `lane status`.', end='', file=stdout)
+                if failure_detail:
+                    print(f' {failure_detail}', end='', file=stdout)
+                print(file=stdout)
                 return 1
             left = deadline - clock()
             if left > 0:
@@ -654,9 +768,20 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         failures = 0
         failure_causes.clear()
         if first:
+            if recovering_cursor and lines:
+                try:
+                    for line in lines:
+                        print(line, file=stdout)
+                    stdout.flush()
+                except (BrokenPipeError, OSError):
+                    return 1
+                if not save_watch_cursor(cursor_path, next_cursor, stderr):
+                    return 1
+                return 0
             if not save_watch_cursor(cursor_path, next_cursor, stderr):
                 return 1
             cursor, first = next_cursor, False
+            recovering_cursor = False
             continue
         if lines:
             try:
@@ -751,16 +876,6 @@ def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:
     return asks.run(refs + [ref for ref in bare if ref not in covered], default), None
 
 
-def archive_candidates(root: pathlib.Path) -> list[str]:
-    state = read(root / 'STATE.md') or ''
-    rows = []
-    for number, line in section(state, 'Open lanes'):
-        if line.startswith('|') and not line.startswith('|---') and re.search(
-                r'\b(merged and tried|retired|cleaned up|closed)\b', line, re.I) and 'awaiting try' not in line.lower():
-            rows.append(f'STATE.md:{number}: {line.split("|")[1].strip()}')
-    return rows
-
-
 def friction_lines(root: pathlib.Path, today: dt.date) -> list[str]:
     text = read(root / 'reports' / 'SKILL-FRICTION.md')
     if text is None:
@@ -820,8 +935,6 @@ def routine(args, mode: str) -> int:
             out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
         out.append('\n## Friction lines (retire each: covered, mechanics, generic → the weekly skill PR, one-off)')
         out.extend(friction_lines(root, today))
-        out.append('\n## Archive candidates (never `awaiting try`)')
-        out.extend(archive_candidates(root) or ['none'])
     print('\n'.join(out))
     return 0 if ok else 1
 
@@ -858,7 +971,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for name, text in (('morning', 'lane brief, morning.py sweep, disk, open asks'),
                        ('eod', 'as morning, with morning.py --check --no-save'),
-                       ('weekly', 'as eod, plus audit, friction lines and archive candidates')):
+                       ('weekly', 'as eod, plus audit and friction lines')):
         p = sub.add_parser(name, help=text)
         common(p)
         p.add_argument('--project', action='append', help='lane project for `lane brief` (repeatable)')
