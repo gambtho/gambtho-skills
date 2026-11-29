@@ -348,7 +348,15 @@ class Audit:
         for name, text in archive_sources.items():
             for number, line in enumerate((text or '').splitlines(), 1):
                 archive_write = LEGACY_ARCHIVE_WRITE.search(line)
-                if archive_write and not ARCHIVE_READ_ONLY.search(line):
+                clause_start = max(line.rfind(';', 0, archive_write.start()),
+                                   line.rfind('.', 0, archive_write.start())) + 1 \
+                    if archive_write else 0
+                clause_end = min((position for position in (
+                    line.find(';', archive_write.end()),
+                    line.find('.', archive_write.end())) if position >= 0),
+                    default=len(line)) if archive_write else 0
+                clause = line[clause_start:clause_end]
+                if archive_write and not ARCHIVE_READ_ONLY.search(clause):
                     self.add(f'{label}/{name}', number, 'archive-write', owner,
                              f'directs a new write to {archive_write[1]}; '
                              'new entries belong in STATE-archive.md', key=line.strip())
@@ -621,18 +629,21 @@ def parse_wait_document(text: str) -> dict:
     raise json.JSONDecodeError('no final JSON object', text, 0)
 
 
-def output_preview_bytes(value: str) -> str:
-    return value.encode('utf-8', 'backslashreplace')[:400].decode('utf-8', 'replace')
+def output_preview_bytes(value) -> str:
+    raw = value if isinstance(value, bytes) else str(value or '').encode('utf-8', 'backslashreplace')
+    return raw[:400].decode('utf-8', 'replace')
 
 
 def record_wait_failure(cursor_path: pathlib.Path, result, reason: str, stderr,
                         skipped: list | None = None) -> str:
     stdout = output_preview_bytes(result.stdout)
     error = output_preview_bytes(result.stderr)
-    detail = (f'rc={result.returncode} stdout[400]={json.dumps(stdout, ensure_ascii=True)} '
+    returncode = result.returncode
+    shown_code = returncode if returncode is not None else 'unknown'
+    detail = (f'rc={shown_code} stdout[400]={json.dumps(stdout, ensure_ascii=True)} '
               f'stderr[400]={json.dumps(error, ensure_ascii=True)}')
     log_path = cursor_path.with_suffix('.failures.log')
-    record = {'reason': reason, 'exit_code': result.returncode,
+    record = {'reason': reason, 'exit_code': returncode,
               'stdout': stdout, 'stderr': error}
     if skipped:
         record['skipped'] = skipped[:20]
@@ -690,10 +701,6 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
             if result.returncode != 0:
                 if cursor and invalid_wait_cursor(result.stderr):
                     print('watch cursor expired; taking a fresh cursor.', file=stdout)
-                    try:
-                        cursor_path.unlink()
-                    except OSError as error:
-                        print(f'cannot clear watch cursor {cursor_path}: {error}', file=stderr)
                     cursor = ''
                     first = True
                     recovering_cursor = True
@@ -724,14 +731,23 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                 except (json.JSONDecodeError, RecursionError, UnicodeError, ValueError, TypeError):
                     failure = 'lane wait returned bad JSON'
                     failure_detail = record_wait_failure(cursor_path, result, failure, stderr)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as error:
             failure = f'lane wait timed out after {subprocess_timeout:g} s'
-        except UnicodeError:
+            diagnostic = subprocess.CompletedProcess(command, None, error.stdout, error.stderr)
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
+        except UnicodeError as error:
             failure = 'lane wait returned bad JSON (output was not UTF-8)'
-        except ValueError:
+            diagnostic = subprocess.CompletedProcess(command, None,
+                                                     getattr(error, 'object', b''), str(error))
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
+        except ValueError as error:
             failure = 'lane wait could not run (invalid arguments)'
+            diagnostic = subprocess.CompletedProcess(command, None, '', str(error))
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
         except OSError as error:
             failure = f'lane wait could not run ({error.__class__.__name__})'
+            diagnostic = subprocess.CompletedProcess(command, None, '', str(error))
+            failure_detail = record_wait_failure(cursor_path, diagnostic, failure, stderr)
         if failure:
             failures += 1
             failure_causes.append(failure)

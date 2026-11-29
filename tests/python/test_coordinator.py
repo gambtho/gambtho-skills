@@ -140,6 +140,15 @@ class AuditTests(Base):
                 code, doc = self.audit('clean-local')
                 self.assertEqual((code, doc['rows']), (0, []))
 
+    def test_archive_read_only_clause_does_not_exempt_another_write_on_same_line(self):
+        state = self.dir / 'clean-local/STATE.md'
+        state.write_text(state.read_text() +
+                         '\n- Read CLOSED-2026-10.md as legacy history; append new rows to `CLOSED-2026-11.md`.\n')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        row = next(item for item in doc['rows'] if item['check'] == 'archive-write')
+        self.assertIn('CLOSED-2026-11.md', row['detail'])
+
     def test_audit_accepts_copying_legacy_history_into_canonical_archive(self):
         state = self.dir / 'clean-local/STATE.md'
         state.write_text(state.read_text() +
@@ -624,6 +633,18 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(sleeps, [30])
         self.assertEqual(len(calls), 3)
 
+    def test_timeout_failures_are_logged_with_unknown_exit_code(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, _ = self.run_watch([
+                {'timeout': 600}, {'timeout': 600}, {'timeout': 600},
+            ], max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [30, 30])
+        self.assertIn('rc=unknown', stdout.getvalue())
+        saved = json.loads(cursor_path.with_suffix('.failures.log').read_text())
+        self.assertIsNone(saved['exit_code'])
+        self.assertIn('timed out', saved['reason'])
+
     def test_three_consecutive_timeouts_exit_with_clear_message(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
             code, sleeps, cursor_path, calls = self.run_watch([
@@ -852,28 +873,19 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(cursor_path.read_text(), 'baseline\n')
         self.assertEqual(len(calls), 2)
 
-    def test_invalid_cursor_unlink_failure_still_recovers(self):
-        original_unlink = pathlib.Path.unlink
+    def test_invalid_cursor_is_kept_until_recovery_output_succeeds(self):
+        class BrokenOutput(__import__('io').StringIO):
+            def flush(self):
+                raise BrokenPipeError('closed output')
 
-        def unlink(path, *args, **kwargs):
-            if path.suffix == '.cursor':
-                raise PermissionError('read-only cache')
-            return original_unlink(path, *args, **kwargs)
-
-        with mock.patch.object(pathlib.Path, 'unlink', new=unlink), \
-                mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout, \
-                mock.patch('sys.stderr', new_callable=__import__('io').StringIO) as stderr:
-            code, sleeps, cursor_path, calls = self.run_watch([
-                {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
-                {'out': self.result('baseline')},
-                {'out': self.result('changed', [self.row(state='done')])},
-            ], max_hours=1, initial_cursor='old')
-        self.assertEqual(code, 0)
+        code, sleeps, cursor_path, calls = self.run_watch([
+            {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
+            {'out': self.result('baseline', [self.row(state='done')])},
+        ], max_hours=1, initial_cursor='old', stdout=BrokenOutput())
+        self.assertEqual(code, 1)
         self.assertEqual(sleeps, [])
-        self.assertIn('taking a fresh cursor', stdout.getvalue())
-        self.assertIn('cannot clear watch cursor', stderr.getvalue())
-        self.assertEqual(cursor_path.read_text(), 'changed\n')
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(cursor_path.read_text(), 'old\n')
+        self.assertEqual(len(calls), 2)
 
     def test_max_hours_message_tells_coordinator_to_restart(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
