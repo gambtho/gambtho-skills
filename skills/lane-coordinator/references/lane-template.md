@@ -6,11 +6,9 @@ W<n> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `ori
 Read the project's AGENTS.md (its overlay), `<resolved package path>/skills/lane-coordinator/references/lane-rules.md`
 (or, before the project migrates, its `lanes/COMMON-RULES.md`), the repo's
 AGENTS.md and contribution guide, and any effort rules; use the shared workflow's
-prompt-hash and addressed-note checkpoints. Publication follows COORDINATION.md; otherwise
-draft exact text.
-Host: <chosen host>: <reason matched against the fleet file's roles (before migration, the Hosts `Use for`); local if none matches>.
-A host whose `Worker` is `lane` is started and steered through developerlanes; a host without `lane` keeps
-the frozen handoff, notes and session names in the [legacy reference](legacy-herdr.md#handoff-line-and-session-names).
+prompt-hash checkpoints. Publication follows COORDINATION.md; otherwise draft exact text.
+Host: <chosen host>: <reason matched against the fleet file's roles; local if none matches>.
+The host's `Worker` is `lane`; start and steer it through developerlanes. There is no manual or Herdr-specific fallback.
 Context: <why, in a few lines; issue/PR links; what other lanes own and which PRs to stay off>.
 In: <what the human will see or do in the human's current workflow, or infrastructure-only>.
 Out: <explicit exclusions>.
@@ -45,16 +43,17 @@ mechanisms do not already cover it (or infrastructure-only), unverified outcomes
 closeout's bot-opportunity evidence. Mark each claim about another lane, host, person or
 project **observed** (command or source) or **inferred**. A task started by `lane` with a PR
 writes the evidence file the shared workflow describes, so `lane status` shows its readiness checks;
-a Herdr-only host may send a ready nudge by the [legacy pointers](legacy-herdr.md#optional-once-only-local-pointers).
 End with **Notes for later**, one line each, marking any that block the current try
 (product, docs or our skill); the coordinator files them by the skill's Notes for later rule.
 List bulky outputs: path, size, safe to delete when; say none or mark unknowns.
-Before closing or a long pause, write `W<n>-HANDOFF.md` from the handoff template
-in the same location as the lane's report (e.g. `reports/W<n>-HANDOFF.md`).
+A finished or blocked lane writes no handoff. If a paused lane must be resumed by another
+session, write `W<n>-HANDOFF.md` from the handoff template in the same location as the
+lane's report (for example `reports/W<n>-HANDOFF.md`). After resume, replace stale handoff
+facts and remove the handoff when the lane publishes a finished or blocked report.
 Parked stop/resume line: all current resume conditions and who decides (a person, or none
 if automatic), first action, report.
 
-<!-- Coordinator checklist before handoff; delete from the delivered prompt.
+<!-- Coordinator checklist before sending the prompt; delete from the delivered prompt.
 - Goal cites an outcome or says Maintenance; off-goal work was stopped and asked about.
 - Prompt agrees with project AGENTS.md, COMMON-RULES and repo rules on worktree,
   publication authority and stop conditions; contradictions fixed first.

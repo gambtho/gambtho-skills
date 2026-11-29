@@ -19,12 +19,12 @@ permission to take over through your own edits or a shadow worker.
   [fleet file](references/fleet-template.md) = machines, roles, harness setting, disk floor; its path
   is a parameter (`Fleet file:` in COORDINATION.md, `--fleet`); read it, never copy it. The project
   overlay = repos, people, grants, private material, project rules, decisions, lane prefix; it points here.
-- <a id="lane-mechanics-read-the-bundled-coordinator"></a>**Lane commands:** for a `Worker: lane` host, read the skill bundled with developerlanes
+- <a id="lane-mechanics-read-the-bundled-coordinator"></a>**Lane commands:** read the skill bundled with developerlanes
   (`resources/skills/lane-coordinator/SKILL.md` in the package the `lane` on PATH runs from;
   `lane init` prints it) once per session; record its path in COORDINATION.md. It wins on
   commands, IDs, exit codes and order; ours wins on habits; neither adds authority. If it
-  does not cover an operation or flag named here, stop and tell the human. Other hosts use
-  the frozen [Herdr-only legacy reference](references/legacy-herdr.md); choose per Hosts row.
+  does not cover an operation or flag named here, stop and tell the human. Every migrated
+  host uses `Worker: lane`; there is no second launcher contract.
 - **PR readiness and review profiles:** [pr-closeout](../pr-closeout/SKILL.md), its
   [coordinator check](../pr-closeout/references/coordinator-check.md), and the [shared review
   contract](../pr-closeout/references/project-review-contract.md); only you verify and write profiles.
@@ -35,11 +35,9 @@ permission to take over through your own edits or a shadow worker.
 
 ## Every turn
 
-Before answering **every user message**, read STATE.md and the live lane state: lane
-workers as the bundled skill describes, Herdr-only hosts and their notes by the
-[legacy reference](references/legacy-herdr.md#attention-and-notes-on-every-turn); notes
-already published stay inputs after a host moves to `lane`. Unknown status is not a clean
-sweep. Other coordinators' notes never satisfy a human gate.
+Before answering **every user message**, read STATE.md and the live lane state as the
+bundled skill describes. Unknown status is not a clean sweep. Instructions and human
+gates travel through `lane`; no separate notes or messaging channel satisfies a gate.
 
 **Status reply shape** (a report reply starts with its action line instead): (1) outcomes that changed or went stale
 (`O1 untried since #NN`); (2) what needs the human, re-observed now, not copied from an
@@ -90,8 +88,8 @@ then the new idea. Ask only the question that decides; follow-ups wait.
   input to the target host, or use only host paths verified to exist.
 - Every prompt names [lane-rules.md](references/lane-rules.md) and the overlay (a project not yet
   migrated keeps naming its `lanes/COMMON-RULES.md`). Its header covers amending running lanes,
-  shared hot files and parallel efforts. Lanes write [handoffs](references/handoff-template.md),
-  keeping handoffs alongside reports.
+  shared hot files and parallel efforts. Finished or blocked lanes write one report; a
+  [handoff](references/handoff-template.md) is only for a paused lane another session must resume.
 - New product work: design first, stop for the human's OK, then one PR at a time, under
   the shared workflow's review sequence. Don't re-gate approved work. For state-transition
   risk, optionally recommend one [state-model check](references/state-model-check.md).
@@ -104,7 +102,7 @@ bundled skill says, in [base-rules' one form](references/base-rules.md#writing-p
 (`--label "<prefix><n>"`, `--by <project>-coord`; lanes appends the task ID), with only approved
 context as `--input`: the overlay, `lane-rules.md`, any effort file and selected review profile. STATE, other
 lanes' context and credentials stay home; content goes only to hosts the fleet file allows. A
-restart elsewhere reuses the same prompt file. A Herdr-only host starts by the [legacy reference](references/legacy-herdr.md#start-a-lane-on-a-herdr-host).
+restart elsewhere reuses the same prompt file.
 
 ## Handling a report
 
@@ -143,7 +141,7 @@ try, or its last try is older than 7 days.
 
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
 **Replace, don't add**: one home per fact. Closing a lane (merged and tried, retired,
-cleaned up; not `awaiting try`) moves its row to `CLOSED-<month>.md` in the same update as
+cleaned up; not `awaiting try`) moves its unchanged row to `STATE-archive.md` in the same update as
 one dated outcome line; STATE stays within its word budget and keeps every decision in force. Bulky-output deletion waits for
 the human's OK on an exact list. Pick-up test: a fresh session can state the goal, each
 outcome's status and the human's next decision. Durable facts go to

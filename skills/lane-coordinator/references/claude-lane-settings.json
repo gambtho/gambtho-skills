@@ -31,8 +31,7 @@
       "Bash(rg:*)",
       "Bash(find:*)",
       "Bash(diff:*)",
-      "Bash(mkdir:*)",
-      "Bash(herdr workspace report-metadata:*)"
+      "Bash(mkdir:*)"
     ],
     "deny": [
       "Bash(git push origin main:*)",

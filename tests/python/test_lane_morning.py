@@ -61,7 +61,7 @@ class MorningTests(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.config = {'repos': ['example/project'], 'me': 'example-user'}
         self.save()
-        for name in ('STATE', 'AGENTS', 'PEOPLE', 'COORDINATION', 'CLOSED-2026-11'):
+        for name in ('STATE', 'AGENTS', 'PEOPLE', 'COORDINATION', 'STATE-archive'):
             (self.root / (name+'.md')).write_text('')
 
     def save(self, base=None, sidecar=None):
@@ -114,6 +114,12 @@ class MorningTests(unittest.TestCase):
         self.assertIsNone(self.m.ME)
         self.assertEqual(self.m.REPOS, ())
         self.assertFalse(hasattr(self.m, 'reserve_lane'))
+
+    def test_archive_reader_preserves_monthly_history_during_migration(self):
+        (self.root / 'STATE-archive.md').write_text('| current | canonical |\n')
+        (self.root / 'CLOSED-2026-11.md').write_text('| W12 | legacy owner |\n')
+        self.assertEqual(self.m.read_archive(self.root, self.root),
+                         '| current | canonical |\n| W12 | legacy owner |\n')
 
     def test_legacy_prefixes_observe_full_ids_but_not_allocate_them(self):
         self.save(base={**self.config, 'lane_prefix': 'current-w',

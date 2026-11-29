@@ -96,7 +96,7 @@ class StateParsingTests(unittest.TestCase):
         archive = "# Closed lanes\n| W12 | done |\n- W13 CLOSED\n"
         state = ("## Open lanes\n| W20 | ready | W12: fix CI | report |\n"
                  "- W13 owns the retry\n- W21 saw W12's old report\n"
-                 "**Completed lanes:** CLOSED-2026-10.md. W22 still needs review.\n"
+                 "**Completed lanes:** STATE-archive.md. W22 still needs review.\n"
                  "**Stopped:** W14 (superseded).\n- owner: W14\n"
                  "## Closed lanes\n| W12 | owner: W13 |\n")
         self.assertEqual([item[1] for item in morning.closed_lane_owners(state, archive)],

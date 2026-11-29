@@ -3,7 +3,7 @@
 ## Routines through `coordinator.py`
 
 Coordinators run the routines through one wrapper, which adds `lane brief`, the fleet
-file's disk floor, unread notes and a live re-check of STATE's asks around this checker:
+file's disk floor and a live re-check of STATE's asks around this checker:
 
 ```sh
 python3 /path/to/lane-coordinator/scripts/coordinator.py morning --root ~/example-local --project example --fleet /path/to/FLEET.md
@@ -186,11 +186,12 @@ not a multi-file transaction. Failed folder-list publication is disclosed as
 potentially stale. Missing STATE does not replace a prior receipt with a stub.
 
 Check mode retains the existing bounded project-root old-folder advisory and
-local document/closed-owner checks. Archive discovery uses `CLOSED-*.md`, with
-shared-root fallback. Candidate/archive reads are capped at 100 and old-folder
-walks at 10,000 entries; skipped coverage is unknown. This is not a disk scan.
-Budgets are word counts, the one unit (STATE 1,600, COORDINATION 1,500, AGENTS 900,
-PEOPLE 700, lane prompts 800; `!` above); archive closed lanes to `CLOSED-<month>.md`.
+local document/closed-owner checks. Archive discovery uses `STATE-archive.md`, with
+shared-root fallback; old `CLOSED-*.md` files are read-only migration inputs so history is
+not lost, and are not new archive destinations. Archive reads are bounded and old-folder
+walks at 10,000 entries; skipped coverage is unknown. This is not a disk scan. Budgets are word counts, the one
+unit (STATE 1,600, COORDINATION 1,500, AGENTS 900, PEOPLE 700, lane prompts 800;
+`!` above); archive closed lanes to `STATE-archive.md`.
 PR check summaries are tied to the queried head commit; absent/truncated/mismatched
 metadata is unknown. `checks=none` means no reported checks, not passing CI.
 
