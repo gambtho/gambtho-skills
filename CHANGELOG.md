@@ -3,6 +3,23 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.2] - 2026-11-29
+
+### Added
+
+- `scripts/coordinator.py watch` keeps a per-coordinator cursor, wakes on lane
+  changes that need the coordinator, retries transient waits and stops after a
+  bounded duration. Coordinator rules keep the watch running in the background
+  and restart it after exits, starts, restarts and compaction. (#12)
+
+### Changed
+
+- Coordinator guidance checks recurring lane, time, command, permission and deferred-
+  decision edge cases where those decisions are made. Merge-readiness output now
+  includes review states, bodies and unresolved review-thread comments since the last
+  push, and reports incomplete thread coverage instead of treating it as complete.
+  Private review profiles remain coordinator-owned. (#13)
+
 ## [0.3.1] - 2026-11-28
 
 ### Fixed
