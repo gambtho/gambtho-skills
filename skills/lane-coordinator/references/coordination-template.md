@@ -20,19 +20,15 @@ not the stable repo table. Verify repository identity before assigning a profile
 ## Hosts
 
 After migration this table holds only project-specific host facts (a host this project may
-not use, a project path); machines and roles come from the fleet file. To avoid local winning by omission, match each lane to `Use for`; local is the fallback
-when no row matches. A `Worker` value of `lane` is an explicit per-project opt in to the
-developerlanes commands: record its saved enrollment instead of a binding. Blank or `herdr`
-keeps the frozen `herdr-lane` or manual path; to avoid incomplete remote setup, each such
-remote row needs a project-local `lane-hosts.json` binding or a reason it remains manual,
-and the project's coordinator prepares its own
-[binding](legacy-herdr.md#explicit-remote-command). This table grants no setup or launch
-authority; STATE keeps its single coordinator writer. Host checks record tools/access only,
-not lane or PR readiness.
+not use, a project path); machines and roles come from the fleet file. To avoid local winning
+by omission, match each lane to `Use for`; local is the fallback when no row matches. Every
+worker is `lane`: record its saved enrollment and fleet allowlist instead of a separate
+binding or command contract. This table grants no setup or launch authority; STATE keeps its
+single coordinator writer. Host checks record tools/access only, not lane or PR readiness.
 
 | Host alias / SSH user / OS hostname | Worker | Use for | Project root | Checkout / Worktree root | Binding or reason | Startup / fetch | Host check (time / tools / access) |
 |---|---|---|---|---|---|---|---|
-| <host bindings> | <`lane` to opt in; otherwise blank/`herdr`> | <matching lane work> | <absolute host path> | <host-local paths> | <binding key or reason for manual startup; local: not applicable> | <commands and report source> | <time; tools/access ready or unknown and why> |
+| <host bindings> | `lane` | <matching lane work> | <absolute host path> | <host-local paths> | <saved enrollment and allowlist> | <lane command and report source> | <time; tools/access ready or unknown and why> |
 
 ## Authority table
 

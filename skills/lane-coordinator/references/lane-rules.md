@@ -27,15 +27,15 @@ your host. If the package isn't on your host, say so in your report and stop; do
 ## Shared workflow
 
 Read this file with your lane prompt and the project's AGENTS.md; record the prompt's starting SHA256 in your private
-report/handoff (portable: Python `hashlib` or `shasum -a 256`). To catch observable amendments without a human relay,
+report (portable: Python `hashlib` or `shasum -a 256`). To catch observable amendments without a human relay,
 recheck before each irreversible or outward step, including push, PR opening, review replies/resolutions or other posts,
 setup/config mutation and final ready report; if changed, reread and reconcile the prompt before
-acting, then record the new hash. At each checkpoint, including before ready, also read new or changed coordinator notes
-addressed to you, by the frozen [local messaging contract](legacy-herdr.md#local-messages-and-attention) on a Herdr-only host.
-Your report, never STATE, records pickup and effects. Only a source-verified human decision satisfies a human gate.
-Uncertainty never permits a resend, fallback or human paste relay. Unreadable prompt, notes or contract mean blocked.
-A task started by `lane` skips the note checkpoint and ready nudge: it is steered with `lane instruct`; read only notes
-its prompt names. Project and repository instructions
+acting, then record the new hash. At each checkpoint, yield to an idle turn so held instructions are delivered through
+`lane instruct`; read each delivered instruction before acting, and a stop instruction cancels the outward step. A matching
+prompt hash is not evidence that no instruction is pending. Only notes explicitly named by the prompt are additional inputs.
+Your report, never STATE, records pickup and effects. Only a source-verified human
+decision satisfies a human gate. Uncertainty never permits a resend, fallback or human paste relay. An unreadable
+prompt or named input means blocked. Project and repository instructions
 and the human's explicit decisions take precedence. This file changes no publication, merge, cloud or desktop authority.
 If instructions conflict, stop and ask the coordinator.
 
@@ -49,7 +49,7 @@ Codex lanes from `scripts/claude-review.sh`; on failure, stop and report.
 
 - Only your prompt and its `--input` files arrive; the coordinator's other files are not on your host. If the prompt
   names a file you can't read, ask for it in your report or a question card; don't guess its content.
-- Write your report to the numbered report path your prompt gives, with the file-write tool.
+- Write one report to the numbered report path your prompt gives, with the file-write tool. A finished or blocked lane writes no handoff. Write a handoff only when a paused lane must be resumed by another session.
 - Never remove your own lane worktree or close your own pane; `lane cleanup` does both (removing extra worktrees you created is fine).
 - Claude Code lanes: never end your turn while background work (builds, test runs, CI waits, reviews) is still
   running; wait in the foreground with a bounded poll (at most about 9 minutes per call) and repeat until it finishes,
@@ -125,7 +125,7 @@ different model family. Record `review round: local CodeRabbit CLI (reason)` or 
   tool-generated temporary changes. Save the pre-run bytes/hash; confirm no unrelated edits, restore only generated
   changes and verify the original hash. No arbitrary resource/config changes or test bypasses.
 - Never delete a token or credential file the human saved; remove only credentials your lane created.
-- Return one consolidated shared readiness report or ONE batched real blocker. The user can signal "W<n> ready"; the
+- Return one consolidated report or ONE batched real blocker. The user can signal "W<n> ready"; the
   coordinator reads it directly. Manual sessions are not automatically monitored. Escalate new material choices,
   shared/destructive operations and actions outside authority, not routine authorized LOCAL steps.
 - A report has a **Security concerns** line (or `none`) for anything you noticed outside your scope.
@@ -147,7 +147,7 @@ different model family. Record `review round: local CodeRabbit CLI (reason)` or 
 ### Scope and evidence
 
 - Don't invent requirements beyond what the human decided; our own issue text isn't a requirement if the human says
-  otherwise. In reports and handoffs, mark claims about another lane, host, person or project **observed** (command or source)
+  otherwise. In reports, and in a paused lane's handoff when one is needed, mark claims about another lane, host, person or project **observed** (command or source)
   or **inferred**, so a guess cannot silently become an instruction. A uniqueness or identity assumption stays
   inferred until tested; re-observe an inferred claim before treating it as a blocker. Lanes add no prompts, confirmations, refusals or safety
   rules without the human's OK.

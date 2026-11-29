@@ -1,7 +1,8 @@
 # W<n> handoff
 
-Written by the lane before it closes or pauses for long, under the project folder
-(`~/<project>-local/…`), never `/tmp`. Local only; never commit it.
+Written only when a paused lane must be resumed by another session, under the project
+folder (`~/<project>-local/…`), never `/tmp`. Finished and blocked lanes write only their
+report. Local only; never commit it.
 
 - Repo / worktree / branch: <owner/repo>, <path>, <branch>
 - Base and HEAD: <base ref and SHA>, <local HEAD>; pushed? <yes/no>
@@ -19,4 +20,6 @@ Written by the lane before it closes or pauses for long, under the project folde
 - Next step: <first resume action; if parked, all current resume conditions and who decides (a person, or none if automatic)>
 - Gotchas: <hooks, flaky checks, files other PRs touch, anything surprising>
 
-On resume, re-check git and GitHub state before trusting any of this.
+On resume, re-check git and GitHub state before trusting any of this. Remove the handoff
+from the paused workflow after the lane publishes its current report and either finishes
+or records a new pause with a freshly updated handoff.

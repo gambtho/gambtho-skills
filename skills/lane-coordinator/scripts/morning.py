@@ -63,6 +63,25 @@ def read_text(path):
     return data.decode('utf-8')
 
 
+def read_archive(root, shared_root):
+    """Read the canonical archive plus old monthly files during explicit migration."""
+    roots = (pathlib.Path(root),) if pathlib.Path(root) == pathlib.Path(shared_root) else (
+        pathlib.Path(root), pathlib.Path(shared_root))
+    paths = []
+    for current in roots:
+        canonical = current / 'STATE-archive.md'
+        if canonical.is_file() and canonical not in paths:
+            paths.append(canonical)
+        legacy = list(itertools.islice(current.glob('CLOSED-*.md'), 101))
+        if len(legacy) > 100:
+            raise ObservationError('archive coverage truncated')
+        paths.extend(path for path in sorted(legacy) if path not in paths)
+    if not paths:
+        raise ObservationError('archive coverage unavailable')
+    return ''.join(text if text.endswith('\n') else text + '\n'
+                   for text in (read_text(path) for path in paths))
+
+
 def safe_text(value):
     text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', str(value))
     text = re.sub(r'[\x00-\x1f\x7f-\x9f]', ' ', text)
@@ -1099,12 +1118,7 @@ def drift(client, state, now, me):
 
     archive = None
     try:
-        paths = list(itertools.islice(ROOT.glob('CLOSED-*.md'), 101))
-        if not paths and SHARED_ROOT != ROOT:
-            paths = list(itertools.islice(SHARED_ROOT.glob('CLOSED-*.md'), 101))
-        if not paths or len(paths) > 100:
-            raise ObservationError('archive coverage unavailable or truncated')
-        archive = '\n'.join(read_text(p) for p in sorted(paths))
+        archive = read_archive(ROOT, SHARED_ROOT)
     except (OSError, ValueError, UnicodeError):
         client.fail('closed archives', 'archive coverage unknown', activity=False)
     owners = [f"L{line}:{owner}" for line, owner, _ in closed_lane_owners(state, archive)] if archive is not None else None
@@ -1146,7 +1160,7 @@ def drift(client, state, now, me):
               "Words/upper-limit; ! flags excess. STATE's budget is 1,600 words. Lane prompts shown only above 800 words.",
               "## Old folders", (f"{len(folders)} folders; {sum(s for _, s in folders) / 2**20:.1f} MiB; full list: STATE-DRIFT-folders.txt." if folders is not None else "unknown: folder coverage incomplete."),
               disk_text, "## Next actions", "Coordinator reconciles stale waits, heads and owners; checks unknown queries before treating this receipt as current. "
-              "Budget flags invite archiving closed lanes to CLOSED-<month>.md and trimming receipts, not deleting unresolved decisions. This check is advisory and does not edit STATE or its last-run stamp."]
+              "Budget flags invite archiving closed lanes to STATE-archive.md and trimming receipts, not deleting unresolved decisions. This check is advisory and does not edit STATE or its last-run stamp."]
     receipt = "\n\n".join(lines) + "\n"
     return receipt, folder_text
 

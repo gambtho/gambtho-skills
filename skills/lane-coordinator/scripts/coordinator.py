@@ -729,15 +729,6 @@ def disk_line(root: pathlib.Path, fleet: dict) -> str:
     return f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}'
 
 
-def unread_notes(root: pathlib.Path) -> list[str]:
-    inbox, state = root / 'reports' / 'inbox', root / 'STATE.md'
-    if not inbox.is_dir():
-        return []
-    since = state.stat().st_mtime if state.is_file() else 0
-    return sorted(str(path.relative_to(root)) for path in inbox.rglob('*')
-                  if path.is_file() and path.stat().st_mtime > since)
-
-
 def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:
     state = read(root / 'STATE.md')
     if state is None:
@@ -810,8 +801,6 @@ def routine(args, mode: str) -> int:
     ok = ok and confirmed
     out.append('\n## Disk')
     out.append(fleet['error'] or disk_line(root, fleet))
-    out.append('\n## Unread notes (reports/inbox, newer than STATE.md)')
-    out.extend([f'- {name}' for name in unread_notes(root)] or ['none'])
     out.append('\n## Open asks in STATE (re-checked live)')
     rows, note = open_asks(root)
     if note:
@@ -867,7 +856,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument('--json-out', type=pathlib.Path, help='save the audit rows as JSON (the only write)')
         p.add_argument('--previous', type=pathlib.Path, help="last week's --json-out, to mark repeat rows")
 
-    for name, text in (('morning', 'lane brief, morning.py sweep, disk, notes, open asks'),
+    for name, text in (('morning', 'lane brief, morning.py sweep, disk, open asks'),
                        ('eod', 'as morning, with morning.py --check --no-save'),
                        ('weekly', 'as eod, plus audit, friction lines and archive candidates')):
         p = sub.add_parser(name, help=text)

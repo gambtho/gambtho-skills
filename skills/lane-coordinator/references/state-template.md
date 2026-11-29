@@ -14,18 +14,20 @@ commit per coherent update where the project versions STATE, staging named files
 (never `git add -A` or `commit -a`). After a rule or ownership
 change, reconcile affected prompts and STATE in the same update and mark old instructions
 superseded. Replace, don't add: one home per fact. Closing a lane (merged and tried, retired
-or cleaned up; checked at each cleanup and at end of day; never while `awaiting try`) moves its row or paragraph to the
-archive (`CLOSED-<month>.md`, same folder; shape in `closed-template.md`) in the same update, as one line:
-`- W<n> (<date>, merged #42): <one-line outcome>; report reports/W<n>-REPORT.md`.
+or cleaned up; checked at each cleanup and at end of day; never while `awaiting try`) moves
+its unchanged row to `STATE-archive.md` in the same update, followed by one dated line:
+`- <date> · retired · <one-line outcome>`. `STATE-archive.md` uses this shape from the start:
+one unchanged five-cell STATE row, then that one outcome line. Existing `CLOSED-*.md`
+files are read-only migration inputs; fold their rows into `STATE-archive.md` before removing
+the old files, and never create another monthly archive.
 Keep STATE within its word budget (1,600 words unless the overlay sets less; the drift check
 counts it): open lanes, outcomes, decisions in force, needs and next steps.
 A decision still in force never moves to the archive. Propose an exact deletion list with sizes for bulky outputs from the lane
-report/handoff; it stays under **Needs the human** until decided, and deletion happens
-only after the human approves that exact list. Unknown safety or size is not
-deletion-ready. Once the report and handoff are saved in the project's report location,
-finish a lane worker's task in the bundled skill's order; applying a cleanup plan removes
-a worktree, so it is a deletion under the project's authority table. A Herdr-only host's
-workspace closes by the legacy reference's "Close a closed lane's workspace". Pick-up
+report; a paused lane's handoff is another source when present. It stays under **Needs the
+human** until decided, and deletion happens only after the human approves that exact list.
+Unknown safety or size is not deletion-ready. Once the report is saved in the project's
+report location (and a paused lane's handoff is present if needed), finish a lane worker's task in the bundled skill's order; applying a cleanup plan removes
+a worktree, so it is a deletion under the project's authority table. Pick-up
 test: a fresh session can state the goal, each outcome's status and the human's next
 decision from this file. -->
 

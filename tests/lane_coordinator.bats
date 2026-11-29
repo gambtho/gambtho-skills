@@ -69,11 +69,11 @@ import sys
 skill = Path(sys.argv[1])
 workflow = ' '.join((skill / 'references/lane-rules.md').read_text().split())
 for phrase in ('starting SHA256', 'each irreversible or outward step', 'push, PR opening',
-               'setup/config mutation and final ready report', 'if changed', 'reread and reconcile', 'coordinator notes'):
+               'setup/config mutation and final ready report', 'if changed', 'reread and reconcile', 'lane instruct'):
     assert phrase in workflow, phrase
 # The lane template points at the shared checkpoints instead of restating them.
 lane = ' '.join((skill / 'references/lane-template.md').read_text().split())
-assert "shared workflow's prompt-hash and addressed-note checkpoints" in lane
+assert "shared workflow's prompt-hash checkpoints" in lane
 assert 'starting SHA256' not in lane
 coordinator = ' '.join((skill / 'SKILL.md').read_text().split())
 for text in (workflow, coordinator):
@@ -109,19 +109,14 @@ pointer = ' '.join(raw.split('## Where things live\n', 1)[1].split('\n## ', 1)[0
 for phrase in ('`Worker: lane`', 'bundled with developerlanes',
                'resources/skills/lane-coordinator/SKILL.md', '`lane init` prints it',
                'the `lane` on PATH runs from', 'does not cover an operation or flag named here',
-               'choose per Hosts row', 'stop and tell the human', 'wins on commands', 'ours wins on habits',
-               'neither adds authority', 'references/legacy-herdr.md'):
+               'stop and tell the human', 'wins on commands', 'ours wins on habits',
+               'neither adds authority', 'no second launcher contract'):
     assert phrase in pointer, phrase
 assert '**every user message**' in coordinator
 attention = ' '.join(raw.split('## Every turn\n', 1)[1].split('\n## ', 1)[0].split())
-for phrase in ('lane workers as the bundled skill describes', 'Herdr-only hosts and their notes',
-               'legacy-herdr.md#attention-and-notes-on-every-turn',
-               'notes already published stay inputs after a host moves to `lane`'):
+for phrase in ('bundled skill describes', 'Instructions and human gates travel through `lane`',
+               'no separate notes or messaging channel'):
     assert phrase in attention, phrase
-# The frozen legacy file links back to these fragments; keep them resolvable.
-legacy = (skill / 'references/legacy-herdr.md').read_text()
-for fragment in re.findall(r'\(\.\./SKILL\.md#([^)]+)\)', legacy):
-    assert f'<a id="{fragment}"></a>' in raw or f'## {fragment}' in raw.lower(), fragment
 # The rewrite's budget: about 180 lines; a friction fix replaces lines rather than adding them.
 assert len(raw.splitlines()) <= 200, 'The skill holds habits; mechanics belong to the bundled coordinator'
 # Mechanics live in the bundled skill: the coordinator's own files carry no lane command lines.
@@ -135,6 +130,47 @@ for word in ('launch-status', '--creation-id', '--expected-hash', 'herdr-lane', 
     assert word not in coordinator, word
 PY
   [ "$status" -eq 0 ]
+}
+
+@test "legacy Herdr stack is absent and finished lanes use one report" {
+  run python3 - "$SKILL_DIR" <<'PY'
+from pathlib import Path
+import sys
+
+skill = Path(sys.argv[1])
+refs = skill / 'references'
+removed = (
+    refs / 'legacy-herdr.md', refs / 'closed-template.md',
+    skill / 'scripts/launch.py', skill / 'scripts/send.py', skill / 'scripts/messages.py',
+)
+for path in removed:
+    assert not path.exists(), path
+texts = [(path, path.read_text()) for path in [skill / 'SKILL.md', *refs.glob('*.md')]]
+for path, text in texts:
+    assert 'legacy-herdr.md' not in text, path
+    assert 'scripts/launch.py' not in text, path
+    assert 'scripts/send.py' not in text, path
+    assert 'scripts/messages.py' not in text, path
+    assert 'herdr-lane' not in text, path
+assert 'STATE-archive.md' in (refs / 'state-template.md').read_text()
+assert 'CLOSED-<month>.md' not in (refs / 'state-template.md').read_text()
+lane = (refs / 'lane-template.md').read_text()
+assert 'One report' in lane or 'one report' in lane
+assert 'paused lane' in lane
+assert 'Before closing or a long pause' not in lane
+assert 'report and handoff' not in (skill / 'SKILL.md').read_text()
+assert 'STATE-archive.md' in (skill / 'scripts/morning.py').read_text()
+assert 'CLOSED-*.md' in (refs / 'morning.md').read_text()
+assert 'herdr workspace report-metadata' not in (refs / 'claude-lane-settings.json').read_text()
+assert "otherwise blank/`herdr`" not in (refs / 'coordination-template.md').read_text()
+assert 'Remove the handoff' in (refs / 'handoff-template.md').read_text()
+assert 'codex -s workspace-write' not in (refs / 'harness-notes.md').read_text()
+assert 'held instructions are delivered' in (refs / 'lane-rules.md').read_text()
+PY
+  [ "$status" -eq 0 ] || {
+    echo "$output"
+    false
+  }
 }
 
 @test "partner checks tie work to outcomes and hook into existing steps" {
@@ -177,25 +213,6 @@ PY
     echo "$output"
     false
   }
-}
-
-@test "direct pointers retain both-agent ownership and once-only delivery gates" {
-  run python3 - "$SKILL_DIR" <<'PY'
-from pathlib import Path
-import sys
-
-skill = Path(sys.argv[1])
-assert (skill / 'scripts/send.py').is_file()
-contract = ' '.join((skill / 'references/legacy-herdr.md').read_text().split())
-for phrase in ('Claude Code and Pi', '--ownership', 'caller_agent', 'delivery/<id>.json',
-               'no automatic fallback', 'never resend', 'single STATE writer'):
-    assert phrase in contract, phrase
-for name in ('references/lane-rules.md', 'references/lane-template.md'):
-    text = (skill / name).read_text()
-    assert 'ready nudge' in text, name
-    assert 'legacy-herdr.md' in text and 'messaging.md' not in text, name
-PY
-  [ "$status" -eq 0 ]
 }
 
 @test "ready reply template starts with the action and its owner, not a verdict" {
@@ -472,13 +489,11 @@ PY
   [ "$status" -eq 0 ]
 }
 
-@test "lane handoffs share the project's report location" {
-  grep -Fq "same location as the lane's report" "$SKILL_DIR/references/lane-template.md"
+@test "handoffs are only for paused lanes and share the report location" {
+  grep -Fq "paused lane must be resumed by another" "$SKILL_DIR/references/lane-template.md"
   grep -Fq 'reports/W<n>-HANDOFF.md' "$SKILL_DIR/references/lane-template.md"
-  run grep -Fq '<lanes>/W<n>-HANDOFF.md' "$SKILL_DIR/references/lane-template.md"
-  [ "$status" -eq 1 ]
-  grep -Fq 'handoffs alongside reports' "$SKILL_DIR/SKILL.md"
-  grep -Fq 'including the handoff' "$SKILL_DIR/references/legacy-herdr.md"
+  grep -Fq 'finished or blocked lane writes no handoff' "$SKILL_DIR/references/lane-template.md"
+  grep -Fq 'only for a paused lane another session must resume' "$SKILL_DIR/SKILL.md"
 }
 
 @test "routine prompt wrappers select the named routine with unchanged project arguments" {
@@ -586,22 +601,22 @@ text = (skill / "SKILL.md").read_text()
 # Write-time steps live in the template's header; the skill keeps the rule and the pick-up test.
 updates = " ".join(state.split("<!-- Writing it:", 1)[1].split("-->", 1)[0].split())
 decisions = " ".join(state.split("## Decisions in force\n", 1)[1].split("\n## ", 1)[0].split())
-for phrase in ("Closing a lane", "same update", "CLOSED-<month>.md", "archive", "Replace, don't add", "one home",
-               "at each cleanup and at end of day", "- W<n> (<date>, merged #42): <one-line outcome>;",
+for phrase in ("Closing a lane", "same update", "STATE-archive.md", "archive", "Replace, don't add", "one home",
+               "at each cleanup and at end of day", "- <date> · retired · <one-line outcome>",
                "word budget", "1,600 words", "never while `awaiting try`", "A decision still in force never moves to the archive",
                "staging named files only", "`coordinator.py now`"):
     assert phrase in updates, phrase
 for phrase in ("25 words", "full record", "Done or superseded", "rule files", "move to the archive",
                "ask the human which to retire", "D1 ("):
     assert phrase in decisions, phrase
-for phrase in ("exact deletion list with sizes", "lane report/handoff",
+for phrase in ("exact deletion list with sizes", "paused lane's handoff",
                "**Needs the human** until decided", "only after the human approves that exact list",
                "Unknown safety or size is not deletion-ready", "refuse to overwrite a file changed since"):
     assert phrase in updates, phrase
 flat = " ".join(text.split())
 assert "**Replace, don't add**" in flat and "each outcome's status and the human's next decision" in flat
 assert "200 lines" not in flat, "STATE budgets are in words"
-for phrase in ("`CLOSED-<month>.md` in the same update", "dated outcome line", "within its word budget", "not `awaiting try`",
+for phrase in ("`STATE-archive.md` in the same update", "dated outcome line", "within its word budget", "not `awaiting try`",
                "keeps every decision in force"):
     assert phrase in flat, phrase
 eod = " ".join(text.split("**End of day:**", 1)[1].split("**Weekly:**", 1)[0].split())
@@ -613,68 +628,6 @@ for phrase in ("re-try each outcome row", "duplicate", "superseded", "intent che
                "at most 3 notes", "reports/BACKLOG-NOTES.md", "reports/SKILL-FRICTION.md"):
     assert phrase in weekly, phrase
 assert "Full record: `reports/decision.md`." in state
-PY
-  [ "$status" -eq 0 ]
-}
-
-@test "coordinator closes only a verified idle closed lane workspace" {
-  run python3 - "$SKILL_DIR" <<'PY'
-from pathlib import Path
-import sys
-
-skill = Path(sys.argv[1])
-state = (skill / "references/state-template.md").read_text()
-step = " ".join(state.split("<!-- Writing it:", 1)[1].split("-->", 1)[0].split())
-for phrase in ("in the bundled skill's order", "report and handoff are saved", "it is a deletion",
-               "legacy reference's \"Close a closed lane's workspace\""):
-    assert phrase in step, phrase
-legacy = (skill / "references/legacy-herdr.md").read_text()
-closing = " ".join(legacy.split("## Close a closed lane's workspace\n", 1)[1].split("\n## ", 1)[0].split())
-for phrase in ("launch receipt or its exactly one current workspace", "report and handoff are already in the project's report location",
-               "idle or done", "working, blocked, unknown or ambiguous identity", "immediately before close",
-               "herdr workspace close <id>", "status check and close are not atomic", "record success in the archive line", "inspect-only",
-               "do not retry automatically or record closure until reconciled", "not a deletion",
-               "do not close a coordinator's own workspace",
-               "Worktree, branch, sandbox and file deletion rules are unchanged"):
-    assert phrase in closing, phrase
-remote = " ".join(legacy.split("### Close a closed remote lane workspace\n", 1)[1].lower().split())
-for phrase in ("fetch first", "recorded ssh binding", "lane's own workspace", "launch receipt or exactly one",
-               "idle or done", "immediately before close", "status check and close are not atomic",
-               "working, blocked, unknown, ambiguous identity",
-               "report and handoff", "record success", "inspect only", "do not retry automatically",
-               "closure unknown until reconciled"):
-    assert phrase in remote, phrase
-PY
-  [ "$status" -eq 0 ]
-}
-
-@test "state template remains consumable by the launch projection" {
-  run python3 - "$SKILL_DIR" <<'PY'
-import importlib.util
-from pathlib import Path
-from types import SimpleNamespace
-import sys
-import tempfile
-
-skill = Path(sys.argv[1])
-spec = importlib.util.spec_from_file_location("lane_launch", skill / "scripts/launch.py")
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-text = (skill / "references/state-template.md").read_text().replace("W<n>", "W12")
-with tempfile.TemporaryDirectory() as directory:
-    state = Path(directory) / "STATE.md"
-    state.write_text(text)
-    args = SimpleNamespace(state=state, lane="W12", prompt=Path(directory) / "W12-task.md")
-    launch = module.Launch(args, {}, {})
-    launch.record = {"name": "sample-12", "stage": "Submitted", "workspace": "ws-1", "pane": "pane-1"}
-    launch.update_state()
-    result = state.read_text().splitlines()
-    row = module.state_row(state.read_text(), "W12")
-    original = text.splitlines()[module.state_row(text, "W12")]
-    assert result[row].split("|")[1:5] == original.split("|")[1:5]
-    assert "Submitted" in result[row] and "ws-1" in result[row] and "pane-1" in result[row]
-    assert result[:row] == text.splitlines()[:row]
-    assert result[row + 1:] == text.splitlines()[row + 1:]
 PY
   [ "$status" -eq 0 ]
 }
@@ -841,7 +794,7 @@ PY
   }
 }
 
-@test "lane workers are an explicit host choice with our habits and a frozen Herdr reference" {
+@test "lane workers are the only host choice and retain shared habits" {
   run python3 - "$SKILL_DIR" <<'PY'
 from pathlib import Path
 import re
@@ -851,45 +804,23 @@ skill = Path(sys.argv[1])
 refs = skill / "references"
 read = lambda path: " ".join(path.read_text().split())
 main, lane = read(skill / "SKILL.md"), read(refs / "lane-template.md")
-coordination, common, legacy = (read(refs / name) for name in
-                                ("coordination-template.md", "lane-rules.md", "legacy-herdr.md"))
+coordination = read(refs / "coordination-template.md")
+common = read(refs / "lane-rules.md")
 
 for text in (main, lane):
     assert "`Worker: lane`" in text or "`Worker` is `lane`" in text
-# lanes appends the task ID to the label, so the label carries only our lane number.
-assert '--label "<prefix><n>"' in main and "--by <project>-coord" in main and "lanes appends the task ID" in main
-assert '--label "<project> W<n>"' not in main
+assert '--label "<prefix><n>"' in main and "--by <project>-coord" in main
 assert "as `--input`" in main
-# The former hosts reference folded into the skill.
 for phrase in ("saved host/worker enrollment", "STATE, other lanes' context and credentials stay home",
                "only to hosts the fleet file allows", "a displayed remote path is not a local copy",
                "not a replacement", "(references/covered-answers.md)", "reuses the same prompt file"):
     assert phrase in main, phrase
-assert "## Remote lanes on Herdr hosts" in (refs / "legacy-herdr.md").read_text()
-assert "| Worker |" in coordination
-assert "`lane`" in coordination and "opt in" in coordination.lower()
-assert "without `lane` keeps" in lane
-
-# One frozen legacy file holds every Herdr-only path; the old files only point at it.
-raw_legacy = (refs / "legacy-herdr.md").read_text()
-header = raw_legacy.split("## Attention and notes on every turn")[0]
-assert "For hosts that are not lane workers; no new changes." in header
-for heading in ("## Attention and notes on every turn", "## Handoff line and session names",
-                "## Start a lane on a Herdr host", "## Close a closed lane's workspace",
-                "## Explicit Herdr lane launch", "### Manual local handoff", "## Local messages and attention",
-                "### Optional once-only local pointers", "### Explicit remote command", "#### Claude Code lanes",
-                "### Fetch before judging readiness", "### Close a closed remote lane workspace"):
-    assert heading + "\n" in raw_legacy, heading
-for phrase in ("herdr-lane --host <binding>", "scripts/messages.py", "scripts/send.py", "scripts/launch.py",
-               "reports/inbox/", "herdr workspace close <id>"):
-    assert phrase in legacy, phrase
-# The moved-file stubs and folded references are gone; the legacy file holds their targets.
-for name in ("messaging.md", "herdr-launch.md", "remote-lanes.md", "light-process-template.md"):
-    assert not (refs / name).exists(), name
-for script in ("launch.py", "send.py", "messages.py", "morning.py", "codex-review.sh", "claude-review.sh"):
-    assert (skill / "scripts" / script).is_file(), script
-
-# Lanes write the readiness evidence file and mark observed or inferred claims.
+assert "| Worker |" in coordination and "Every worker is `lane`" in coordination
+assert "no manual or Herdr-specific fallback" in lane
+for name in ("launch.py", "send.py", "messages.py"):
+    assert not (skill / "scripts" / name).exists(), name
+for name in ("morning.py", "codex-review.sh", "claude-review.sh"):
+    assert (skill / "scripts" / name).is_file(), name
 for phrase in ("`reports/<number>-evidence.json` next to its report", "with the file-write tool",
                '"prompt_sha256"', '"ci_head"', '"ready_claimed_at"', "`lanes/<number>-launch.json`",
                "not an approval", "re-observe an inferred claim", "keep it fixed for that claim",
@@ -899,15 +830,10 @@ for phrase in ("writes the evidence file the shared workflow describes", "readin
                "**observed** (command or source) or **inferred**"):
     assert phrase in lane, phrase
 assert "`readiness` is evidence beside these checks" in main and "verify the PR yourself" in main
-
-lane_template = (refs / "lane-template.md").read_text()
-goals = re.findall(r"(?m)^#{1,2} Goal[ \t]*\r?\n(?:\r?\n)*([^\r\n]+)", lane_template)
+goals = re.findall(r"(?m)^#{1,2} Goal[ \t]*\r?\n(?:\r?\n)*([^\r\n]+)", (refs / "lane-template.md").read_text())
 assert len(goals) == 1 and goals[0].strip(), goals
 PY
-  [ "$status" -eq 0 ] || {
-    echo "$output"
-    false
-  }
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
 @test "coordinator answers only covered question cards and re-checks before replying" {
@@ -919,7 +845,7 @@ skill = Path(sys.argv[1])
 refs = skill / "references"
 read = lambda path: " ".join(path.read_text().split())
 main, covered = read(skill / "SKILL.md"), read(refs / "covered-answers.md")
-common, messaging = (read(refs / name) for name in ("lane-rules.md", "legacy-herdr.md"))
+common = read(refs / "lane-rules.md")
 
 assert "[covered answers](references/covered-answers.md)" in main
 assert "anything unclear goes to the human" in main.lower()
@@ -947,9 +873,8 @@ assert "the gate lists you as an approver" in main and "lists it as an approver 
 for phrase in ("Read status immediately before answering", "pass that row's card hash",
                "If the card changed since you matched it to the rule, stop"):
     assert phrase in covered, phrase
-assert "On a Herdr host, if the wrapper" in messaging and "(covered-answers.md)" in messaging
-assert "started by `lane` skips the note checkpoint and ready nudge" in common
-assert "read only notes its prompt names" in common
+assert "held instructions are delivered through `lane instruct`" in common
+assert "read only notes its prompt names" not in common
 
 reply = main.split("3. **Reply**")[1].split("4. Answer")[0]
 assert "Re-observe before saying something waits on the human" in reply
@@ -961,95 +886,30 @@ PY
   }
 }
 
-@test "remote rsync example passes user at host without an unsupported login flag" {
-  command -v rsync >/dev/null || skip "rsync unavailable for transport example"
-  run python3 - "$SKILL_DIR/references/legacy-herdr.md" <<'PY'
-from pathlib import Path
-import re
-import sys
-
-path = Path(sys.argv[1])
-assert path.is_file(), "Missing remote-lane reference"
-assignment = re.search(r"^remote_shell=.*$", path.read_text(), re.M)
-assert assignment, "Missing runnable remote-shell example"
-print(assignment.group())
-PY
-  [ "$status" -eq 0 ] || {
-    echo "$output"
-    false
-  }
-  eval "$output"
-  stub_command tailscale 'printf "%s\n" "$@" >"$TEST_ROOT/transport-argv"; exit 1'
-  printf 'lane prompt\n' >"$TEST_ROOT/prompt.md"
-  run rsync -a -e "$remote_shell" "$TEST_ROOT/prompt.md" build-host:/home/example/project-local/lanes/task.md
-  [ "$status" -ne 0 ] # The transport observer deliberately is not an rsync server.
-  run python3 - "$TEST_ROOT/transport-argv" <<'PY'
-from pathlib import Path
-import sys
-
-args = Path(sys.argv[1]).read_text().splitlines()
-assert args[:3] == ["ssh", "example@build-host", "rsync"], args
-assert "-l" not in args, args
-assert args[-1] == "/home/example/project-local/lanes/task.md", args
-PY
-  [ "$status" -eq 0 ] || {
-    echo "$output"
-    false
-  }
-}
-
-@test "remote fetch example fails when only supplementary evidence exists" {
-  python3 - "$SKILL_DIR/references/legacy-herdr.md" "$TEST_ROOT/fetch.sh" <<'PY'
-from pathlib import Path
-import fnmatch
-import re
-import sys
-
-blocks = re.findall(r"```sh\n(.*?)\n```", Path(sys.argv[1]).read_text(), re.S)
-assert fnmatch.fnmatch("W12-HANDOFF.md", re.search(r"/reports/([^']*\*)'", blocks[-1])[1])
-Path(sys.argv[2]).write_text(blocks[-1])
-PY
-  # External transfer boundary: required report absent, matching evidence present.
-  stub_command rsync 'case "${@: -2:1}" in *W12-REPORT.md) exit 23 ;; *W12-\**) exit 0 ;; *) exit 99 ;; esac'
-  run bash "$TEST_ROOT/fetch.sh"
-  [ "$status" -eq 23 ] || {
-    echo "Expected missing-report exit 23; got $status"
-    false
-  }
-}
-
-@test "messaging protocol has one home and bundled skills name their SKILL.md path" {
+@test "lane rules use bundled skills and have no parallel messaging protocol" {
   run python3 - "$PACKAGE_DIR/skills" <<'PY'
 from pathlib import Path
 import sys
 
 skills = Path(sys.argv[1])
 refs = skills / "lane-coordinator/references"
-messaging = " ".join((refs / "legacy-herdr.md").read_text().split())
-for phrase in ("disposition=<pending|applied", "tom-decision", "A stale prompt hash is rejected",
-               "inspect-only", "it never writes STATE"):
-    assert phrase in messaging, phrase
 for name in ("lane-template.md", "lane-rules.md"):
     text = " ".join((refs / name).read_text().split())
-    for restated in ("tom-decision", "pending before action", "A stale prompt hash"):
-        assert restated not in text, (name, restated)
     skills_path = "`<resolved skills dir>/<name>/SKILL.md`" if name == "lane-template.md" else "`../<name>/SKILL.md`"
     assert skills_path in text, name
     assert "`pr-text`" in text, name
 common = " ".join((refs / "lane-rules.md").read_text().split())
 for phrase in ("never STATE", "source-verified human decision", "never permits a resend, fallback",
-               "Unreadable prompt, notes or contract mean blocked"):
+               "An unreadable prompt or named input means blocked", "held instructions are delivered through `lane instruct`"):
     assert phrase in common, phrase
+assert not (refs / "legacy-herdr.md").exists()
 opinion = " ".join((skills / "second-opinion-core/SKILL.md").read_text().split())
 for phrase in ("explicitly delegates plan corrections within an already-approved design",
                "explain each rejection", "design, scope or authority still pauses",
                "Standalone mode returns findings only"):
     assert phrase in opinion, phrase
 PY
-  [ "$status" -eq 0 ] || {
-    echo "$output"
-    false
-  }
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
 @test "claude lane settings template is generic JSON with placeholders and credential denies" {
@@ -1222,14 +1082,15 @@ for phrase in ("sends this file **as it is**", "never copies or rewrites it", "#
                "bounded poll (at most about 9 minutes per call)", "shows the lane working"):
     assert phrase in rules, phrase
 assert not (refs / "common-rules-template.md").exists(), "one source for lane rules"
-# Templates: the lanes prompt headings, a word budget and the CLOSED-<month>.md archive.
+# Templates: the lanes prompt headings, a word budget and the STATE-archive.md archive.
 lane = (refs / "lane-template.md").read_text()
 assert [h for h in re.findall(r"(?m)^# .+$", lane)] == ["# Goal", "# Scope", "# Done when", "# Report location"]
 assert "lane-rules.md" in lane and "Each limit says what it protects" in lane
 state = flat(refs / "state-template.md")
 assert "word budget" in state and "200 lines" not in state
-closed = flat(refs / "closed-template.md")
-assert "CLOSED-<month>.md" in state and "- W<n> (<YYYY-MM-DD>, merged #42)" in closed
+assert "STATE-archive.md" in state
+assert "unchanged row" in state and "- <date> · retired ·" in state
+assert not (refs / "closed-template.md").exists()
 fleet = (refs / "fleet-template.md").read_text()
 for heading in ("## Machines", "## Harness", "## Disk", "## Retired"):
     assert heading + "\n" in fleet, heading

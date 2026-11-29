@@ -14,9 +14,8 @@ report a capability blocker rather than silently skipping or replacing them.
 | Durable facts about people and preferences | Auto-memory, one fact per file; STATE.md stays the source of truth for lanes | `session_query` for missing context from a known session file; record durable facts in COORDINATION.md |
 | Worktree writes | Normal git worktrees | The worktree guard blocks writes in primary checkouts; use linked worktrees |
 
-A host marked `Worker: lane` (in the fleet file, or a Hosts row before migration) starts its tasks through developerlanes; the worker
-enrollment pins the harness, so add no client-side agent flag. Herdr launches, `herdr-lane`
-and manual conversation naming are frozen in [the legacy reference](legacy-herdr.md#harness-and-launch-choice).
+A lane host starts its tasks through developerlanes; the worker enrollment pins the
+harness, so add no client-side agent flag. There is no Herdr-specific or manual launch path.
 
 Background reviewers are read-only helpers, not lanes: say so in their prompt (no edits,
 commits, pushes or posts) and spot-check what they find.
@@ -69,22 +68,14 @@ cross-family review then comes from the other CLI, through the bundled scripts.
    The template starts Claude in `auto` mode: allow rules run unchecked, deny rules block, and
    anything else goes to Claude's auto-mode check instead of a prompt. An auto-mode refusal means
    the lane stops or works around it, never that it asks for a bypass.
-2. On a Herdr-only host, start with `herdr-lane --agent claude …`; see the frozen
-   [legacy reference](legacy-herdr.md#claude-code-lanes). A lane worker's enrollment
-   already names the harness.
+2. The lane worker's enrollment names the harness; no client-side agent flag is needed.
 3. A person starts `claude` once in the host's project-local folder and accepts the trust
    dialog. The launch never answers it.
 
-**Codex lane** (hand-started; `herdr-lane` has no Codex option). From the host's
-project-local folder:
-
-```sh
-codex -s workspace-write -a on-request --add-dir <worktree-root> \
-  --add-dir <canonical-checkout>/.git -c sandbox_workspace_write.network_access=true \
-  "Read <prompt> and follow it."
-```
-
-Network is on for git and gh; `on-request` asks the person only for steps outside the sandbox.
+**Codex sessions** are not `lane` hosts in the bundled worker model. A manually started
+Codex session may use the review scripts below, but it is not a second task launcher and
+does not replace an enrolled lane. Configure a supported lane harness in the worker
+enrollment instead of documenting or running a direct Codex task command here.
 
 **Cross-family review.** Resolve the script paths to this skill's `scripts/` before delivery.
 Each script writes `<out-prefix>.md`, `.stderr` and `.exit`, and exits with the reviewer's status:

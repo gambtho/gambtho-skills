@@ -292,14 +292,10 @@ class RoutineTests(Base):
                'next_to_move': {'lane': 'example-3', 'who': 'owner', 'why': 'question'}, **extra}
         return {'out': json.dumps(doc), 'exit': exit_code}
 
-    def test_morning_reads_brief_disk_notes_and_asks(self):
+    def test_morning_reads_brief_disk_and_asks(self):
         root = self.dir / 'clean-local'
         state = root / 'STATE.md'
         state.write_text(state.read_text().replace('1. none', '1. Merge example/project#7.'))
-        (root / 'reports/inbox').mkdir()
-        note = root / 'reports/inbox/note-1.md'
-        note.write_text('fyi')
-        os.utime(state, (note.stat().st_mtime - 60,) * 2)
         self.respond({'lane brief example': self.brief(),
                       'gh api graphql': {'out': json.dumps({'data': {'repository': {'pullRequest': {
                           'url': 'https://github.com/example/project/pull/7', 'state': 'MERGED', 'isDraft': False,
@@ -314,7 +310,7 @@ class RoutineTests(Base):
         self.assertIn('- example: questions 1, working 2; next to move: example-3 (owner: question)', out)
         self.assertIn('not checked: no coordination.json', out)
         self.assertRegex(out, r'GiB free on .*; floor 1 GiB \(fleet file\)')
-        self.assertIn('- reports/inbox/note-1.md', out)
+        self.assertNotIn('## Unread notes', out)
         self.assertIn("DON'T ASK example/project#7: merged 2026-11-28T09:00:00Z\n  https://", out)
 
     def test_asks_follow_lane_rows_and_keep_other_repos(self):
