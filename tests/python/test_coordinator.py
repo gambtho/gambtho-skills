@@ -415,7 +415,10 @@ with log.open('a') as output:
     output.write(json.dumps([pathlib.Path(sys.argv[0]).name, *sys.argv[1:]]) + '\\n')
 responses = json.loads(pathlib.Path(os.environ['FAKE_RESPONSES']).read_text())
 response = responses[min(count, len(responses) - 1)]
-sys.stdout.write(response['raw'] if 'raw' in response else json.dumps(response.get('out', {})))
+if 'raw_bytes' in response:
+    sys.stdout.buffer.write(bytes.fromhex(response['raw_bytes']))
+else:
+    sys.stdout.write(response['raw'] if 'raw' in response else json.dumps(response.get('out', {})))
 sys.stderr.write(response.get('err', ''))
 sys.exit(response.get('exit', 0))
 '''
@@ -549,6 +552,8 @@ sys.exit(response.get('exit', 0))
         cases = (
             ({'out': {}, 'err': 'temporary failure', 'exit': 2}, 'lane wait exited 2 three times'),
             ({'raw': 'not json'}, 'lane wait returned bad JSON three times'),
+            ({'raw_bytes': 'ff'},
+             'lane wait returned bad JSON (output was not UTF-8) three times'),
         )
         for response, message in cases:
             with self.subTest(message=message), \

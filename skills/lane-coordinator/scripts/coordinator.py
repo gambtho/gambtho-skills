@@ -623,6 +623,8 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     failure = 'lane wait returned bad JSON'
         except subprocess.TimeoutExpired:
             failure = f'lane wait timed out after {subprocess_timeout:g} s'
+        except UnicodeError:
+            failure = 'lane wait returned bad JSON (output was not UTF-8)'
         except OSError as error:
             failure = f'lane wait could not run ({error.__class__.__name__})'
         if failure:
