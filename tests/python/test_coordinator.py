@@ -8,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT = HERE.parents[1] / 'skills/lane-coordinator/scripts/coordinator.py'
@@ -401,6 +403,208 @@ class RoutineTests(Base):
         self.assertIn('- line 4 (2d, generic y)', result.stdout)
         self.assertIn('STATE.md:16: W11', result.stdout)
         self.assertEqual(json.loads(out.read_text())['date'], TODAY)
+
+
+class WatchTests(Base):
+    WATCH_FAKE = '''#!/usr/bin/env python3
+import json, os, pathlib, sys
+log = pathlib.Path(os.environ['FAKE_LOG'])
+count = len(log.read_text().splitlines()) if log.exists() else 0
+with log.open('a') as output:
+    output.write(json.dumps([pathlib.Path(sys.argv[0]).name, *sys.argv[1:]]) + '\\n')
+responses = json.loads(pathlib.Path(os.environ['FAKE_RESPONSES']).read_text())
+response = responses[min(count, len(responses) - 1)]
+sys.stdout.write(json.dumps(response.get('out', {})))
+sys.stderr.write(response.get('err', ''))
+sys.exit(response.get('exit', 0))
+'''
+
+    def setUp(self):
+        super().setUp()
+        lane = self.bin / 'lane'
+        lane.write_text(self.WATCH_FAKE)
+        lane.chmod(0o755)
+
+    def load(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('coordinator_watch_under_test', SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def run_watch(self, responses, *, max_hours=6, advance=0, initial_cursor='', stdout=None, stderr=None):
+        self.responses.write_text(json.dumps(responses))
+        module = self.load()
+        env = {**os.environ, 'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
+               'FAKE_LOG': str(self.log), 'FAKE_RESPONSES': str(self.responses),
+               'XDG_CACHE_HOME': str(self.tmp / 'cache')}
+        now = [0.0]
+        sleeps = []
+        self.watch_timeouts = []
+
+        def clock():
+            return now[0]
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        def run(command, **kwargs):
+            self.watch_timeouts.append(kwargs['timeout'])
+            result = subprocess.run(command, **kwargs)
+            now[0] += advance
+            return result
+
+        with mock.patch.dict(os.environ, env, clear=False):
+            cursor_path = module.watch_cursor_path('sample-coord')
+            if initial_cursor:
+                cursor_path.parent.mkdir(parents=True, exist_ok=True)
+                cursor_path.write_text(initial_cursor + '\n')
+            code = module.run_watch(types.SimpleNamespace(by='sample-coord', max_hours=max_hours),
+                                    clock=clock, sleep=sleep, run=run, env=env,
+                                    stdout=stdout or sys.stdout, stderr=stderr or sys.stderr)
+        return code, sleeps, cursor_path, self.calls()
+
+    def row(self, *, lane='example-7', task='Ship watch', state='needs', **extra):
+        return dict(lane=lane, task=task, state=state, report='reports/7-REPORT.md', **extra)
+
+    def result(self, cursor, rows=(), **extra):
+        return dict(cursor=cursor, rows=list(rows), timed_out=not rows, stale=False,
+                    partial=False, unreachable=[], observed_at='2026-11-28T12:00:00Z', **extra)
+
+    def test_first_run_records_cursor_silently_then_exits_on_one_line_per_change(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, _, cursor_path, calls = self.run_watch([
+                {'out': self.result('baseline')},
+                {'out': self.result('changed', [self.row(attention='decision',
+                                                         card={'question': 'Approve the watch?'}),
+                                                self.row(lane='example-8', task='Try release', state='done')])},
+            ], max_hours=2, advance=1800)
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout.getvalue(), 'example-7 | Ship watch | needs | decision: Approve the watch?\n'
+                                             'example-8 | Try release | done | inspect report\n')
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertNotIn('--cursor', calls[0])
+        self.assertEqual(calls[0][-3:], ['--timeout', '0', '--json'])
+        self.assertEqual(self.watch_timeouts[0], 30)
+        self.assertEqual(calls[1][:7], ['lane', 'wait', '--all', '--by', 'sample-coord',
+                                        '--cursor', 'baseline'])
+
+    def test_quiet_changes_advance_cursor_without_waking(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, _, cursor_path, calls = self.run_watch([
+                {'out': self.result('baseline')},
+                {'out': self.result('working-cursor', [self.row(state='working'),
+                                                       self.row(lane='example-8', task='Start watch',
+                                                                state='starting')])},
+                {'out': self.result('unknown-cursor', [self.row(state='unknown')])},
+            ], max_hours=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout.getvalue(), 'example-7 | Ship watch | unknown | inspect status\n')
+        self.assertEqual(cursor_path.read_text(), 'unknown-cursor\n')
+        self.assertEqual(len(calls), 3)
+        self.assertIn('--cursor', calls[2])
+        self.assertIn('working-cursor', calls[2])
+
+    def test_output_uses_public_label_instead_of_internal_lane_name(self):
+        module = self.load()
+        self.assertEqual(
+            module.watch_lines([self.row(lane='example-7', label='W539', state='done')]),
+            ['W539 | Ship watch | done | inspect report'])
+
+    def test_failed_wait_retries_after_thirty_seconds(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO):
+            code, sleeps, _, calls = self.run_watch([
+                {'out': {}, 'err': 'temporary failure', 'exit': 2},
+                {'out': self.result('baseline')},
+                {'out': self.result('changed', [self.row(state='done')])},
+            ], max_hours=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [30])
+        self.assertEqual(len(calls), 3)
+
+    def test_output_failure_does_not_consume_the_changed_cursor(self):
+        class BrokenOutput(__import__('io').StringIO):
+            def flush(self):
+                raise BrokenPipeError('closed output')
+
+        code, _, cursor_path, calls = self.run_watch([
+            {'out': self.result('baseline')},
+            {'out': self.result('changed', [self.row(state='done')])},
+        ], max_hours=2, stdout=BrokenOutput())
+        self.assertEqual(code, 1)
+        self.assertEqual(cursor_path.read_text(), 'baseline\n')
+        self.assertEqual(len(calls), 2)
+
+    def test_invalid_changed_rows_retry_without_advancing(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'out': self.result('baseline')},
+                {'out': self.result('bad', [42])},
+                {'out': self.result('changed', [self.row(state='done')])},
+            ], max_hours=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [30])
+        self.assertEqual(len(calls), 3)
+        self.assertIn('example-7', stdout.getvalue())
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+
+    def test_invalid_saved_cursor_exits_for_status_inspection(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
+            ], max_hours=1, initial_cursor='old')
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [])
+        self.assertIn('watch cursor expired', stdout.getvalue())
+        self.assertIn('inspect current lane status', stdout.getvalue())
+        self.assertFalse(cursor_path.exists())
+        self.assertEqual(len(calls), 1)
+
+    def test_invalid_cursor_unlink_failure_still_wakes_coordinator(self):
+        original_unlink = pathlib.Path.unlink
+
+        def unlink(path, *args, **kwargs):
+            if path.suffix == '.cursor':
+                raise PermissionError('read-only cache')
+            return original_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(pathlib.Path, 'unlink', new=unlink), \
+                mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout, \
+                mock.patch('sys.stderr', new_callable=__import__('io').StringIO) as stderr:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'out': {}, 'err': 'lane: Cursor not recognized; run lane wait without --cursor', 'exit': 2},
+            ], max_hours=1, initial_cursor='old')
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [])
+        self.assertIn('watch cursor expired', stdout.getvalue())
+        self.assertIn('cannot clear watch cursor', stderr.getvalue())
+        self.assertEqual(cursor_path.read_text(), 'old\n')
+        self.assertEqual(len(calls), 1)
+
+    def test_max_hours_message_tells_coordinator_to_restart(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, _, cursor_path, calls = self.run_watch([
+                {'out': self.result('baseline')},
+            ], max_hours=0.25, advance=901)
+        self.assertEqual(code, 1)
+        self.assertIn('restart `coordinator.py watch`', stdout.getvalue())
+        self.assertEqual(cursor_path.read_text(), 'baseline\n')
+        self.assertEqual(len(calls), 1)
+
+    def test_max_hours_rejects_non_finite_values(self):
+        for value in ('nan', '1e307'):
+            result = self.run_script('watch', '--by', 'sample-coord', '--max-hours', value)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('--max-hours must be a finite positive number', result.stderr)
+
+    def test_cursor_file_is_per_name_under_xdg_cache_home(self):
+        module = self.load()
+        with mock.patch.dict(os.environ, {'XDG_CACHE_HOME': str(self.tmp / 'cache')}, clear=False):
+            first = module.watch_cursor_path('sample-coord')
+            second = module.watch_cursor_path('other-coord')
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.parent, self.tmp / 'cache/gambtho-skills/coordinator-watch')
 
 
 class NowTests(Base):

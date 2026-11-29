@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Coordinator routines: morning, eod, weekly, audit and now.
+"""Coordinator routines: morning, eod, weekly, audit, watch and now.
 
 morning/eod/weekly wrap `lane brief --json` and the shared morning.py checker for one
 coordinator folder; audit is the drift check across one or more folders. This script
@@ -19,12 +19,14 @@ import difflib
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 REFS = HERE.parent / 'references'
@@ -44,6 +46,11 @@ LANE_REVIEW_DAYS = 7
 PROMPT_DAYS = 7
 TIMEOUT = 60
 REVIEW_PR_LIMIT = 200
+WATCH_TIMEOUT = 1800
+WATCH_RETRY_SECONDS = 30
+WATCH_DEFAULT_HOURS = 6
+WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
+                               'stopped', 'failed', 'unknown'))
 INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
 
 
@@ -478,6 +485,159 @@ def write_json(path: pathlib.Path, document: dict):
     path.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
 
 
+# ---------------------------------------------------------------- watch
+
+def watch_cursor_path(name: str) -> pathlib.Path:
+    """Return the cache-only cursor file for one coordinator --by name."""
+    cache = pathlib.Path(os.environ.get('XDG_CACHE_HOME') or pathlib.Path.home() / '.cache')
+    slug = re.sub(r'[^A-Za-z0-9._-]+', '-', name).strip('.-') or 'coordinator'
+    digest = hashlib.sha256(name.encode()).hexdigest()[:12]
+    return cache / 'gambtho-skills' / 'coordinator-watch' / f'{slug}-{digest}.cursor'
+
+
+def write_watch_cursor(path: pathlib.Path, cursor: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    try:
+        temporary.write_text(cursor + '\n', encoding='utf-8')
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def short_need(row: dict) -> str:
+    """One compact action hint from a lane status row."""
+    attention = row.get('attention')
+    card = row.get('card') if isinstance(row.get('card'), dict) else {}
+    if attention == 'decision':
+        question = card.get('question')
+        return 'decision' + (f': {question}' if isinstance(question, str) and question else '')
+    if attention == 'click':
+        return 'open agent window'
+    if attention == 'preparing':
+        return 'wait for question card'
+    if attention == 'unconfirmed':
+        blocker = row.get('blocker')
+        return 'inspect pane' + (f': {blocker}' if isinstance(blocker, str) and blocker else '')
+    state = row.get('state')
+    if state == 'done':
+        return 'inspect report'
+    if state == 'working':
+        return 'no action now'
+    if state == 'needs':
+        return 'inspect stopped lane'
+    return 'inspect status'
+
+
+def one_line(value) -> str:
+    return ' '.join(str(value).split())
+
+
+def watch_lines(rows: list) -> list[str]:
+    lines = []
+    for row in rows:
+        if not isinstance(row, dict) or any(
+                not isinstance(row.get(key), str) or not row[key].strip()
+                for key in ('lane', 'task', 'state')):
+            raise ValueError('lane wait returned an invalid changed row')
+        label = row.get('label', row['lane'])
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError('lane wait returned an invalid changed row label')
+        if row['state'] not in WATCH_WAKE_STATES:
+            continue
+        lines.append(' | '.join((one_line(label), one_line(row['task']),
+                                 one_line(row['state']), one_line(short_need(row)))))
+    return lines
+
+
+def invalid_wait_cursor(error: str) -> bool:
+    return bool(re.search(r'Cursor (?:not recognized|belongs to)', error, re.I))
+
+
+def save_watch_cursor(path: pathlib.Path, cursor: str, stderr) -> bool:
+    try:
+        write_watch_cursor(path, cursor)
+        return True
+    except OSError as error:
+        print(f'cannot save watch cursor {path}: {error}', file=stderr)
+        return False
+
+
+def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.run,
+              env=None, stdout=sys.stdout, stderr=sys.stderr) -> int:
+    """Persist lane-wait cursors and wake only after a later status change."""
+    cursor_path = watch_cursor_path(args.by)
+    try:
+        cursor = cursor_path.read_text(encoding='utf-8').strip()
+    except FileNotFoundError:
+        cursor = ''
+    except (OSError, UnicodeError) as error:
+        print(f'cannot read watch cursor {cursor_path}: {error}', file=stderr)
+        return 1
+    first = not cursor
+    deadline = clock() + args.max_hours * 3600
+    while True:
+        left = deadline - clock()
+        if left <= 0:
+            print(f'watch stopped after {args.max_hours:g} hours; restart `coordinator.py watch`.', file=stdout)
+            return 1
+        timeout = 0 if first else max(1, min(WATCH_TIMEOUT, int(left)))
+        command = ['lane', 'wait', '--all', '--by', args.by,
+                   '--timeout', str(timeout), '--json']
+        if cursor:
+            command[5:5] = ['--cursor', cursor]
+        try:
+            result = run(command, capture_output=True, text=True,
+                         timeout=max(0.001, min(left, timeout + WATCH_RETRY_SECONDS)),
+                         stdin=subprocess.DEVNULL, env=env, check=False)
+            if result.returncode != 0:
+                if cursor and invalid_wait_cursor(result.stderr):
+                    print('watch cursor expired; inspect current lane status, then restart '
+                          '`coordinator.py watch`.', file=stdout)
+                    try:
+                        cursor_path.unlink()
+                    except OSError as error:
+                        print(f'cannot clear watch cursor {cursor_path}: {error}', file=stderr)
+                    return 1
+                raise ValueError('lane wait failed')
+            document = json.loads(result.stdout)
+            if not isinstance(document, dict):
+                raise ValueError('lane wait did not return an object')
+            next_cursor = document.get('cursor')
+            if not isinstance(next_cursor, str) or not next_cursor or \
+                    not isinstance(document.get('rows'), list):
+                raise ValueError('lane wait did not return a usable result')
+            rows = document['rows']
+            lines = [] if first else watch_lines(rows)
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, ValueError, TypeError):
+            left = deadline - clock()
+            if left <= 0:
+                continue
+            sleep(min(WATCH_RETRY_SECONDS, left))
+            continue
+        if first:
+            if not save_watch_cursor(cursor_path, next_cursor, stderr):
+                return 1
+            cursor, first = next_cursor, False
+            continue
+        if lines:
+            try:
+                for line in lines:
+                    print(line, file=stdout)
+                stdout.flush()
+            except (BrokenPipeError, OSError):
+                return 1
+            if not save_watch_cursor(cursor_path, next_cursor, stderr):
+                return 1
+            return 0
+        if not save_watch_cursor(cursor_path, next_cursor, stderr):
+            return 1
+        cursor = next_cursor
+
+
 # ---------------------------------------------------------------- routines
 
 def lane_brief(project: str) -> tuple[str, bool]:
@@ -648,6 +808,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     now = sub.add_parser('now', help='print the current UTC time; use it for every time you write')
     now.add_argument('--stamp', action='store_true', help='print `YYYY-MM-DD HH:MM UTC` instead of ISO 8601')
+    watch = sub.add_parser('watch', help='watch all lanes and print rows when one changes')
+    watch.add_argument('--by', required=True, help='only watch tasks started with this coordinator name')
+    watch.add_argument('--max-hours', type=float, default=WATCH_DEFAULT_HOURS,
+                       help=f'maximum watch duration (default: {WATCH_DEFAULT_HOURS})')
 
     def common(p, multi_root=False):
         if multi_root:
@@ -693,6 +857,10 @@ def main(argv: list[str] | None = None) -> int:
         moment = utc_now()
         print(moment.strftime('%Y-%m-%d %H:%M UTC') if args.stamp else moment.isoformat().replace('+00:00', 'Z'))
         return 0
+    if args.command == 'watch':
+        if not math.isfinite(args.max_hours * 3600) or args.max_hours <= 0:
+            parser.error('--max-hours must be a finite positive number')
+        return run_watch(args)
     if args.command in ('morning', 'eod', 'weekly'):
         return routine(args, args.command)
     roots = [root.expanduser() for root in args.root]

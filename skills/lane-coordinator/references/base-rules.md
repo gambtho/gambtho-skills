@@ -59,6 +59,13 @@ in [lane-rules.md](lane-rules.md).
   [lane-rules.md](lane-rules.md) resolved on the worker's host, any effort file and any
   selected review profile. Save the full start output;
   its request ID is what the bundled lookup needs. The bundled skill owns the flags' meaning.
+- Whenever a lane is open, keep `scripts/coordinator.py watch --by <coordinator-id>` running
+  as a **background** command (Claude Code: `run_in_background`). On a harness without a
+  background-command tool, run it in a separate persistent terminal, not as an untracked
+  shell job. Restart it after it exits, after each lane start, and after a session restart or
+  compaction. Its cursor is per name under
+  `$XDG_CACHE_HOME/gambtho-skills/coordinator-watch/` (or `~/.cache` when `XDG_CACHE_HOME`
+  is unset), and it saves no other state.
 - After you steer a running lane, check that the instruction was delivered, as the bundled
   skill describes; withdraw an undelivered one before cleanup. A lane that works straight
   through gets it only at its report, so put facts it needs in the prompt before start.
