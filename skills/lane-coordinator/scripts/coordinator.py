@@ -535,7 +535,9 @@ def short_need(row: dict) -> str:
 
 
 def one_line(value) -> str:
-    return ' '.join(str(value).split())
+    text = ' '.join(str(value).split())
+    text.encode('utf-8')
+    return text
 
 
 def watch_lines(rows: list) -> list[str]:
@@ -582,6 +584,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
     first = not cursor
     deadline = clock() + args.max_hours * 3600
     failures = 0
+    failure_causes = []
     while True:
         left = deadline - clock()
         if left <= 0:
@@ -592,10 +595,11 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                    '--timeout', str(timeout), '--json']
         if cursor:
             command[5:5] = ['--cursor', cursor]
-        subprocess_timeout = max(0.001, min(left, timeout + WATCH_SUBPROCESS_GRACE_SECONDS))
+        grace = WATCH_SUBPROCESS_GRACE_SECONDS if first else WATCH_RETRY_SECONDS
+        subprocess_timeout = max(0.001, min(left, timeout + grace))
         failure = None
         try:
-            result = run(command, capture_output=True, text=True,
+            result = run(command, capture_output=True, text=True, encoding='utf-8',
                          timeout=subprocess_timeout,
                          stdin=subprocess.DEVNULL, env=env, check=False)
             if result.returncode != 0:
@@ -615,28 +619,40 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                         raise ValueError('lane wait did not return an object')
                     next_cursor = document.get('cursor')
                     if not isinstance(next_cursor, str) or not next_cursor or \
+                            next_cursor != next_cursor.strip() or '\0' in next_cursor or \
                             not isinstance(document.get('rows'), list):
                         raise ValueError('lane wait did not return a usable result')
+                    next_cursor.encode('utf-8')
                     rows = document['rows']
-                    lines = [] if first else watch_lines(rows)
-                except (json.JSONDecodeError, ValueError, TypeError):
+                    lines = watch_lines(rows)
+                    if first:
+                        lines = []
+                except (json.JSONDecodeError, RecursionError, UnicodeError, ValueError, TypeError):
                     failure = 'lane wait returned bad JSON'
         except subprocess.TimeoutExpired:
             failure = f'lane wait timed out after {subprocess_timeout:g} s'
         except UnicodeError:
             failure = 'lane wait returned bad JSON (output was not UTF-8)'
+        except ValueError:
+            failure = 'lane wait could not run (invalid arguments)'
         except OSError as error:
             failure = f'lane wait could not run ({error.__class__.__name__})'
         if failure:
             failures += 1
+            failure_causes.append(failure)
             if failures >= WATCH_FAILURE_LIMIT:
-                print(f'{failure} three times; check `lane status`.', file=stdout)
+                if len(set(failure_causes[-WATCH_FAILURE_LIMIT:])) == 1:
+                    summary = f'{failure} three times'
+                else:
+                    summary = f'lane wait failed three times (last failure: {failure})'
+                print(f'{summary}; check `lane status`.', file=stdout)
                 return 1
             left = deadline - clock()
             if left > 0:
                 sleep(min(WATCH_RETRY_SECONDS, left))
             continue
         failures = 0
+        failure_causes.clear()
         if first:
             if not save_watch_cursor(cursor_path, next_cursor, stderr):
                 return 1
