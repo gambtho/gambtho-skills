@@ -406,12 +406,15 @@ class WatchTests(Base):
     WATCH_FAKE = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 log = pathlib.Path(os.environ['FAKE_LOG'])
-count = len(log.read_text().splitlines()) if log.exists() else 0
+count = int(os.environ.get('FAKE_ATTEMPT', len(log.read_text().splitlines()) if log.exists() else 0))
 with log.open('a') as output:
     output.write(json.dumps([pathlib.Path(sys.argv[0]).name, *sys.argv[1:]]) + '\\n')
 responses = json.loads(pathlib.Path(os.environ['FAKE_RESPONSES']).read_text())
 response = responses[min(count, len(responses) - 1)]
-sys.stdout.write(json.dumps(response.get('out', {})))
+if 'raw_bytes' in response:
+    sys.stdout.buffer.write(bytes.fromhex(response['raw_bytes']))
+else:
+    sys.stdout.write(response['raw'] if 'raw' in response else json.dumps(response.get('out', {})))
 sys.stderr.write(response.get('err', ''))
 sys.exit(response.get('exit', 0))
 '''
@@ -429,7 +432,8 @@ sys.exit(response.get('exit', 0))
         spec.loader.exec_module(module)
         return module
 
-    def run_watch(self, responses, *, max_hours=6, advance=0, initial_cursor='', stdout=None, stderr=None):
+    def run_watch(self, responses, *, max_hours=6, advance=0, durations=None,
+                  initial_cursor='', stdout=None, stderr=None):
         self.responses.write_text(json.dumps(responses))
         module = self.load()
         env = {**os.environ, 'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
@@ -437,6 +441,7 @@ sys.exit(response.get('exit', 0))
                'XDG_CACHE_HOME': str(self.tmp / 'cache')}
         now = [0.0]
         sleeps = []
+        attempts = 0
         self.watch_timeouts = []
 
         def clock():
@@ -447,9 +452,20 @@ sys.exit(response.get('exit', 0))
             now[0] += seconds
 
         def run(command, **kwargs):
+            nonlocal attempts
             self.watch_timeouts.append(kwargs['timeout'])
+            response_index = attempts
+            response = responses[min(response_index, len(responses) - 1)]
+            attempts += 1
+            kwargs['env'] = {**kwargs['env'], 'FAKE_ATTEMPT': str(response_index)}
+            if response.get('timeout'):
+                now[0] += response['timeout']
+                raise subprocess.TimeoutExpired(command, kwargs['timeout'])
             result = subprocess.run(command, **kwargs)
-            now[0] += advance
+            duration = durations[response_index] if durations else advance
+            now[0] += duration
+            if durations and duration > kwargs['timeout']:
+                raise subprocess.TimeoutExpired(command, kwargs['timeout'])
             return result
 
         with mock.patch.dict(os.environ, env, clear=False):
@@ -469,21 +485,22 @@ sys.exit(response.get('exit', 0))
         return dict(cursor=cursor, rows=list(rows), timed_out=not rows, stale=False,
                     partial=False, unreachable=[], observed_at='2026-11-28T12:00:00Z', **extra)
 
-    def test_first_run_records_cursor_silently_then_exits_on_one_line_per_change(self):
+    def test_first_run_saves_cursor_after_slow_read_then_wakes_on_change(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
             code, _, cursor_path, calls = self.run_watch([
                 {'out': self.result('baseline')},
                 {'out': self.result('changed', [self.row(attention='decision',
                                                          card={'question': 'Approve the watch?'}),
                                                 self.row(lane='example-8', task='Try release', state='done')])},
-            ], max_hours=2, advance=1800)
+            ], max_hours=2, durations=(60, 60))
         self.assertEqual(code, 0)
         self.assertEqual(stdout.getvalue(), 'example-7 | Ship watch | needs | decision: Approve the watch?\n'
                                              'example-8 | Try release | done | inspect report\n')
         self.assertEqual(cursor_path.read_text(), 'changed\n')
         self.assertNotIn('--cursor', calls[0])
         self.assertEqual(calls[0][-3:], ['--timeout', '0', '--json'])
-        self.assertEqual(self.watch_timeouts[0], 30)
+        self.assertEqual(self.watch_timeouts[0], 600)
+        self.assertEqual(self.watch_timeouts[1], 1830)
         self.assertEqual(calls[1][:7], ['lane', 'wait', '--all', '--by', 'sample-coord',
                                         '--cursor', 'baseline'])
 
@@ -520,6 +537,66 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(sleeps, [30])
         self.assertEqual(len(calls), 3)
 
+    def test_three_consecutive_timeouts_exit_with_clear_message(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'timeout': 600},
+                {'timeout': 600},
+                {'timeout': 600},
+            ], max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [30, 30])
+        self.assertEqual(calls, [])
+        self.assertFalse(cursor_path.exists())
+        self.assertIn('lane wait timed out after 600 s three times; check `lane status`',
+                      stdout.getvalue())
+
+    def test_three_consecutive_nonzero_exits_or_bad_json_exit_loudly(self):
+        cases = (
+            ({'out': {}, 'err': 'temporary failure', 'exit': 2}, 'lane wait exited 2 three times'),
+            ({'raw': 'not json'}, 'lane wait returned bad JSON three times'),
+            ({'raw': '[' * 2000 + '0' + ']' * 2000},
+             'lane wait returned bad JSON three times'),
+            ({'out': self.result('\ud800')}, 'lane wait returned bad JSON three times'),
+            ({'raw_bytes': 'ff'},
+             'lane wait returned bad JSON (output was not UTF-8) three times'),
+        )
+        for response, message in cases:
+            with self.subTest(message=message), \
+                    mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+                code, sleeps, _, _ = self.run_watch([response] * 3, max_hours=1)
+            self.assertEqual(code, 1)
+            self.assertEqual(sleeps, [30, 30])
+            self.assertIn(message + '; check `lane status`', stdout.getvalue())
+
+    def test_quiet_result_resets_consecutive_failure_count(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, calls = self.run_watch([
+                {'out': {}, 'err': 'temporary failure', 'exit': 2},
+                {'raw': 'not json'},
+                {'out': self.result('baseline')},
+                {'timeout': 600},
+                {'out': {}, 'err': 'temporary failure', 'exit': 2},
+                {'out': self.result('changed', [self.row(state='done')])},
+            ], max_hours=2)
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [30, 30, 30, 30])
+        self.assertEqual(len(calls), 6 - 1)
+        self.assertEqual(cursor_path.read_text(), 'changed\n')
+        self.assertIn('example-7', stdout.getvalue())
+
+    def test_mixed_failures_name_only_the_last_cause_once(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, _, _ = self.run_watch([
+                {'timeout': 600},
+                {'out': {}, 'err': 'temporary failure', 'exit': 2},
+                {'raw': 'not json'},
+            ], max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [30, 30])
+        self.assertIn('lane wait failed three times (last failure: lane wait returned bad JSON); '
+                      'check `lane status`', stdout.getvalue())
+
     def test_output_failure_does_not_consume_the_changed_cursor(self):
         class BrokenOutput(__import__('io').StringIO):
             def flush(self):
@@ -545,6 +622,45 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(len(calls), 3)
         self.assertIn('example-7', stdout.getvalue())
         self.assertEqual(cursor_path.read_text(), 'changed\n')
+
+    def test_invalid_initial_rows_do_not_save_a_cursor(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, _ = self.run_watch([
+                {'out': self.result('bad', [42])},
+            ] * 3, max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [30, 30])
+        self.assertFalse(cursor_path.exists())
+        self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
+
+    def test_unusable_cursors_are_not_saved_or_passed_to_subprocess(self):
+        for cursor in ('bad\0cursor', '   ', ' leading', 'trailing '):
+            with self.subTest(cursor=repr(cursor)), \
+                    mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+                code, sleeps, cursor_path, calls = self.run_watch([
+                    {'out': self.result(cursor)},
+                    {'out': self.result('bad', [42])},
+                    {'out': self.result('bad', [42])},
+                    {'out': self.result('bad', [42])},
+                ], max_hours=1)
+            self.assertEqual(code, 1)
+            self.assertEqual(sleeps, [30, 30])
+            self.assertFalse(cursor_path.exists())
+            self.assertTrue(calls)
+            self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
+
+    def test_surrogate_in_changed_row_is_a_failed_read(self):
+        with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
+            code, sleeps, cursor_path, _ = self.run_watch([
+                {'out': self.result('baseline')},
+                {'out': self.result('bad', [self.row(task='bad\ud800')])},
+                {'out': self.result('bad', [self.row(task='bad\ud800')])},
+                {'out': self.result('bad', [self.row(task='bad\ud800')])},
+            ], max_hours=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(sleeps, [30, 30])
+        self.assertEqual(cursor_path.read_text(), 'baseline\n')
+        self.assertIn('lane wait returned bad JSON three times', stdout.getvalue())
 
     def test_invalid_saved_cursor_exits_for_status_inspection(self):
         with mock.patch('sys.stdout', new_callable=__import__('io').StringIO) as stdout:
