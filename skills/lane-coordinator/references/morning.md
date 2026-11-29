@@ -37,9 +37,9 @@ are templates and do not count as real values),
 `--lane-review-repo`: a "lane review" PR open more than 7 days). Exit 1 means rows were
 found. `--previous` marks rows that were also in last week's JSON; those go to the human.
 
-`asks.py` prints, for each PR, its state, `mergeable`, merge state, merge queue, head and the
-full body of every review on the head commit or submitted since the last push (the later of
-the head commit's date and its last force-push). Only an open, `MERGEABLE`, unqueued,
+`asks.py` prints, for each PR, its state, `mergeable`, merge state, merge queue, head, review
+states and full bodies, plus any unresolved review-thread comments since the last push (the
+later of the head commit's date and its last force-push). Only an open, `MERGEABLE`, unqueued,
 non-draft PR with no change request since that push says `ASK`. A bare `#N` resolves only
 with `--repo` (or, from `coordinator.py`, a `coordination.json` with exactly one repo);
 otherwise it is unknown. Exit 0 means every PR is `ASK`.

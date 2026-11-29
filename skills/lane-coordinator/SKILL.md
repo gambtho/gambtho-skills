@@ -26,9 +26,8 @@ permission to take over through your own edits or a shadow worker.
   does not cover an operation or flag named here, stop and tell the human. Other hosts use
   the frozen [Herdr-only legacy reference](references/legacy-herdr.md); choose per Hosts row.
 - **PR readiness and review profiles:** [pr-closeout](../pr-closeout/SKILL.md), its
-  [coordinator check](../pr-closeout/references/coordinator-check.md) and its
-  [private maintenance reference](../pr-closeout/references/coordinator-maintenance.md);
-  only you write profiles.
+  [coordinator check](../pr-closeout/references/coordinator-check.md), and the [shared review
+  contract](../pr-closeout/references/project-review-contract.md); only you verify and write profiles.
 - **Sibling tools** (`pr-closeout`, `polish-core`, `second-opinion-core`, `adversarial-review`,
   `pr-text`) ship as `../<name>/SKILL.md`, not the current session's skill list or slash
   commands. Never remove or swap them in a lane prompt, template or project's rules; if one
@@ -125,11 +124,12 @@ a replacement; a PR row without it means verify the PR yourself.
    W<n> needs <action> from <owner>.
    ```
    Re-observe before saying something waits on the human. Push a new human action once per
-   lane state change through [the harness tool](references/harness-notes.md); record it in
-   STATE. Then evidence, issues (file:line), one recommendation and one batched instruction.
+   lane state change through [the harness tool](references/harness-notes.md); record it in STATE. Then give evidence,
+   issues (file:line), one recommendation and one batched instruction.
 4. Answer a question card yourself only under [covered answers](references/covered-answers.md):
-   the gate lists you as an approver and a recorded decision or standing rule covers it.
-   Anything unclear goes to the human.
+   the gate lists you as an approver and a recorded rule covers it. Anything unclear goes to the human.
+   Also verify report profile/learning candidates, write and sync the private store, and follow
+   the linked contract's feedback handoff; lanes only read it.
 
 ## Keeping STATE
 
@@ -168,13 +168,13 @@ the step-back paragraph; stop/resume lines for overnight lanes; tomorrow's first
 top; then bring STATE within its word budget (drift check `Budgets`), moving closed lanes to the
 archive and detail to lane reports; stamp `Last end of day: <date time>`.
 
-**Weekly:** re-try each outcome row or leave it stale with a reason; disk check; check STATE
-trimming, rule-file budgets and parked lanes without stop/resume lines; run `coordinator.py weekly`
+**Weekly:** re-try each outcome row or leave it stale with a reason; list decisions deferred
+more than two weeks ago and ask whether each still holds; disk check; check STATE trimming,
+rule-file budgets and parked lanes without stop/resume lines; run `coordinator.py weekly`
 (audit rows, friction ages, lane-review PR, archive candidates; edits nothing), fix your rows (two
 failing weeks go to the human), tidy cards, archive eligible rows (never `awaiting try`) and merge
 or close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules
-since the last intent check; propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each
-`reports/SKILL-FRICTION.md` line (below); stamp `Last weekly pass: <date>`.
+since the last intent check; propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each `reports/SKILL-FRICTION.md` line (below); stamp `Last weekly pass: <date>`.
 
 **Human away more than two days:** re-plan the critical path so stalls show.
 
