@@ -28,18 +28,49 @@ Review one document by default. Pair a spec and plan only when two paths, `--wit
 
 ## Select an independent model
 
+Use the shared [review-model routing contract](../../references/review-model-routing.md).
+Prefer `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` when it is executable: write
+the review request privately, pass the author/current family, and run the first eligible
+route with fallback handled by the helper. If it is unavailable, apply the contract's
+identical ordered table and Pi-role fallback. A Microsoft repository never reaches
+personal Claude or Codex CLIs.
+
 MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the current model's family is unknown, report the conflict rather than guessing.
 
-Use the model supplied by `--model` when present. If it is same-family or cannot resolve, report the conflict rather than silently falling back. Otherwise choose a model from a different family than the current model:
+Use the model supplied by `--model` when present, but do not ask the helper to select a
+default route: set `REVIEW_MODEL_SELECTED_MODEL` and `REVIEW_MODEL_EXPLICIT_MODEL=1`, then
+run that exact mode-eligible provider/model with the same family and identity checks. If it is same-family or cannot resolve, report the
+conflict rather than silently falling back. Without an override, let the installed helper
+run the first eligible route from the shared ordered list and return its
+`REVIEW_MODEL_RECORD`.
 
-- Current model is GPT/Gemini/Grok: use `subagent_type: review` (centrally mapped to MAI-Code-2).
-- Current model is Claude/MAI: use `subagent_type: deep` (centrally mapped to GPT-6 Astra).
+When the helper is unavailable, first read the effective mode and apply that same list.
+In Pi-only fallback, the eligible Copilot routes are `subagent_type: inspector` for
+GPT-6.1 Sol, then `subagent_type: deep` for GPT-6 Astra, then `subagent_type: review`
+for MAI-Code-2, skipping the author's family. In `open-source` mode only, a Claude author
+tries `codex-review.sh` before those Pi roles; a GPT author first tries
+`claude-review.sh`, then skips same-family GPT routes and reaches MAI `review`; a MAI
+author tries Opus, then Codex/GPT routes. In `microsoft` mode, do not call either
+personal CLI script.
 
-State the target document, repository root, current model, selected `subagent_type`, and reviewer model before dispatching. Verify the actual resolved model in the tool receipt before accepting the review: its family must differ from the current model's. If resolution is unavailable or mismatched, report incomplete independence; do not silently substitute Opus or a same-family reviewer.
+State the target document, repository root, current model, selected route or
+`subagent_type`, and reviewer model before dispatching. Verify the actual resolved model
+in the helper record, process JSON, or tool receipt before accepting the review: its family
+must differ from the current model's. If resolution is unavailable or mismatched, report
+incomplete independence; do not silently substitute a same-family reviewer.
 
 ## Dispatch
 
-Issue one foreground `subagent` call with a self-contained `prompt`, a 3–5 word `description` such as `Review implementation plan`, the selected `subagent_type`, and an explicit `model` only when `--model` was supplied. Give it the repository root, selected document paths, repository instructions, and this role:
+If an explicit `--model` was supplied, run only that exact mode-eligible route and apply
+the identity checks; do not invoke helper default selection. Otherwise, if the helper is
+executable, run it and treat its result as terminal: a complete verified record is the
+review; any nonzero result is incomplete or blocked, not permission to start a replacement
+subagent. If the helper is absent, consume a successful helper-absent CLI route
+and verify its model record. Missing-executable (`127`) advances to the next route; any other
+nonzero route result stops. Otherwise, when the next eligible route is a Pi role, issue one foreground `subagent` call with a
+self-contained `prompt`, a 3–5 word `description` such as `Review implementation plan`, and
+the selected `subagent_type`; pass an explicit `model` only when `--model` was supplied.
+Give it the repository root, selected document paths, repository instructions, and this role:
 
 - Act only as a reviewer; do not modify files.
 - Read the documents and repository code needed to verify claims.

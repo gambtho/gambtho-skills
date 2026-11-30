@@ -20,13 +20,18 @@ Input: `/cold-read FILE` plus who the intended reader is. Ask only for missing i
    or expected action (use “engineering lead”, not “lead deciding whether to approve”).
    Pin the document bytes, intent bytes, hashes, audience and author model. Seal the
    intent before dispatch; never pass it, its filename, expected verdict or sample label
-   to the reader. If authorship is unknown, record that and use a family different from
-   the current author/coordinator; independence from the original author is unverified.
+   to the reader. If original authorship is unknown, return `INCOMPLETE` before model
+   selection; the coordinator's family does not establish independence from an unknown
+   author and must not be inferred as a substitute.
 3. Declare the first screen before dispatch: use its actual rendered boundary if known;
    otherwise use the first 200 visible prose words, excluding code blocks and link targets,
    and label this a text proxy, not a rendered-screen claim.
-4. Choose a reviewer from a different model family than the author. Resolve the actual
-   model from the completed assistant JSON message, not just the configured role.
+4. Choose a reviewer from a different model family than the author. Apply the shared
+   [review-model routing contract](../../references/review-model-routing.md). Prefer the
+   installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` with
+   `--profile cold-read`; otherwise use the contract's Pi-only no-tools fallback in order.
+   Resolve the actual model from the completed assistant JSON message, not just the
+   configured role, and report the `REVIEW_MODEL_RECORD` or equivalent observed identity.
 
 ## Fresh reader, no tools
 

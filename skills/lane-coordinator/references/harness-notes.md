@@ -78,14 +78,26 @@ does not replace an enrolled lane. Configure a supported lane harness in the wor
 enrollment instead of documenting or running a direct Codex task command here.
 
 **Cross-family review.** Resolve the script paths to this skill's `scripts/` before delivery.
-Each script writes `<out-prefix>.md`, `.stderr` and `.exit`, and exits with the reviewer's status:
+Each script writes `<out-prefix>.md`, `.model`, `.stderr` and `.exit`, exits with the review
+status, and follows the shared [review-model routing contract](../../../references/review-model-routing.md).
+The `.model` file contains the public-safe route/model/model_observed record.
 
-- Claude Code lanes: `bash <skill>/scripts/codex-review.sh <prompt-file> <out-prefix>`
-  (read-only sandbox, prompt on stdin from the file so it never waits; `codex` from PATH or mise;
-  optional `CODEX_REVIEW_MODEL`). When codex exits 0 but bwrap could not set up its sandbox (so the
-  review read nothing), it exits 69 instead and its stderr says what to install; other exits are kept.
-- Codex lanes: `bash <skill>/scripts/claude-review.sh <prompt-file> <out-prefix>`
-  (no edit or shell tools; prompt on stdin; optional `CLAUDE_REVIEW_MODEL`).
+- Claude Code lanes: `bash <skill>/scripts/codex-review.sh <prompt-file> <out-prefix>`.
+- Codex lanes: `bash <skill>/scripts/claude-review.sh <prompt-file> <out-prefix>`.
+- The wrappers call `scripts/pi-review.sh <author-family> <prompt-file> <out-prefix>` for the
+  helper-absent Copilot portion. Set `REVIEW_MODEL_AUTHOR_FAMILY` when the reviewed work
+  was authored by a family other than the harness default; otherwise a chained MAI/Gemini
+  route could be filtered incorrectly. Do not call `pi-review.sh` directly unless the
+  documented wrapper route cannot represent the author family.
+
+When `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` is installed, the scripts delegate
+to it, so Microsoft/default mode stays on Copilot and automatic fallback follows the shared
+order. Without the helper, personal Claude/Codex routes require a trusted base declaring
+`open-source`; they use the exact pinned route model and report `model_observed:false` only
+where the CLI cannot expose identity. Helper-absent `microsoft` mode calls `pi-review.sh`
+instead and never starts personal CLIs.
+They send prompts on stdin and keep direct fallback read-only. When Codex exits 0 but bwrap
+could not start, the script exits 69 and records the install guidance; other exits are kept.
 
 A nonzero exit is a blocker to report, not a reason to switch reviewers.
 

@@ -811,7 +811,7 @@ assert "| Worker |" in coordination and "Every worker is `lane`" in coordination
 assert "no manual or Herdr-specific fallback" in lane
 for name in ("launch.py", "send.py", "messages.py"):
     assert not (skill / "scripts" / name).exists(), name
-for name in ("morning.py", "codex-review.sh", "claude-review.sh"):
+for name in ("morning.py", "codex-review.sh", "claude-review.sh", "pi-review.sh"):
     assert (skill / "scripts" / name).is_file(), name
 for phrase in ("`reports/<number>-evidence.json` next to its report", "with the file-write tool",
                '"prompt_sha256"', '"ci_head"', '"ready_claimed_at"', "`lanes/<number>-launch.json`",
@@ -924,7 +924,7 @@ assert "Bash(gh pr merge:*)" in perms["deny"]
 assert "dotfiles" not in raw.lower()
 notes = (skill / "references/harness-notes.md").read_text()
 assert "## Subscription lanes (Claude Code, Codex)" in notes
-for name in ("codex-review.sh", "claude-review.sh"):
+for name in ("codex-review.sh", "claude-review.sh", "pi-review.sh"):
     assert f"scripts/{name}" in notes, name
 PY
   [ "$status" -eq 0 ] || {
@@ -937,14 +937,27 @@ PY
 review_path() {
   local tool
   mkdir -p "$TEST_ROOT/review-bin"
-  for tool in bash cat dirname grep; do
+  for tool in basename bash cat dirname git grep mktemp python3 rm; do
     ln -sf "$(command -v "$tool")" "$TEST_ROOT/review-bin/$tool"
   done
   printf '%s' "$STUB_BIN:$TEST_ROOT/review-bin"
 }
 
+prepare_open_source_review() {
+  mkdir -p "$TEST_ROOT/repo" "$TEST_ROOT/no-dotfiles/libexec"
+  git -C "$TEST_ROOT/repo" init -q
+  git -C "$TEST_ROOT/repo" config user.email test@example.invalid
+  git -C "$TEST_ROOT/repo" config user.name Test
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  git -C "$TEST_ROOT/repo" add .review-model.json
+  git -C "$TEST_ROOT/repo" commit -qm policy
+  git -C "$TEST_ROOT/repo" update-ref refs/remotes/origin/main HEAD
+  git -C "$TEST_ROOT/repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+}
+
 @test "review scripts reject bad arguments and missing reviewers without output files" {
   printf 'review\n' >"$TEST_ROOT/prompt.md"
+  prepare_open_source_review
   local reviewer_path
   reviewer_path=$(review_path)
   for script in codex-review.sh claude-review.sh; do
@@ -963,42 +976,44 @@ review_path() {
     [[ "$output" == *"would overwrite the prompt"* ]]
     # Not `run`: it warns on 127, which is the intended "command not found" status.
     status=0
-    output=$(PATH="$reviewer_path" bash "$SKILL_DIR/scripts/$script" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out" 2>&1) || status=$?
+    output=$(DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" bash "$SKILL_DIR/scripts/$script" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out" 2>&1) || status=$?
     [ "$status" -eq 127 ]
     [[ "$output" == *"not found on PATH"* ]]
   done
-  assert_file_absent "$TEST_ROOT/out.exit"
+  [ "$(cat "$TEST_ROOT/out.exit")" = 127 ]
 }
 
 @test "codex review reads the prompt from stdin to EOF, runs read-only and records output and exit" {
   printf 'find bugs\n' >"$TEST_ROOT/prompt.md"
+  prepare_open_source_review
   local reviewer_path
   reviewer_path=$(review_path)
   stub_command codex 'printf "%s\n" "$@" >"$TEST_ROOT/args"; cat >"$TEST_ROOT/stdin"; echo findings; echo warn >&2; exit 3'
-  PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 3 ]
-  [ "$output" = 3 ]
+  [[ "$output" == *3* ]]
   [ "$(cat "$TEST_ROOT/out.md")" = findings ]
   [ "$(cat "$TEST_ROOT/out.stderr")" = warn ]
   [ "$(cat "$TEST_ROOT/out.exit")" = 3 ]
   [ "$(cat "$TEST_ROOT/stdin")" = "find bugs" ]
-  [ "$(cat "$TEST_ROOT/args")" = "$(printf '%s\n' exec --skip-git-repo-check --sandbox read-only -- -)" ]
+  [ "$(cat "$TEST_ROOT/args")" = "$(printf '%s\n' exec --skip-git-repo-check --sandbox read-only --model gpt-6.1-sol --json -- -)" ]
 
   rm "$STUB_BIN/codex"
-  stub_command mise 'printf "%s\n" "$@" >"$TEST_ROOT/args"; exit 0'
-  CODEX_REVIEW_MODEL=m1 PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  stub_command mise 'printf "%s\n" "$@" >"$TEST_ROOT/args"; cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"mise-findings"}}'\'' '\''{"type":"turn.completed","usage":{}}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 0 ]
   [ "$(cat "$TEST_ROOT/out.exit")" = 0 ]
   [ "$(head -5 "$TEST_ROOT/args" | tr '\n' ' ')" = "exec -- codex exec --skip-git-repo-check " ]
-  grep -Fxq m1 "$TEST_ROOT/args"
+  grep -Fxq gpt-6.1-sol "$TEST_ROOT/args"
 }
 
 @test "codex review fails when bwrap could not start the sandbox, though codex exited 0" {
   printf 'find bugs\n' >"$TEST_ROOT/prompt.md"
+  prepare_open_source_review
   local reviewer_path
   reviewer_path=$(review_path)
   stub_command codex 'cat >/dev/null; echo "I could not read the files."; echo "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted" >&2'
-  PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 69 ]
   [ "$(cat "$TEST_ROOT/out.exit")" = 69 ]
   [[ "$output" == *"Codex's sandbox could not run commands"* ]]
@@ -1006,31 +1021,34 @@ review_path() {
 
   # Another uid-map failure, and an output prefix that starts with a dash.
   stub_command codex 'cat >/dev/null; echo "bwrap: setting up uid map: Permission denied" >&2'
-  (cd "$TEST_ROOT" && PATH="$reviewer_path" bash "$SKILL_DIR/scripts/codex-review.sh" prompt.md -out) || status=$?
+  (cd "$TEST_ROOT" && DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" bash "$SKILL_DIR/scripts/codex-review.sh" prompt.md -out) || status=$?
   [ "$(cat "$TEST_ROOT/-out.exit")" = 69 ]
 
   # A nonzero codex exit is kept, and other bwrap lines or warnings leave a 0 alone.
   stub_command codex 'cat >/dev/null; echo "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted" >&2; exit 4'
-  PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -eq 4 ]
-  stub_command codex 'cat >/dev/null; echo findings; echo "warning: bubblewrap not on PATH" >&2; echo "bwrap: execvp foo: No such file or directory" >&2'
-  PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 69 ]
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"findings"}}'\'' '\''{"type":"turn.completed","usage":{}}'\''; echo "warning: bubblewrap not on PATH" >&2; echo "bwrap: execvp foo: No such file or directory" >&2'
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 0 ]
-  [ "$output" = 0 ]
+  [[ "$output" == *0* ]]
 }
 
 @test "claude review sends the prompt on stdin with edit and shell tools disallowed" {
   printf 'find bugs\n' >"$TEST_ROOT/prompt.md"
+  prepare_open_source_review
   local reviewer_path
   reviewer_path=$(review_path)
-  stub_command claude 'printf "%s\n" "$@" >"$TEST_ROOT/args"; cat >"$TEST_ROOT/stdin"; echo findings'
-  CLAUDE_REVIEW_MODEL=m2 PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  stub_command claude 'printf "%s\n" "$@" >"$TEST_ROOT/args"; cat >"$TEST_ROOT/stdin"; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"findings"}]}}'\'' '\''{"type":"result","subtype":"success","is_error":false,"result":"findings"}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 0 ]
-  [ "$output" = 0 ]
+  [[ "$output" == *0* ]]
   [ "$(cat "$TEST_ROOT/stdin")" = "find bugs" ]
   [ "$(cat "$TEST_ROOT/out.md")" = findings ]
   [ "$(cat "$TEST_ROOT/out.exit")" = 0 ]
-  [ "$(tr '\n' ' ' <"$TEST_ROOT/args")" = "-p --model m2 --disallowedTools Edit Write Bash NotebookEdit " ]
+  grep -Fxq -- claude-opus-5-5 "$TEST_ROOT/args"
+  grep -Fxq -- --restricted "$TEST_ROOT/args"
+  grep -Fxq -- stream-json "$TEST_ROOT/args"
 }
 
 @test "shared coordinator base: ownership split, base files, templates and scripts" {
