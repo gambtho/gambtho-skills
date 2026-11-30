@@ -158,6 +158,9 @@ if any(model != "claude-opus-5-5" for model in models):
 if not events or events[-1].get("type") != "result" or not events[-1].get("is_error"):
     raise SystemExit(1)
 final = events[-1]
+if final.get("permission_denials"):
+    print("permission-denial")
+    raise SystemExit
 if str(final.get("subtype") or "").lower() in {"cancelled", "canceled", "aborted"}:
     raise SystemExit(1)
 errors = []
@@ -165,12 +168,18 @@ if isinstance(final.get("result"), str): errors.append(final["result"])
 if isinstance(final.get("error"), str): errors.append(final["error"])
 if isinstance(final.get("errors"), list): errors.extend(e for e in final["errors"] if isinstance(e, str))
 text = " ".join(errors).lower()
-if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "please run /login", "not logged in", "not signed in")):
+if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "please run /login", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable")):
     print("advance")
 PY
   ) || true
   if [[ "$advance" == mismatch ]]; then
     echo "claude-review.sh: model identity mismatch" >>"$out.stderr"
+    ((status == 75)) && status=70
+    echo "$status" >"$out.exit"
+    exit "$status"
+  fi
+  if [[ "$advance" == permission-denial ]]; then
+    echo "claude-review.sh: completed with permission denials" >>"$out.stderr"
     ((status == 75)) && status=70
     echo "$status" >"$out.exit"
     exit "$status"

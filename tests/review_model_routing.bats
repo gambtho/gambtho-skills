@@ -318,6 +318,38 @@ SH
   [ "$(cat "$TEST_ROOT/pi-attempts")" = github-copilot/gpt-6-astra ]
 }
 
+@test "Pi tool-result availability text is not a terminal fallback" {
+  stub_command pi '
+    if [ "$1" = auth ]; then printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''; exit 0; fi
+    echo prompt-attempt >>"$TEST_ROOT/pi-attempts"
+    printf '\''%s\n'\'' '\''{"type":"agent_end","messages":[{"role":"toolResult","errorMessage":"quota exceeded"}]}'\''
+    exit 1
+  '
+  REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 70 ]
+  [ "$(wc -l <"$TEST_ROOT/pi-attempts")" -eq 1 ]
+}
+
+@test "Pi provider unavailable advances to the next model" {
+  stub_command pi '
+    if [ "$1" = auth ]; then printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''; exit 0; fi
+    model=""
+    while [ "$#" -gt 0 ]; do if [ "$1" = --model ]; then model=$2; break; fi; shift; done
+    printf '\''%s\n'\'' "$model" >>"$TEST_ROOT/pi-attempts"
+    bare=${model#github-copilot/}
+    if [ "$bare" = gpt-6.1-sol ]; then
+      printf '\''%s\n'\'' '\''{"type":"message_end","message":{"role":"assistant","content":[],"provider":"github-copilot","model":"gpt-6.1-sol","stopReason":"error","errorMessage":"provider temporarily unavailable"}}'\''
+      exit 1
+    fi
+    printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"astra body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
+  '
+  REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  grep -Fq '"model":"github-copilot/gpt-6-astra"' "$TEST_ROOT/out.model"
+}
+
 @test "Pi auth state resets before the next Copilot candidate" {
   stub_command pi '
     if [ "$1" = auth ]; then
@@ -343,6 +375,39 @@ SH
 @test "Codex malformed later event prevents availability fallback" {
   set_review_mode open-source
   stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"usage limit exceeded"}}'\'' '\''not-json'\''; exit 1'
+  stub_command pi 'echo pi-called >>"$TEST_ROOT/next-route"; exit 0'
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TEST_ROOT/next-route" ]
+}
+
+@test "Codex provider unavailable advances to the next route" {
+  set_review_mode open-source
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"service unavailable"}}'\''; exit 1'
+  stub_pi_review
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  grep -Fq '"route":"pi"' "$TEST_ROOT/out.model"
+}
+
+@test "Codex nonzero sandbox failure beats availability fallback" {
+  set_review_mode open-source
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"command_execution","exit_code":1,"aggregated_output":"bwrap: setting up uid map: Permission denied"}}'\'' '\''{"type":"turn.failed","error":{"message":"service unavailable"}}'\''; exit 1'
+  stub_command pi 'echo pi-called >>"$TEST_ROOT/next-route"; exit 0'
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 69 ]
+  [ ! -e "$TEST_ROOT/next-route" ]
+}
+
+@test "Codex cancellation beats provider-unavailability fallback" {
+  set_review_mode open-source
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"request cancelled; service unavailable"}}'\''; exit 1'
   stub_command pi 'echo pi-called >>"$TEST_ROOT/next-route"; exit 0'
   DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
     PATH="$STUB_BIN:$REVIEW_BIN" \
@@ -394,6 +459,32 @@ SH
   [ "$(cat "$TEST_ROOT/-out.exit")" = 0 ]
   [ "$(cat "$TEST_ROOT/-out.md")" = codex-body ]
   grep -Fxq 'REVIEW_MODEL_RECORD={"route":"codex","model":"gpt-6.1-sol","model_observed":false}' "$TEST_ROOT/-out.model"
+}
+
+@test "Claude permission denial takes precedence over provider unavailability" {
+  set_review_mode open-source
+  stub_command claude 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"service unavailable","permission_denials":[{"tool_name":"Read"}]}'\''; exit 1'
+  stub_command codex 'echo codex-called >>"$TEST_ROOT/next-route"; exit 0'
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TEST_ROOT/next-route" ]
+  [[ "$(cat "$TEST_ROOT/out.stderr")" == *"permission denials"* ]]
+}
+
+@test "Claude provider unavailable advances to the next route" {
+  set_review_mode open-source
+  stub_command claude 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"service temporarily unavailable"}'\''; exit 1'
+  stub_command codex 'echo should-not-run >>"$TEST_ROOT/personal-cli"; exit 0'
+  stub_pi_review
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_ROOT/personal-cli" ]
+  grep -Fq '"route":"pi"' "$TEST_ROOT/out.model"
+  grep -Fq '"model":"github-copilot/mai-code-2"' "$TEST_ROOT/out.model"
 }
 
 @test "Claude later cancellation prevents availability fallback" {

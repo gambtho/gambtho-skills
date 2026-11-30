@@ -102,10 +102,10 @@ classified_advance=0
   --model gpt-6.1-sol --json -- - <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
 sandbox_failed='bwrap: (loopback: Failed RTM_NEWADDR|setting up uid map|No permissions to create|Creating new namespace failed)'
 sandbox_status=0
-if ((status == 0)) && grep -Eq "$sandbox_failed" <"$out.stderr"; then
+if grep -Eq "$sandbox_failed" <"$out.stderr"; then
   sandbox_status=69
 fi
-if ((status == 0 && sandbox_status == 0)); then
+if ((sandbox_status == 0)); then
   python3 - "$raw" <<'PY' || sandbox_status=$?
 import json, re, sys
 from pathlib import Path
@@ -126,11 +126,15 @@ for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
         raise SystemExit(69)
 PY
 fi
-if ((status == 0 && sandbox_status == 69)); then
+if ((sandbox_status == 69)); then
   status=69
   guidance="codex-review.sh: Codex's sandbox could not run commands (see the bwrap lines in $out.stderr), so the review read no files. On Ubuntu 24.04 or later, install bubblewrap and its AppArmor profile with make codex-sandbox, then check 'codex sandbox -- true'."
   printf '%s\n' "$guidance" >&2
   printf '%s\n' "$guidance" >>"$out.stderr" || true
+fi
+if ((status == 69)); then
+  echo 69 >"$out.exit"
+  exit 69
 fi
 if ((status >= 128)); then
   echo "codex-review.sh: review process terminated by signal $((status - 128))" >>"$out.stderr"
@@ -165,7 +169,9 @@ if not events or events[-1].get("type") != "turn.failed":
 error = events[-1].get("error")
 if isinstance(error, dict): error = error.get("message")
 text = error.lower() if isinstance(error, str) else ""
-if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in")):
+if any(term in text for term in ("request cancelled", "request canceled", "aborted", "cancelled", "canceled")):
+    raise SystemExit(1)
+if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable")):
     print("advance")
 PY
   ) || true

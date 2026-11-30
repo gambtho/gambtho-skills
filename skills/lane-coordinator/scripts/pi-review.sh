@@ -137,12 +137,7 @@ elif terminal.get("type") == "agent_end":
             break
     if final is None:
         error = terminal.get("errorMessage") or ""
-        if not error:
-            for entry in reversed(terminal.get("messages") or []):
-                if isinstance(entry, dict) and isinstance(entry.get("errorMessage"), str):
-                    error = entry["errorMessage"]
-                    break
-        advance = any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in"))
+        advance = any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable"))
         print(json.dumps({"class":"advance" if advance else "hard","reason":error or "missing terminal assistant"})); raise SystemExit
 else:
     print(json.dumps({"class":"hard","reason":"missing terminal receipt"})); raise SystemExit
@@ -151,7 +146,7 @@ if final.get("provider") != "github-copilot" or f"github-copilot/{final.get('mod
 if final.get("stopReason") != "stop":
     error = final.get("errorMessage") or ""
     cancelled = final.get("stopReason") in {"aborted", "cancelled", "canceled"}
-    advance = not cancelled and any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in"))
+    advance = not cancelled and any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable"))
     print(json.dumps({"class":"hard" if not advance else "advance","reason":final.get("stopReason") or error})); raise SystemExit
 content = final.get("content")
 if isinstance(content, str): body = content

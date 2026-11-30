@@ -1027,7 +1027,7 @@ prepare_open_source_review() {
   # A nonzero codex exit is kept, and other bwrap lines or warnings leave a 0 alone.
   stub_command codex 'cat >/dev/null; echo "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted" >&2; exit 4'
   DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -eq 4 ]
+  [ "$status" -eq 69 ]
   stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"findings"}}'\'' '\''{"type":"turn.completed","usage":{}}'\''; echo "warning: bubblewrap not on PATH" >&2; echo "bwrap: execvp foo: No such file or directory" >&2'
   DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$reviewer_path" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 0 ]
