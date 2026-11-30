@@ -3,6 +3,20 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.5] - 2026-11-30
+
+### Added
+
+- Review workflows use one deterministic routing contract for open-source and
+  Copilot-only repositories, with ordered fallback, cross-family reviewer filtering,
+  exact-model execution, and model-identity receipts. (#20)
+
+### Changed
+
+- Lane review scripts now prefer the installed review-model helper, preserve the same
+  fallback contract when it is unavailable, and treat unavailable or unverifiable model
+  coverage as incomplete rather than substituting an unreviewed result.
+
 ## [0.3.4] - 2026-11-29
 
 ### Changed
