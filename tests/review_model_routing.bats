@@ -13,7 +13,7 @@ setup() {
   git -C "$TEST_ROOT/repo" config user.name Test
   printf 'find bugs\n' >"$TEST_ROOT/prompt.md"
   set_review_mode microsoft
-  for tool in bash cat dirname git grep mktemp python3 rm; do
+  for tool in basename bash cat dirname git grep mktemp python3 rm; do
     ln -sf "$(command -v "$tool")" "$REVIEW_BIN/$tool"
   done
 }
@@ -82,6 +82,8 @@ SH
 
 @test "feature-branch open-source declaration cannot enable personal CLIs over Microsoft base" {
   printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  git -C "$TEST_ROOT/repo" add .review-model.json
+  git -C "$TEST_ROOT/repo" commit -qm feature-policy
   stub_command codex 'echo personal-cli-ran >>"$TEST_ROOT/personal-cli"; exit 0'
   stub_command claude 'echo personal-cli-ran >>"$TEST_ROOT/personal-cli"; exit 0'
   stub_pi_review
@@ -180,15 +182,18 @@ SH
 
 @test "automatically selected exact route returns classified 75, explicit stays terminal" {
   set_review_mode open-source
-  stub_command claude 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"usage limit exceeded"}'\''; exit 75'
+  stub_command claude 'echo attempt >>"$TEST_ROOT/claude-attempts"; cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"usage limit exceeded"}'\''; exit 75'
   DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" REVIEW_MODEL_SELECTED_MODEL=claude-opus-5-5 \
     PATH="$STUB_BIN:$REVIEW_BIN" \
     run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 75 ]
+  : >"$TEST_ROOT/claude-attempts"
   REVIEW_MODEL_EXPLICIT_MODEL=1 DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" REVIEW_MODEL_SELECTED_MODEL=claude-opus-5-5 \
     PATH="$STUB_BIN:$REVIEW_BIN" \
     run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -ne 0 ]
   [ "$status" -ne 75 ]
+  [ "$(wc -l <"$TEST_ROOT/claude-attempts")" -eq 1 ]
 }
 
 @test "native exit 75 without classified availability evidence is normalized terminal" {
@@ -291,6 +296,20 @@ SH
     run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 70 ]
   [ "$(wc -l <"$TEST_ROOT/pi-attempts")" -eq 1 ]
+}
+
+@test "Pi fallback uses the selected repository as its working directory" {
+  stub_command pi '
+    if [ "$1" = auth ]; then printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''; exit 0; fi
+    pwd >"$TEST_ROOT/pi-cwd"
+    model=""
+    while [ "$#" -gt 0 ]; do if [ "$1" = --model ]; then model=$2; break; fi; shift; done
+    bare=${model#github-copilot/}
+    printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
+  '
+  (cd "$TEST_ROOT" && REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+    bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out")
+  [ "$(cat "$TEST_ROOT/pi-cwd")" = "$TEST_ROOT/repo" ]
 }
 
 @test "Pi fallback removes raw output when body publication fails" {
@@ -530,7 +549,7 @@ adversarial = " ".join(Path(sys.argv[2]).read_text().split())
 polish = " ".join(Path(sys.argv[3]).read_text().split())
 assert "nonzero result is incomplete or blocked" in opinion
 assert "helper-absent CLI route" in opinion
-assert "does not authorize a replacement" in adversarial
+assert "Other nonzero results stop" in adversarial
 assert "do not dispatch a replacement subagent" in polish
 PY
   [ "$status" -eq 0 ]

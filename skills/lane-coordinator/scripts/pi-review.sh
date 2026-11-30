@@ -24,6 +24,7 @@ if [[ ! -d "$(dirname -- "$out")" ]]; then
 fi
 
 repo_root=${REVIEW_MODEL_REPO_ROOT:-}
+prompt="$(cd -- "$(dirname -- "$prompt")" && pwd -P)/$(basename -- "$prompt")"
 if [[ -z "$repo_root" ]]; then
   if command -v git >/dev/null; then
     repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
@@ -31,6 +32,10 @@ if [[ -z "$repo_root" ]]; then
     repo_root=$(pwd -P)
   fi
 fi
+repo_root=$(cd -- "$repo_root" && pwd -P) || {
+  echo "pi-review.sh: repository root is not a directory" >&2
+  exit 2
+}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/review-mode.sh"
 if ! mode=$(review_mode "$repo_root"); then
@@ -81,7 +86,7 @@ for candidate in "${models[@]}"; do
   [[ -n "$selected_model" && "$model" != "$selected_model" ]] && continue
 
   auth_status=0
-  auth=$(pi auth check --provider github-copilot --model "$model" --json --no-refresh 2>/dev/null) || auth_status=$?
+  auth=$(cd -- "$repo_root" && pi auth check --provider github-copilot --model "$model" --json --no-refresh 2>/dev/null) || auth_status=$?
   ready=$(printf '%s' "$auth" | python3 -c 'import json,sys; value=json.load(sys.stdin); print(value.get("status", ""))' 2>/dev/null || true)
   provider=$(printf '%s' "$auth" | python3 -c 'import json,sys; value=json.load(sys.stdin); print(value.get("provider", ""))' 2>/dev/null || true)
   if [[ "$ready" != ready && "$ready" != not_ready && "$ready" != invalid ]]; then
@@ -105,9 +110,9 @@ for candidate in "${models[@]}"; do
 
   raw=$(mktemp "${TMPDIR:-/tmp}/pi-review.XXXXXX")
   status=0
-  pi --mode json --print --no-session --no-extensions --no-mcp --no-skills \
+  (cd -- "$repo_root" && pi --mode json --print --no-session --no-extensions --no-mcp --no-skills \
     --no-prompt-templates --no-context-files --no-themes --no-approve --offline \
-    --provider github-copilot --model "$model" --tools read,grep,find,ls \
+    --provider github-copilot --model "$model" --tools read,grep,find,ls) \
     <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
 
   result=$(python3 - "$raw" "$model" <<'PY'

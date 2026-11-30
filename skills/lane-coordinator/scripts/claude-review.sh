@@ -67,15 +67,18 @@ if [[ -n "$selected_model" && "$selected_model" == github-copilot/* ]]; then
 fi
 if [[ -n "$selected_model" && "$selected_model" != claude-opus-5-5 ]]; then
   echo "claude-review.sh: selected model does not match this route" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 if [[ -n "$selected_model" && "$author_family" == claude ]]; then
   echo "claude-review.sh: selected model conflicts with author/current family" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 if [[ "$mode" != open-source ]]; then
   if [[ -n "$selected_model" ]]; then
     echo "claude-review.sh: Microsoft/default mode forbids selected personal Claude route" >&2
+    echo 70 >"$out.exit"
     exit 70
   fi
   REVIEW_MODEL_FALLBACKS=0 exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
@@ -85,6 +88,7 @@ if [[ -z "$selected_model" && "$author_family" == claude ]]; then
 fi
 if ! command -v claude >/dev/null; then
   if [[ -n "$selected_model" ]]; then
+    echo 127 >"$out.exit"
     exit 127
   fi
   REVIEW_MODEL_AUTHOR_FAMILY="$author_family" REVIEW_MODEL_FALLBACKS=1 exec "$script_dir/codex-review.sh" "$prompt" "$out"

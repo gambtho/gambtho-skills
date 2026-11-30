@@ -937,7 +937,7 @@ PY
 review_path() {
   local tool
   mkdir -p "$TEST_ROOT/review-bin"
-  for tool in bash cat dirname git grep mktemp python3 rm; do
+  for tool in basename bash cat dirname git grep mktemp python3 rm; do
     ln -sf "$(command -v "$tool")" "$TEST_ROOT/review-bin/$tool"
   done
   printf '%s' "$STUB_BIN:$TEST_ROOT/review-bin"

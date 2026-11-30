@@ -67,15 +67,18 @@ if [[ -n "$selected_model" && "$selected_model" == github-copilot/* ]]; then
 fi
 if [[ -n "$selected_model" && "$selected_model" != gpt-6.1-sol ]]; then
   echo "codex-review.sh: selected model does not match this route" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 if [[ -n "$selected_model" && "$author_family" == gpt ]]; then
   echo "codex-review.sh: selected model conflicts with author/current family" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 if [[ "$mode" != open-source ]]; then
   if [[ -n "$selected_model" ]]; then
     echo "codex-review.sh: Microsoft/default mode forbids selected personal Codex route" >&2
+    echo 70 >"$out.exit"
     exit 70
   fi
   REVIEW_MODEL_FALLBACKS=${REVIEW_MODEL_FALLBACKS:-0} exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
@@ -90,6 +93,7 @@ elif command -v mise >/dev/null; then
   codex_cmd=(mise exec -- codex)
 else
   if [[ -n "$selected_model" ]]; then
+    echo 127 >"$out.exit"
     exit 127
   fi
   REVIEW_MODEL_FALLBACKS=$(( ${REVIEW_MODEL_FALLBACKS:-0} + 1 )) exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
@@ -100,6 +104,11 @@ trap 'rm -f -- "$raw"' EXIT
 classified_advance=0
 "${codex_cmd[@]}" exec --skip-git-repo-check --sandbox read-only \
   --model gpt-6.1-sol --json -- - <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
+if ((status >= 128)); then
+  echo "codex-review.sh: review process terminated by signal $((status - 128))" >>"$out.stderr"
+  echo "$status" >"$out.exit"
+  exit "$status"
+fi
 sandbox_failed='bwrap: (loopback: Failed RTM_NEWADDR|setting up uid map|No permissions to create|Creating new namespace failed)'
 sandbox_status=0
 if grep -Eq "$sandbox_failed" <"$out.stderr"; then
@@ -135,11 +144,6 @@ fi
 if ((status == 69)); then
   echo 69 >"$out.exit"
   exit 69
-fi
-if ((status >= 128)); then
-  echo "codex-review.sh: review process terminated by signal $((status - 128))" >>"$out.stderr"
-  echo "$status" >"$out.exit"
-  exit "$status"
 fi
 if ((status == 127)); then
   if [[ -n "$selected_model" && "$explicit_model" == 1 ]]; then

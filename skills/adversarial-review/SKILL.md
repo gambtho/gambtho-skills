@@ -63,10 +63,10 @@ the next eligible route.
 Verify **both actual resolved models** in their tool receipts before accepting coverage: A's family must differ from the current model's, and B's family must differ from A's. Before dispatch, filter configured candidates that are known to be wrong; after dispatch, an actual provider/model mismatch is terminal receipt integrity failure and returns `INCOMPLETE` rather than advancing to another reviewer. If no eligible different-family reviewer is available, or tools/models/context are unavailable, return `INCOMPLETE` with any limited evidence and do not claim complete coverage; do not simulate independent reviewers in one conversation.
 
 The helper's `resolve` records identify exact A/B selections; a completed exact route is the
-review. Any terminal helper or route failure is incomplete/blocked coverage and does not
-authorize a replacement with a different model, except a helper-absent `127`/classified `75`
-advance to the next candidate. When the helper is absent, consume successful CLI routes; a missing executable (`127`) may
-advance to the next route, while any other nonzero result stops. Dispatch sibling
+review. For an automatically selected exact route, missing executable (`127`) or positively
+classified availability (`75`) advances to the next eligible candidate and reapplies both
+filters, whether the helper provided the selection or not. Other nonzero results stop. If
+the user explicitly supplied `--model`, every nonzero result is terminal. Dispatch sibling
 `subagent` calls only for eligible Pi-role reviewers still due, with
 `run_in_background: true`, `inherit_context: false`,
 self-contained prompts and 3–5 word descriptions. Record IDs; collect with
