@@ -43,7 +43,10 @@ The review skills, including `pr-closeout`, `pr-text`, and `/second-opinion` and
 the package. Outside Pi, read `references/harness-notes.md` and each skill's `../<name>/SKILL.md`
 (`second-opinion-core` and `adversarial-review` back the wrappers). Requirements are unchanged.
 Claude Code lanes get cross-family review from `bash scripts/codex-review.sh <prompt> <out-prefix>`,
-Codex lanes from `scripts/claude-review.sh`; on failure, stop and report.
+Codex lanes from `scripts/claude-review.sh`. Both follow the shared
+[review-model routing contract](../../../references/review-model-routing.md): the installed
+helper can select a Microsoft-mode Copilot route, while helper-absent personal CLIs require
+an explicit open-source declaration. Report the `.model` record; on failure, stop and report.
 
 ### On a lane worker
 
@@ -62,8 +65,10 @@ a current-head Copilot request, `gh` API call or review bot shows a rate limit o
 CodeRabbit fallback; the lane never stalls asking a human to request Copilot. If it cannot run, use one review by a
 different model family. Record `review round: local CodeRabbit CLI (reason)` or the fallback reason in report and PR body.
 
-- The order is fixed: local CodeRabbit, then `codex-review.sh` (Claude Code) or `claude-review.sh` (Codex). Never pass
-  `--use-credits` or any flag that bills the human.
+- The order is fixed: local CodeRabbit, then the ordered review-model route through
+  `codex-review.sh` (Claude Code) or `claude-review.sh` (Codex). These scripts delegate to
+  the installed helper when available and otherwise enforce the contract's mode rules.
+  Never pass `--use-credits` or any flag that bills the human.
 - CodeRabbit unavailable for any reason (permission block, rate limit, usage limit, plan) means run the fallback and
   record why; it is never a question for the human.
 - A review prompt carries the reviewer's text and the diff, not the author's claims about it. Ask the reviewer to walk

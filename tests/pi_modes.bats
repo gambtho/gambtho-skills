@@ -76,13 +76,11 @@ skills = Path(sys.argv[1]) / "skills"
 for name in ("second-opinion-core", "adversarial-review"):
     text = (skills / name / "SKILL.md").read_text()
     for phrase in (
-        "Current model is GPT/Gemini/Grok: use `subagent_type: review`",
-        "Current model is Claude/MAI: use `subagent_type: deep`",
+        "review-model routing contract", "inspector", "deep", "review",
         "MAI is its own family, distinct from GPT, Claude, Gemini and Grok",
         "same-family", "cannot resolve", "actual resolved model", "unknown",
     ):
         assert phrase in text, (name, phrase)
-    assert "Claude Opus 5.5" not in text, name
 adversarial = (skills / "adversarial-review/SKILL.md").read_text()
 assert "B's family must differ from A's" in adversarial
 assert "return INCOMPLETE" in adversarial

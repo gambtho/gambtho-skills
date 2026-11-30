@@ -1,0 +1,334 @@
+#!/usr/bin/env bats
+
+load test_helper
+
+setup() {
+  setup_package_test
+  SKILL_DIR="$REPO_ROOT/skills/lane-coordinator"
+  REVIEW_HELPER="$TEST_ROOT/dotfiles/libexec/review-model"
+  REVIEW_BIN="$TEST_ROOT/review-bin"
+  mkdir -p "${REVIEW_HELPER%/*}" "$REVIEW_BIN" "$TEST_ROOT/repo"
+  printf 'find bugs\n' >"$TEST_ROOT/prompt.md"
+  for tool in bash cat dirname git grep mktemp python3 rm; do
+    ln -sf "$(command -v "$tool")" "$REVIEW_BIN/$tool"
+  done
+}
+
+stub_pi_review() {
+  stub_command pi '
+    if [ "$1" = auth ]; then
+      printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''
+      exit 0
+    fi
+    model=""
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --model ]; then model=$2; break; fi
+      shift
+    done
+    bare=${model#github-copilot/}
+    printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"pi review body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
+  '
+}
+
+write_helper() {
+  cat >"$REVIEW_HELPER" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$@" >"$TEST_ROOT/helper-args"
+body=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --body-file) body=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '%s\n' 'helper review body' >"$body"
+printf '%s\n' 'REVIEW_MODEL_RECORD={"route":"pi","model":"github-copilot/gpt-6.1-sol","model_observed":true}'
+SH
+  chmod +x "$REVIEW_HELPER"
+}
+
+@test "review scripts delegate to the installed review-model helper" {
+  write_helper
+  DOTFILES="${REVIEW_HELPER%/libexec/review-model}" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_ROOT/out.md")" = "helper review body" ]
+  [ "$(cat "$TEST_ROOT/out.exit")" = 0 ]
+  grep -Fxq -- run "$TEST_ROOT/helper-args"
+  grep -Fxq -- --author-family "$TEST_ROOT/helper-args"
+  grep -Fxq -- claude "$TEST_ROOT/helper-args"
+  grep -Fxq 'REVIEW_MODEL_RECORD={"route":"pi","model":"github-copilot/gpt-6.1-sol","model_observed":true}' "$TEST_ROOT/out.model"
+
+  DOTFILES="${REVIEW_HELPER%/libexec/review-model}" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out2"
+  [ "$status" -eq 0 ]
+  grep -Fxq -- gpt "$TEST_ROOT/helper-args"
+}
+
+@test "legacy scripts use Copilot and avoid personal CLIs in default Microsoft mode" {
+  stub_command codex 'echo personal-cli-ran >>"$TEST_ROOT/personal-cli"; exit 0'
+  stub_command claude 'echo personal-cli-ran >>"$TEST_ROOT/personal-cli"; exit 0'
+  stub_pi_review
+  for script in codex-review.sh claude-review.sh; do
+    DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+      PATH="$STUB_BIN:$REVIEW_BIN" \
+      run bash "$SKILL_DIR/scripts/$script" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out-$script"
+    [ "$status" -eq 0 ]
+    [[ "$output" == REVIEW_MODEL_RECORD=* ]]
+  done
+  [ ! -e "$TEST_ROOT/personal-cli" ]
+}
+
+@test "legacy scripts run exact open-source models and publish identity metadata" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command codex 'printf "%s\n" "$@" >"$TEST_ROOT/codex-args"; cat >"$TEST_ROOT/codex-stdin"; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"codex-body"}}'\'' '\''{"type":"turn.completed","usage":{}}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_ROOT/out.md")" = codex-body ]
+  grep -Fxq -- gpt-6.1-sol "$TEST_ROOT/codex-args"
+  grep -Fxq -- 'REVIEW_MODEL_RECORD={"route":"codex","model":"gpt-6.1-sol","model_observed":false}' "$TEST_ROOT/out.model"
+
+  stub_command claude 'printf "%s\n" "$@" >"$TEST_ROOT/claude-args"; cat >"$TEST_ROOT/claude-stdin"; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"claude-body"}]}}'\'' '\''{"type":"result","subtype":"success","is_error":false,"result":"claude-body"}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out2"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_ROOT/out2.md")" = claude-body ]
+  grep -Fxq -- claude-opus-5-5 "$TEST_ROOT/claude-args"
+  grep -Fxq -- 'REVIEW_MODEL_RECORD={"route":"claude","model":"claude-opus-5-5","model_observed":true}' "$TEST_ROOT/out2.model"
+}
+
+@test "author aliases are canonicalized before helper-absent routing" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command claude 'echo claude-called >>"$TEST_ROOT/route-attempts"; cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"usage limit exceeded"}'\''; exit 1'
+  stub_command codex 'echo codex-called >>"$TEST_ROOT/route-attempts"; exit 0'
+  stub_pi_review
+  REVIEW_MODEL_AUTHOR_FAMILY=sol DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_ROOT/route-attempts" ] || ! grep -Fxq codex-called "$TEST_ROOT/route-attempts"
+  grep -Fq '"model":"github-copilot/mai-code-2"' "$TEST_ROOT/out.model"
+}
+
+@test "unknown author family stops before personal CLI routing" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command claude 'echo personal-cli-ran >>"$TEST_ROOT/personal-cli"; exit 0'
+  REVIEW_MODEL_AUTHOR_FAMILY=maintainer DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 2 ]
+  [ ! -e "$TEST_ROOT/personal-cli" ]
+  [[ "$output" == *"unknown author family"* ]]
+}
+
+@test "native exit 75 without classified availability evidence is terminal" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command claude 'cat >/dev/null; exit 75'
+  stub_command codex 'echo codex-called >>"$TEST_ROOT/next-route"; exit 0'
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 75 ]
+  [ ! -e "$TEST_ROOT/next-route" ]
+}
+
+@test "mise missing-Codex exit advances to Copilot" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command mise 'exit 127'
+  stub_pi_review
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  grep -Fq '"route":"pi"' "$TEST_ROOT/out.model"
+}
+
+@test "personal CLI availability failure advances once to the next Copilot route" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"usage limit exceeded"}}'\''; exit 1'
+  stub_command pi '
+    if [ "$1" = auth ]; then printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''; exit 0; fi
+    model=""
+    while [ "$#" -gt 0 ]; do if [ "$1" = --model ]; then model=$2; break; fi; shift; done
+    printf '\''%s\n'\'' "$model" >>"$TEST_ROOT/pi-attempts"
+    bare=${model#github-copilot/}
+    printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"fallback body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
+  '
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_ROOT/pi-attempts")" = github-copilot/gpt-6.1-sol ]
+  grep -Fq '"fallback_count":1' "$TEST_ROOT/out.model"
+}
+
+@test "signal-terminated personal CLIs never launch a fallback" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command claude 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"usage limit exceeded"}'\''; exit 143'
+  stub_command codex 'echo codex-called >>"$TEST_ROOT/next-route"; exit 0'
+  stub_pi_review
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 143 ]
+  [ ! -e "$TEST_ROOT/next-route" ]
+}
+
+@test "MAI authors preserve Claude to Codex to Copilot order" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command claude 'echo claude-called >>"$TEST_ROOT/route-attempts"; cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"usage limit exceeded"}'\''; exit 1'
+  stub_command codex 'echo codex-called >>"$TEST_ROOT/route-attempts"; cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"usage limit exceeded"}}'\''; exit 1'
+  stub_pi_review
+  REVIEW_MODEL_AUTHOR_FAMILY=mai DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_ROOT/route-attempts")" = $'claude-called\ncodex-called' ]
+  grep -Fq '"model":"github-copilot/gpt-6.1-sol"' "$TEST_ROOT/out.model"
+  grep -Fq '"fallback_count":2' "$TEST_ROOT/out.model"
+}
+
+@test "Copilot availability failure advances to the next eligible model once" {
+  stub_command pi '
+    if [ "$1" = auth ]; then printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''; exit 0; fi
+    model=""
+    while [ "$#" -gt 0 ]; do if [ "$1" = --model ]; then model=$2; break; fi; shift; done
+    printf '\''%s\n'\'' "$model" >>"$TEST_ROOT/pi-attempts"
+    bare=${model#github-copilot/}
+    if [ "$bare" = gpt-6.1-sol ]; then
+      printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"error\",\"errorMessage\":\"usage limit exceeded\"}}"
+      exit 1
+    fi
+    printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"astra body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
+  '
+  REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_ROOT/pi-attempts")" = $'github-copilot/gpt-6.1-sol\ngithub-copilot/gpt-6-astra' ]
+  grep -Fq '"model":"github-copilot/gpt-6-astra","model_observed":true,"fallback_count":1' "$TEST_ROOT/out.model"
+}
+
+@test "Pi auth state resets before the next Copilot candidate" {
+  stub_command pi '
+    if [ "$1" = auth ]; then
+      while [ "$#" -gt 0 ]; do if [ "$1" = --model ]; then model=$2; break; fi; shift; done
+      if [ "$model" = github-copilot/gpt-6.1-sol ]; then
+        printf '\''%s\n'\'' '\''{"status":"not_ready","provider":"github-copilot"}'\''
+        exit 1
+      fi
+      printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''
+      exit 0
+    fi
+    model=""
+    while [ "$#" -gt 0 ]; do if [ "$1" = --model ]; then model=$2; break; fi; shift; done
+    bare=${model#github-copilot/}
+    printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"astra body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
+  '
+  REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  grep -Fq '"model":"github-copilot/gpt-6-astra"' "$TEST_ROOT/out.model"
+}
+
+@test "Codex structured sandbox failure cannot produce a success record" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"command_execution","exit_code":1,"aggregated_output":"bwrap: setting up uid map: Permission denied"}}'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"could not read"}}'\'' '\''{"type":"turn.completed","usage":{}}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 69 ]
+  [ ! -e "$TEST_ROOT/out.model" ]
+}
+
+@test "Codex quoted sandbox text does not trigger sandbox failure" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"command_execution","exit_code":0,"aggregated_output":"tests mention bwrap: setting up uid map"}}'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"The test mentions bwrap: setting up uid map"}}'\'' '\''{"type":"turn.completed","usage":{}}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ -e "$TEST_ROOT/out.model" ]
+}
+
+@test "Codex direct fallback requires terminal completion and a body" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"thread.started"}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TEST_ROOT/out.model" ]
+  [[ "$output" == *"terminal completion"* ]]
+}
+
+@test "successful direct scripts support dash-prefixed output names" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"codex-body"}}'\'' '\''{"type":"turn.completed","usage":{}}'\'''
+  (
+    cd "$TEST_ROOT"
+    DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+      PATH="$STUB_BIN:$REVIEW_BIN" \
+      bash "$SKILL_DIR/scripts/codex-review.sh" prompt.md -out >/dev/null
+  )
+  [ "$(cat "$TEST_ROOT/-out.exit")" = 0 ]
+  [ "$(cat "$TEST_ROOT/-out.md")" = codex-body ]
+  grep -Fxq 'REVIEW_MODEL_RECORD={"route":"codex","model":"gpt-6.1-sol","model_observed":false}' "$TEST_ROOT/-out.model"
+}
+
+@test "Claude direct fallback rejects mismatched identity" {
+  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  stub_command claude 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-other"}'\'' '\''{"type":"result","subtype":"success","is_error":false,"result":"body"}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TEST_ROOT/out.model" ]
+  [[ "$output" == *"model identity mismatch"* ]]
+}
+
+@test "completed routed reviews are not duplicated by subagent dispatch" {
+  run python3 - "$REPO_ROOT/skills/second-opinion-core/SKILL.md" "$REPO_ROOT/skills/adversarial-review/SKILL.md" "$REPO_ROOT/skills/polish-core/SKILL.md" <<'PY'
+from pathlib import Path
+import sys
+opinion = " ".join(Path(sys.argv[1]).read_text().split())
+adversarial = " ".join(Path(sys.argv[2]).read_text().split())
+polish = " ".join(Path(sys.argv[3]).read_text().split())
+assert "any nonzero result is incomplete or blocked" in opinion
+assert "helper-absent CLI route" in opinion
+assert "any nonzero helper" in adversarial
+assert "does not authorize a replacement route" in adversarial
+assert "completed verified helper/CLI route satisfies this phase" in polish
+assert "do not dispatch a replacement subagent" in polish
+PY
+  [ "$status" -eq 0 ]
+}
+
+@test "review workflows consume the shared ordered routing contract" {
+  for skill in second-opinion-core adversarial-review cold-read pr-closeout polish-core; do
+    run python3 - "$REPO_ROOT/skills/$skill/SKILL.md" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+assert "review-model-routing.md" in text, sys.argv[1]
+assert "actual" in text.lower() or "resolved model" in text.lower(), sys.argv[1]
+PY
+    [ "$status" -eq 0 ]
+  done
+  run python3 - "$REPO_ROOT/references/review-model-routing.md" <<'PY'
+from pathlib import Path
+import sys
+text = " ".join(Path(sys.argv[1]).read_text().split())
+for phrase in (
+  "open-source", "microsoft", "Claude Opus 5.5", "GPT-6.1 Sol", "GPT-6 Astra",
+  "MAI-Code-2", "GitHub Copilot", "model_observed", "DOTFILES", "review-model",
+):
+    assert phrase in text, phrase
+PY
+  [ "$status" -eq 0 ]
+}

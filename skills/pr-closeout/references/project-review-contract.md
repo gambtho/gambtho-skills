@@ -33,9 +33,12 @@ incomplete coverage. Do not silently drop a source or call incomplete coverage c
 ### One independent review phase
 
 Use one fresh whole-change reviewer: correctness, silent failures, relevant language/type
-checks, plan rulings, the built-in maintainer lens and profiles. Choose a read-only review role
-whose configured model is a different family from the author's, then verify the resolved model;
-record both identities/families. Replace mismatches; report incomplete independence if
+checks, plan rulings, the built-in maintainer lens and profiles. Resolve that reviewer with
+the [review-model routing contract](../../../references/review-model-routing.md): prefer the
+installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`, otherwise apply its ordered
+route table and helper-absent Pi fallback. Choose a read-only review role whose configured model is a different family from the author's,
+verify the resolved model, and record route/model/`model_observed` plus
+both identities/families. Replace mismatches; report incomplete independence if
 an eligible reviewer or author identity is unavailable.
 Follow the [Reviewer mandate](../../adversarial-review/SKILL.md#reviewer-mandate): report-only,
 falsify claims, challenge unneeded code, supply reproductions or complete file:line arguments,

@@ -29,18 +29,38 @@ Reuse matching prior coverage; retain repository-required reviews. Never edit pr
 
 ## Select two isolated reviewers
 
+Apply the shared [review-model routing contract](../../references/review-model-routing.md)
+before choosing either reviewer. Prefer the installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`;
+when unavailable, follow its exact ordered table and Pi-role fallback. Microsoft mode
+never reaches personal Claude or Codex CLIs. Record the helper record or resolved route,
+including the actually used model and `model_observed`.
+
 Record current provider/model and known author model. Reviewer A must use a different model family from the current model; prefer a family different from the author too.
 MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the current model's family is unknown, return INCOMPLETE rather than guessing.
-Default routing:
-- Current model is GPT/Gemini/Grok: use `subagent_type: review` (centrally mapped to MAI-Code-2).
-- Current model is Claude/MAI: use `subagent_type: deep` (centrally mapped to GPT-6 Astra).
+Without an explicit override, let the helper run A on the first eligible route. If the
+helper is unavailable, apply the shared list: scripts first where the mode permits personal
+CLIs, then the Pi roles `inspector` (Sol), `deep` (Astra), `review` (MAI), always filtering
+the current author's family. These are configured roles, not proof of their models. Do not
+silently substitute a same-family reviewer.
 
-These are configured roles, not proof of their models. Do not silently substitute Opus or a same-family reviewer.
-An explicit `--model` selects A; pass that override only when supplied. If it is same-family or cannot resolve, report the conflict rather than silently relaxing independence.
-Resolve A's actual model before selecting B. Reviewer B must use a different model family from A's resolved family. Prefer `deep` for a named failure/concurrency/state risk, otherwise `inspector` for a named consumer/representation risk; if that role resolves to A's family, choose another eligible role while retaining B's boundary mandate.
+An explicit `--model` selects A; pass that override only when supplied. If it is same-family
+or cannot resolve, report the conflict rather than silently relaxing independence.
+Resolve A's actual model before selecting B. Reviewer B must use a different model family
+from A's resolved family. Use the helper again with A's resolved family as the author filter,
+or apply the same ordered fallback. Keep the route order above; do not prefer `deep` or `inspector` based on the risk theme.
+Express the failure/concurrency/state or consumer/representation risk in B's attack brief
+while retaining the ordered model selection. If the selected model is A's family, move to
+the next eligible route.
 Verify **both actual resolved models** in their tool receipts before accepting coverage: A's family must differ from the current model's, and B's family must differ from A's. Replace a mismatched selection if available. If no eligible different-family reviewer is available, or tools/models/context are unavailable, return INCOMPLETE with any limited evidence and do not claim complete coverage; do not simulate independent reviewers in one conversation.
 
-Issue sibling `subagent` calls with `run_in_background: true`, `inherit_context: false`, self-contained prompts and 3–5 word descriptions. Record IDs; collect with `get_subagent_result` without tight polling.
+If the helper is executable, its completed A/B records are the reviews; any nonzero helper
+result is terminal incomplete/blocked coverage and does not authorize a replacement route.
+When the helper is absent, consume successful CLI routes; a missing executable (`127`) may
+advance to the next route, while any other nonzero result stops. Dispatch sibling
+`subagent` calls only for eligible Pi-role reviewers still due, with
+`run_in_background: true`, `inherit_context: false`,
+self-contained prompts and 3–5 word descriptions. Record IDs; collect with
+`get_subagent_result` without tight polling.
 A covers whole-change behavioral claims and seams. B independently attacks the highest-risk boundary you name before dispatch; it is not another full maintainability pass.
 Give both the pinned repository/content, instructions, approved scope, focus, budget and mandate below. Do not send author verdicts, prior findings or sibling conclusions during their initial search.
 
