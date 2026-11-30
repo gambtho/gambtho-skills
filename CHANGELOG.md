@@ -14,8 +14,9 @@ All notable changes to this package are listed here. Versions follow
 ### Changed
 
 - Lane review scripts now prefer the installed review-model helper, preserve the same
-  fallback contract when it is unavailable, and treat unavailable or unverifiable model
-  coverage as incomplete rather than substituting an unreviewed result.
+  fallback contract when it is unavailable, and report incomplete coverage for unknown
+  availability or identity mismatches. Codex retains its exact requested model while
+  recording `model_observed: false` when its output does not expose an observed identity.
 
 ## [0.3.4] - 2026-11-29
 
