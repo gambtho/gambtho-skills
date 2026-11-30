@@ -33,7 +33,10 @@ if [[ -z "$repo_root" ]]; then
     repo_root=$(pwd -P)
   fi
 fi
+source "$script_dir/review-mode.sh"
 helper=${REVIEW_MODEL_HELPER:-${DOTFILES:-$HOME/.dotfiles}/libexec/review-model}
+selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
+explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
 author_family_input=${REVIEW_MODEL_AUTHOR_FAMILY:-gpt}
 case "$author_family_input" in
   gpt|openai|sol|astra|gpt-6|gpt-6-astra|gpt-6.1-sol) author_family=gpt ;;
@@ -45,7 +48,7 @@ case "$author_family_input" in
   *) echo "claude-review.sh: unknown author family: $author_family_input" >&2; exit 2 ;;
 esac
 status=0
-if [[ -x "$helper" ]]; then
+if [[ -x "$helper" && -z "$selected_model" ]]; then
   "$helper" run --repo-root "$repo_root" --author-family "$author_family" \
     --prompt-file "$prompt" --body-file "$out.md" >"$out.model" 2>"$out.stderr" || status=$?
   echo "$status" >"$out.exit"
@@ -54,32 +57,36 @@ if [[ -x "$helper" ]]; then
   exit "$status"
 fi
 
-mode=microsoft
-if [[ -f "$repo_root/.review-model.json" ]]; then
-  mode=$(python3 - "$repo_root/.review-model.json" <<'PY'
-import json, sys
-try:
-    value = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    raise SystemExit("invalid .review-model.json")
-if not isinstance(value, dict) or set(value) != {"mode"} or value["mode"] not in {"open-source", "microsoft"}:
-    raise SystemExit("invalid .review-model.json")
-print(value["mode"])
-PY
-  ) || status=$?
+if ! mode=$(review_mode "$repo_root"); then
+  echo "claude-review.sh: invalid trusted repository review mode" >&2
+  echo 70 >"$out.exit"
+  exit 70
 fi
-if ((status != 0)); then
-  echo "claude-review.sh: invalid repository review mode" >&2
-  echo "$status" >"$out.exit"
-  exit "$status"
+if [[ -n "$selected_model" && "$selected_model" == github-copilot/* ]]; then
+  REVIEW_MODEL_SELECTED_MODEL="$selected_model" REVIEW_MODEL_FALLBACKS=0 exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
+fi
+if [[ -n "$selected_model" && "$selected_model" != claude-opus-5-5 ]]; then
+  echo "claude-review.sh: selected model does not match this route" >&2
+  exit 70
+fi
+if [[ -n "$selected_model" && "$author_family" == claude ]]; then
+  echo "claude-review.sh: selected model conflicts with author/current family" >&2
+  exit 70
 fi
 if [[ "$mode" != open-source ]]; then
+  if [[ -n "$selected_model" ]]; then
+    echo "claude-review.sh: Microsoft/default mode forbids selected personal Claude route" >&2
+    exit 70
+  fi
   REVIEW_MODEL_FALLBACKS=0 exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
 fi
-if [[ "$author_family" == claude ]]; then
+if [[ -z "$selected_model" && "$author_family" == claude ]]; then
   REVIEW_MODEL_AUTHOR_FAMILY="$author_family" REVIEW_MODEL_FALLBACKS=0 exec "$script_dir/codex-review.sh" "$prompt" "$out"
 fi
 if ! command -v claude >/dev/null; then
+  if [[ -n "$selected_model" ]]; then
+    exit 127
+  fi
   REVIEW_MODEL_AUTHOR_FAMILY="$author_family" REVIEW_MODEL_FALLBACKS=1 exec "$script_dir/codex-review.sh" "$prompt" "$out"
 fi
 
@@ -137,23 +144,53 @@ else
   advance=$(python3 - "$raw" <<'PY'
 import json, sys
 from pathlib import Path
+events = []
 for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
-    if not line.strip(): continue
-    event = json.loads(line)
-    if event.get("type") != "result" or not event.get("is_error"): continue
-    errors = []
-    if isinstance(event.get("result"), str): errors.append(event["result"])
-    if isinstance(event.get("error"), str): errors.append(event["error"])
-    if isinstance(event.get("errors"), list): errors.extend(e for e in event["errors"] if isinstance(e, str))
-    text = " ".join(errors).lower()
-    if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "please run /login", "not logged in", "not signed in")):
-        print("advance")
-        break
+    if line.strip(): events.append(json.loads(line))
+models = []
+for event in events:
+    if event.get("type") == "system" and isinstance(event.get("model"), str): models.append(event["model"])
+    if event.get("type") == "assistant" and isinstance(event.get("message"), dict) and isinstance(event["message"].get("model"), str):
+        models.append(event["message"]["model"])
+if any(model != "claude-opus-5-5" for model in models):
+    print("mismatch")
+    raise SystemExit
+if not events or events[-1].get("type") != "result" or not events[-1].get("is_error"):
+    raise SystemExit(1)
+final = events[-1]
+if str(final.get("subtype") or "").lower() in {"cancelled", "canceled", "aborted"}:
+    raise SystemExit(1)
+errors = []
+if isinstance(final.get("result"), str): errors.append(final["result"])
+if isinstance(final.get("error"), str): errors.append(final["error"])
+if isinstance(final.get("errors"), list): errors.extend(e for e in final["errors"] if isinstance(e, str))
+text = " ".join(errors).lower()
+if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "please run /login", "not logged in", "not signed in")):
+    print("advance")
 PY
   ) || true
+  if [[ "$advance" == mismatch ]]; then
+    echo "claude-review.sh: model identity mismatch" >>"$out.stderr"
+    ((status == 75)) && status=70
+    echo "$status" >"$out.exit"
+    exit "$status"
+  fi
   [[ "$advance" == advance ]] && classified_advance=1
 fi
+if ((status == 75 && classified_advance == 0)); then
+  status=70
+fi
 if ((classified_advance == 1)); then
+  if [[ -n "$selected_model" && "$explicit_model" == 1 ]]; then
+    ((status == 75)) && status=70
+    echo "$status" >"$out.exit"
+    exit "$status"
+  fi
+  if [[ -n "$selected_model" ]]; then
+    echo 75 >"$out.exit"
+    exit 75
+  fi
+  rm -f -- "$raw" "$mcp"
   REVIEW_MODEL_AUTHOR_FAMILY="$author_family" REVIEW_MODEL_FALLBACKS=1 exec "$script_dir/codex-review.sh" "$prompt" "$out"
 fi
 if ((status == 0)); then

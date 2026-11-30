@@ -33,7 +33,10 @@ if [[ -z "$repo_root" ]]; then
     repo_root=$(pwd -P)
   fi
 fi
+source "$script_dir/review-mode.sh"
 helper=${REVIEW_MODEL_HELPER:-${DOTFILES:-$HOME/.dotfiles}/libexec/review-model}
+selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
+explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
 author_family_input=${REVIEW_MODEL_AUTHOR_FAMILY:-claude}
 case "$author_family_input" in
   gpt|openai|sol|astra|gpt-6|gpt-6-astra|gpt-6.1-sol) author_family=gpt ;;
@@ -45,7 +48,7 @@ case "$author_family_input" in
   *) echo "codex-review.sh: unknown author family: $author_family_input" >&2; exit 2 ;;
 esac
 status=0
-if [[ -x "$helper" ]]; then
+if [[ -x "$helper" && -z "$selected_model" ]]; then
   "$helper" run --repo-root "$repo_root" --author-family "$author_family" \
     --prompt-file "$prompt" --body-file "$out.md" >"$out.model" 2>"$out.stderr" || status=$?
   echo "$status" >"$out.exit"
@@ -54,26 +57,30 @@ if [[ -x "$helper" ]]; then
   exit "$status"
 fi
 
-mode=microsoft
-if [[ -f "$repo_root/.review-model.json" ]]; then
-  mode=$(python3 - "$repo_root/.review-model.json" <<'PY'
-import json, sys
-try:
-    value = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    raise SystemExit("invalid .review-model.json")
-if not isinstance(value, dict) or set(value) != {"mode"} or value["mode"] not in {"open-source", "microsoft"}:
-    raise SystemExit("invalid .review-model.json")
-print(value["mode"])
-PY
-  ) || status=$?
+if ! mode=$(review_mode "$repo_root"); then
+  echo "codex-review.sh: invalid trusted repository review mode" >&2
+  echo 70 >"$out.exit"
+  exit 70
 fi
-if ((status != 0)); then
-  echo "codex-review.sh: invalid repository review mode" >&2
-  echo "$status" >"$out.exit"
-  exit "$status"
+if [[ -n "$selected_model" && "$selected_model" == github-copilot/* ]]; then
+  REVIEW_MODEL_SELECTED_MODEL="$selected_model" REVIEW_MODEL_FALLBACKS=0 exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
 fi
-if [[ "$mode" != open-source || "$author_family" == gpt ]]; then
+if [[ -n "$selected_model" && "$selected_model" != gpt-6.1-sol ]]; then
+  echo "codex-review.sh: selected model does not match this route" >&2
+  exit 70
+fi
+if [[ -n "$selected_model" && "$author_family" == gpt ]]; then
+  echo "codex-review.sh: selected model conflicts with author/current family" >&2
+  exit 70
+fi
+if [[ "$mode" != open-source ]]; then
+  if [[ -n "$selected_model" ]]; then
+    echo "codex-review.sh: Microsoft/default mode forbids selected personal Codex route" >&2
+    exit 70
+  fi
+  REVIEW_MODEL_FALLBACKS=${REVIEW_MODEL_FALLBACKS:-0} exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
+fi
+if [[ -z "$selected_model" && "$author_family" == gpt ]]; then
   REVIEW_MODEL_FALLBACKS=${REVIEW_MODEL_FALLBACKS:-0} exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
 fi
 
@@ -82,6 +89,9 @@ if command -v codex >/dev/null; then
 elif command -v mise >/dev/null; then
   codex_cmd=(mise exec -- codex)
 else
+  if [[ -n "$selected_model" ]]; then
+    exit 127
+  fi
   REVIEW_MODEL_FALLBACKS=$(( ${REVIEW_MODEL_FALLBACKS:-0} + 1 )) exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
 fi
 
@@ -128,6 +138,16 @@ if ((status >= 128)); then
   exit "$status"
 fi
 if ((status == 127)); then
+  if [[ -n "$selected_model" && "$explicit_model" == 1 ]]; then
+    ((status == 75)) && status=70
+    echo "$status" >"$out.exit"
+    exit "$status"
+  fi
+  if [[ -n "$selected_model" ]]; then
+    echo 75 >"$out.exit"
+    exit 75
+  fi
+  rm -f -- "$raw"
   REVIEW_MODEL_FALLBACKS=$(( ${REVIEW_MODEL_FALLBACKS:-0} + 1 )) exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
 fi
 if ((status != 0)); then
@@ -136,16 +156,17 @@ if ((status != 0)); then
 import json, sys
 from pathlib import Path
 
+events = []
 for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
     if not line.strip(): continue
-    event = json.loads(line)
-    if event.get("type") != "turn.failed": continue
-    error = event.get("error")
-    if isinstance(error, dict): error = error.get("message")
-    text = error.lower() if isinstance(error, str) else ""
-    if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in")):
-        print("advance")
-        break
+    events.append(json.loads(line))
+if not events or events[-1].get("type") != "turn.failed":
+    raise SystemExit(1)
+error = events[-1].get("error")
+if isinstance(error, dict): error = error.get("message")
+text = error.lower() if isinstance(error, str) else ""
+if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in")):
+    print("advance")
 PY
   ) || true
   [[ "$advance" == advance ]] && classified_advance=1
@@ -177,7 +198,20 @@ body = bodies[-1]
 Path(sys.argv[2]).write_text(body + ("" if body.endswith("\n") else "\n"), encoding="utf-8")
 PY
 fi
+if ((status == 75 && classified_advance == 0)); then
+  status=70
+fi
 if ((classified_advance == 1)); then
+  if [[ -n "$selected_model" && "$explicit_model" == 1 ]]; then
+    ((status == 75)) && status=70
+    echo "$status" >"$out.exit"
+    exit "$status"
+  fi
+  if [[ -n "$selected_model" ]]; then
+    echo 75 >"$out.exit"
+    exit 75
+  fi
+  rm -f -- "$raw"
   REVIEW_MODEL_FALLBACKS=$(( ${REVIEW_MODEL_FALLBACKS:-0} + 1 )) exec "$script_dir/pi-review.sh" "$author_family" "$prompt" "$out"
 fi
 if ((status == 0)); then

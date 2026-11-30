@@ -937,7 +937,7 @@ PY
 review_path() {
   local tool
   mkdir -p "$TEST_ROOT/review-bin"
-  for tool in bash cat dirname grep mktemp python3 rm; do
+  for tool in bash cat dirname git grep mktemp python3 rm; do
     ln -sf "$(command -v "$tool")" "$TEST_ROOT/review-bin/$tool"
   done
   printf '%s' "$STUB_BIN:$TEST_ROOT/review-bin"
@@ -945,7 +945,14 @@ review_path() {
 
 prepare_open_source_review() {
   mkdir -p "$TEST_ROOT/repo" "$TEST_ROOT/no-dotfiles/libexec"
+  git -C "$TEST_ROOT/repo" init -q
+  git -C "$TEST_ROOT/repo" config user.email test@example.invalid
+  git -C "$TEST_ROOT/repo" config user.name Test
   printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
+  git -C "$TEST_ROOT/repo" add .review-model.json
+  git -C "$TEST_ROOT/repo" commit -qm policy
+  git -C "$TEST_ROOT/repo" update-ref refs/remotes/origin/main HEAD
+  git -C "$TEST_ROOT/repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 }
 
 @test "review scripts reject bad arguments and missing reviewers without output files" {

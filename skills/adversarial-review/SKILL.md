@@ -37,25 +37,35 @@ including the actually used model and `model_observed`.
 
 Record current provider/model and known author model. Reviewer A must use a different model family from the current model; prefer a family different from the author too.
 MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the current model's family is unknown, return INCOMPLETE rather than guessing.
-Without an explicit override, let the helper run A on the first eligible route. If the
-helper is unavailable, apply the shared list: scripts first where the mode permits personal
-CLIs, then the Pi roles `inspector` (Sol), `deep` (Astra), `review` (MAI), always filtering
-the current author's family. These are configured roles, not proof of their models. Do not
+For A, enforce separation from the **current session model's family** before applying the
+substantive author's preference. Call the helper's `resolve` step with the current family
+as its exclusion, then remove routes in the substantive author's family when another
+eligible route remains. Select the first remaining route and execute that route exactly:
+set `REVIEW_MODEL_SELECTED_MODEL` to its provider/model and use the corresponding package
+script for Claude/Codex or `pi-review.sh` for Copilot. A role-based Pi fallback must pass the
+same exact model override. Do not call helper `run` on its default list, because it cannot
+apply both filters. Without the helper, perform the same
+candidate filtering explicitly. An explicit `--model` similarly bypasses default helper
+selection, but must pass the same mode, current-family and identity checks. These are configured roles, not proof of their models. Do not
 silently substitute a same-family reviewer.
 
-An explicit `--model` selects A; pass that override only when supplied. If it is same-family
-or cannot resolve, report the conflict rather than silently relaxing independence.
+An explicit `--model` selects A: set `REVIEW_MODEL_SELECTED_MODEL` and
+`REVIEW_MODEL_EXPLICIT_MODEL=1`, bypass helper route selection, and run that exact
+mode-eligible provider/model with the same family, current-model and identity checks.
+Pass the override only when supplied. If it is same-family or cannot resolve, report the
+conflict rather than silently falling back.
 Resolve A's actual model before selecting B. Reviewer B must use a different model family
-from A's resolved family. Use the helper again with A's resolved family as the author filter,
-or apply the same ordered fallback. Keep the route order above; do not prefer `deep` or `inspector` based on the risk theme.
+from A's resolved family. Use helper `resolve` with A's family as the exclusion, then
+execute that selected route exactly; or apply the same ordered fallback without the helper. Keep the route order above; do not prefer `deep` or `inspector` based on the risk theme.
 Express the failure/concurrency/state or consumer/representation risk in B's attack brief
 while retaining the ordered model selection. If the selected model is A's family, move to
 the next eligible route.
-Verify **both actual resolved models** in their tool receipts before accepting coverage: A's family must differ from the current model's, and B's family must differ from A's. Replace a mismatched selection if available. If no eligible different-family reviewer is available, or tools/models/context are unavailable, return INCOMPLETE with any limited evidence and do not claim complete coverage; do not simulate independent reviewers in one conversation.
+Verify **both actual resolved models** in their tool receipts before accepting coverage: A's family must differ from the current model's, and B's family must differ from A's. Before dispatch, filter configured candidates that are known to be wrong; after dispatch, an actual provider/model mismatch is terminal receipt integrity failure and returns `INCOMPLETE` rather than advancing to another reviewer. If no eligible different-family reviewer is available, or tools/models/context are unavailable, return `INCOMPLETE` with any limited evidence and do not claim complete coverage; do not simulate independent reviewers in one conversation.
 
-If the helper is executable, its completed A/B records are the reviews; any nonzero helper
-result is terminal incomplete/blocked coverage and does not authorize a replacement route.
-When the helper is absent, consume successful CLI routes; a missing executable (`127`) may
+The helper's `resolve` records identify exact A/B selections; a completed exact route is the
+review. Any terminal helper or route failure is incomplete/blocked coverage and does not
+authorize a replacement with a different model, except a helper-absent `127`/classified `75`
+advance to the next candidate. When the helper is absent, consume successful CLI routes; a missing executable (`127`) may
 advance to the next route, while any other nonzero result stops. Dispatch sibling
 `subagent` calls only for eligible Pi-role reviewers still due, with
 `run_in_background: true`, `inherit_context: false`,

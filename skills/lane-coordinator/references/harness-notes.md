@@ -92,8 +92,10 @@ The `.model` file contains the public-safe route/model/model_observed record.
 
 When `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` is installed, the scripts delegate
 to it, so Microsoft/default mode stays on Copilot and automatic fallback follows the shared
-order. Without the helper, the scripts run only in an explicitly declared `open-source`
-repo, use the exact pinned Claude/Codex route model, and report `model_observed:false`.
+order. Without the helper, personal Claude/Codex routes require a trusted base declaring
+`open-source`; they use the exact pinned route model and report `model_observed:false` only
+where the CLI cannot expose identity. Helper-absent `microsoft` mode calls `pi-review.sh`
+instead and never starts personal CLIs.
 They send prompts on stdin and keep direct fallback read-only. When Codex exits 0 but bwrap
 could not start, the script exits 69 and records the install guidance; other exits are kept.
 

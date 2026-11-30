@@ -24,8 +24,9 @@ apply the working-tree file. It reads the policy from the trusted merge-base wit
 fetched default-branch ref when that base is available. If that ref or merge-base is
 unavailable, its safe default is the Copilot-only `microsoft` mode.
 Never inspect and override a Microsoft base declaration from the feature working tree.
-When the helper is absent or not executable, the helper-absent fallback reads the
-checked-out root declaration directly.
+When the helper is absent or not executable, the fallback uses the same trusted
+merge-base/default-branch rule: if no trusted base is available, it fails closed to
+`microsoft`. It never trusts a feature-branch policy that enables personal CLIs.
 
 ## Author identity
 
@@ -57,6 +58,15 @@ separate family from GPT, Claude, Gemini and Grok. If the author family is unkno
 return incomplete rather than guessing.
 
 ## Installed helper
+
+An explicit `--model` bypasses helper route selection. Run that exact provider/model
+only through a mode-eligible route, reject same-family/current-model conflicts and apply
+the same terminal and identity checks; never silently use the helper's default route. In
+helper-absent package scripts set `REVIEW_MODEL_SELECTED_MODEL` to the selected full provider/model (or exact personal-route
+ID) so the wrapper cannot chain to another model. Automatically selected routes may return
+classified exit `75` to their orchestrator after a permitted availability failure. When the
+user explicitly supplied `--model`, also set `REVIEW_MODEL_EXPLICIT_MODEL=1`; then that
+model's failure is terminal, including availability failures.
 
 The executable at `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` is mandatory for
 this route when it is present and executable. A nonzero helper run is a completed failure

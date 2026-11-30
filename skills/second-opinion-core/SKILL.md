@@ -37,7 +37,12 @@ personal Claude or Codex CLIs.
 
 MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the current model's family is unknown, report the conflict rather than guessing.
 
-Use the model supplied by `--model` when present. If it is same-family or cannot resolve, report the conflict rather than silently falling back. Without an override, let the installed helper run the first eligible route from the shared ordered list and return its `REVIEW_MODEL_RECORD`.
+Use the model supplied by `--model` when present, but do not ask the helper to select a
+default route: set `REVIEW_MODEL_SELECTED_MODEL` and `REVIEW_MODEL_EXPLICIT_MODEL=1`, then
+run that exact mode-eligible provider/model with the same family and identity checks. If it is same-family or cannot resolve, report the
+conflict rather than silently falling back. Without an override, let the installed helper
+run the first eligible route from the shared ordered list and return its
+`REVIEW_MODEL_RECORD`.
 
 When the helper is unavailable, first read the effective mode and apply that same list.
 In Pi-only fallback, the eligible Copilot routes are `subagent_type: inspector` for
@@ -56,9 +61,11 @@ incomplete independence; do not silently substitute a same-family reviewer.
 
 ## Dispatch
 
-If the helper is executable, run it and treat its result as terminal: a complete verified
-record is the review; any nonzero result is incomplete or blocked, not permission to start a
-replacement subagent. If the helper is absent, consume a successful helper-absent CLI route
+If an explicit `--model` was supplied, run only that exact mode-eligible route and apply
+the identity checks; do not invoke helper default selection. Otherwise, if the helper is
+executable, run it and treat its result as terminal: a complete verified record is the
+review; any nonzero result is incomplete or blocked, not permission to start a replacement
+subagent. If the helper is absent, consume a successful helper-absent CLI route
 and verify its model record. Missing-executable (`127`) advances to the next route; any other
 nonzero route result stops. Otherwise, when the next eligible route is a Pi role, issue one foreground `subagent` call with a
 self-contained `prompt`, a 3–5 word `description` such as `Review implementation plan`, and

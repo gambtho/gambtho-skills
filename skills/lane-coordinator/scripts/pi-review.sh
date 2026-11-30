@@ -31,20 +31,11 @@ if [[ -z "$repo_root" ]]; then
     repo_root=$(pwd -P)
   fi
 fi
-if [[ -f "$repo_root/.review-model.json" ]]; then
-  mode=$(python3 - "$repo_root/.review-model.json" <<'PY'
-import json, sys
-try:
-    value = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    raise SystemExit("invalid .review-model.json")
-if not isinstance(value, dict) or set(value) != {"mode"} or value["mode"] not in {"open-source", "microsoft"}:
-    raise SystemExit("invalid .review-model.json")
-print(value["mode"])
-PY
-  ) || { echo "pi-review.sh: invalid repository review mode" >&2; exit 2; }
-else
-  mode=microsoft
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source "$script_dir/review-mode.sh"
+if ! mode=$(review_mode "$repo_root"); then
+  echo "pi-review.sh: invalid trusted repository review mode" >&2
+  exit 70
 fi
 
 case "$author" in
@@ -63,6 +54,13 @@ if ! command -v pi >/dev/null; then
   exit 127
 fi
 
+raw=""
+cleanup() {
+  [[ -z "${raw:-}" ]] || rm -f -- "$raw"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' HUP INT TERM
+
 models=(
   "gpt|github-copilot/gpt-6.1-sol"
   "gpt|github-copilot/gpt-6-astra"
@@ -70,10 +68,17 @@ models=(
 )
 fallbacks=${REVIEW_MODEL_FALLBACKS:-0}
 [[ "$fallbacks" =~ ^[0-9]+$ ]] || fallbacks=0
+selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
+explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
+if [[ -n "$selected_model" && "$selected_model" != github-copilot/* ]]; then
+  echo "pi-review.sh: selected model must be a GitHub Copilot model" >&2
+  exit 70
+fi
 for candidate in "${models[@]}"; do
   candidate_family=${candidate%%|*}
   model=${candidate#*|}
   [[ "$candidate_family" == "$family" ]] && continue
+  [[ -n "$selected_model" && "$model" != "$selected_model" ]] && continue
 
   auth_status=0
   auth=$(pi auth check --provider github-copilot --model "$model" --json --no-refresh 2>/dev/null) || auth_status=$?
@@ -90,6 +95,10 @@ for candidate in "${models[@]}"; do
     exit 70
   fi
   if [[ "$ready" != ready ]]; then
+    if [[ -n "$selected_model" ]]; then
+      echo $(( explicit_model == 1 ? 70 : 75 )) >"$out.exit"
+      exit $(( explicit_model == 1 ? 70 : 75 ))
+    fi
     fallbacks=$((fallbacks + 1))
     continue
   fi
@@ -115,26 +124,28 @@ for event in events:
         name = str(event.get("toolName") or event.get("tool") or "")
         if name and name.lower() not in {"read", "grep", "find", "ls"}:
             print(json.dumps({"class":"hard","reason":"unavailable-tool"})); raise SystemExit
+terminal = events[-1]
 final = None
-for event in reversed(events):
-    if event.get("type") == "agent_end" and event.get("aborted"):
+if terminal.get("type") == "message_end" and isinstance(terminal.get("message"), dict):
+    final = terminal["message"]
+elif terminal.get("type") == "agent_end":
+    if terminal.get("aborted"):
         print(json.dumps({"class":"hard","reason":"cancelled"})); raise SystemExit
-    if event.get("type") == "message_end" and isinstance(event.get("message"), dict):
-        final = event["message"]
-        break
-if final is None:
-    errors = []
-    for event in reversed(events):
-        message = event.get("errorMessage")
-        if isinstance(message, str): errors.append(message)
-        if event.get("type") == "agent_end":
-            for entry in reversed(event.get("messages") or []):
-                if isinstance(entry, dict) and isinstance(entry.get("errorMessage"), str):
-                    errors.append(entry["errorMessage"])
+    for entry in reversed(terminal.get("messages") or []):
+        if isinstance(entry, dict) and entry.get("role") == "assistant":
+            final = entry
             break
-    error = errors[0] if errors else ""
-    advance = any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in"))
-    print(json.dumps({"class":"advance" if advance else "hard","reason":error or "missing terminal assistant"})); raise SystemExit
+    if final is None:
+        error = terminal.get("errorMessage") or ""
+        if not error:
+            for entry in reversed(terminal.get("messages") or []):
+                if isinstance(entry, dict) and isinstance(entry.get("errorMessage"), str):
+                    error = entry["errorMessage"]
+                    break
+        advance = any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in"))
+        print(json.dumps({"class":"advance" if advance else "hard","reason":error or "missing terminal assistant"})); raise SystemExit
+else:
+    print(json.dumps({"class":"hard","reason":"missing terminal receipt"})); raise SystemExit
 if final.get("provider") != "github-copilot" or f"github-copilot/{final.get('model')}" != expected:
     print(json.dumps({"class":"hard","reason":"model-mismatch"})); raise SystemExit
 if final.get("stopReason") != "stop":
@@ -182,6 +193,10 @@ PY
   fi
   rm -f -- "$raw"
   if [[ "$outcome" == advance ]]; then
+    if [[ -n "$selected_model" ]]; then
+      echo $(( explicit_model == 1 ? 70 : 75 )) >"$out.exit"
+      exit $(( explicit_model == 1 ? 70 : 75 ))
+    fi
     fallbacks=$((fallbacks + 1))
     continue
   fi
