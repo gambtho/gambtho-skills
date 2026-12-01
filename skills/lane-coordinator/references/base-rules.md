@@ -64,10 +64,10 @@ in [lane-rules.md](lane-rules.md).
   compaction. Its cursor is per name under
   `$XDG_CACHE_HOME/gambtho-skills/coordinator-watch/` (or `~/.cache` when `XDG_CACHE_HOME`
   is unset), and it saves no other state.
-- After you steer a running lane, check that the instruction was delivered, as the bundled
-  skill describes; withdraw an undelivered one before cleanup. A lane that works straight
-  through gets it only at its report, so put facts it needs in the prompt before start.
-- Lanes keeps one pending instruction per task and a new `instruct` silently replaces a held one: send one combined note, and check for a held instruction before sending another.
+- Keep one combined held instruction per lane; a newer one supersedes the older. Check delivery,
+  and withdraw stale held instructions before cleanup. Rules a lane needs belong in its prompt
+  or `lane-rules.md`, because an instruction may never reach a busy lane.
+- Lanes keeps one pending instruction per task and a new `instruct` silently replaces a held one: check for a held instruction before sending another.
 - Reading a lane you cannot see starts with the bundled skill's status, report and instruction
   mechanics. Re-check live activity before calling it stuck or waiting on the human. For a
   held instruction or failed delivery, use the bundle's lookup and recovery path; ask the

@@ -50,15 +50,15 @@ PY
   [ "$status" -eq 0 ]
 }
 
-@test "closeout defaults local CodeRabbit fallback for verified review rate limits" {
+@test "closeout uses local CodeRabbit only when the PR bot is unavailable" {
   run python3 - "$SKILL_DIR/SKILL.md" <<'PY'
 from pathlib import Path
 import sys
 text = Path(sys.argv[1]).read_text()
 assert "[local fallback](#local-coderabbit-fallback)" in text
 local = " ".join(text.split("### Local CodeRabbit fallback\n", 1)[1].split("## Readiness record", 1)[0].split())
-for clause in ("Default on", "explicit project opt-out", "Copilot", "quota",
-               "`gh` API rate limit", "review bot", "current-head", "evidence URL",
+for clause in ("A bot-led lane", "only when its repository bot", "current head",
+               "exhausted quota", "`gh` API rate limit", "configured bot", "evidence URL",
                "One local fallback per PR", "across sessions", "before starting",
                "coderabbit auth status", "coderabbit usage --agent", "remaining",
                "git merge-base", "--agent --committed --base-commit <merge-base-sha> --fresh",
@@ -68,7 +68,7 @@ for clause in ("Default on", "explicit project opt-out", "Copilot", "quota",
                "different model family", "review round: local CodeRabbit CLI", "PR body",
                "15-minute limit", "transport error"):
     assert clause in local, clause
-assert "Default off" not in local
+assert "Default on for every lane" not in local
 report = " ".join(text.split("## Final report\n", 1)[1].split())
 for clause in ("local CodeRabbit", "reviewed head", "dispositions", "review round:"):
     assert clause in report, clause

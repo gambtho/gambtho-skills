@@ -3,6 +3,19 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.6] - 2026-12-01
+
+### Added
+
+- Weekly coordinator checks report each configured private review store's latest
+  commit and recent merged PR count, and flag stale or unreadable stores.
+
+### Changed
+
+- Lane reports propose reusable review learnings for coordinator-owned private-store
+  maintenance. Lane rules now require targeted checks, bot-led PR review, explicit
+  blocked readiness, and durable prompt delivery for busy lanes.
+
 ## [0.3.5] - 2026-11-30
 
 ### Added

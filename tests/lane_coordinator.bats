@@ -22,8 +22,8 @@ workflow = match.group(1)
 for title in ("Design, then plan", "Worktrees and pull requests", "Scope and evidence",
               "Private information and writing"):
     assert f"### {title}\n" in workflow, f"Rules escaped shared section: {title}"
-for phrase in ("/second-opinion`", "/second-opinion --with-spec", "one independent review phase",
-               "specialists only for a named uncovered risk or explicit request",
+for phrase in ("/second-opinion`", "/second-opinion --with-spec", "repo's PR review bot",
+               "No pre-PR independent review", "special risk",
                "No timeout increases as a fix", "Never edit another lane's worktree",
                "only after the previous one merges", "No secrets in files"):
     assert phrase in workflow, phrase
@@ -39,24 +39,47 @@ PY
   [ "$status" -eq 0 ]
 }
 
-@test "every lane defaults to local review after verified GitHub rate limits" {
+@test "lane rules fold the approved check and bot-review defaults" {
   run python3 - "$SKILL_DIR" <<'PY'
 from pathlib import Path
 import sys
 skill = Path(sys.argv[1])
 common = " ".join((skill / "references/lane-rules.md").read_text().split())
-# The coordinator's PR check moved to pr-closeout; the CLI mechanics live in its fallback.
-check = " ".join((skill.parent / "pr-closeout/references/coordinator-check.md").read_text().split())
+for phrase in (
+    "tests for the modules you changed", "repo's type check, lint and `git diff --check`",
+    "CI green at the PR head", "repo's PR review bot", "No pre-PR independent review",
+    "unless the bot is unavailable at the head", "reason recorded", "special risk",
+    "red required check is `blocked`", "Candidate learnings", "up to 5 one-line",
+    "source URL", "or `none`", "final message repeats it as plain text"):
+    assert phrase in common, phrase
+assert "Local CodeRabbit is the standing default" not in common
+assert "local CodeRabbit" in common
 closeout = " ".join((skill.parent / "pr-closeout/SKILL.md").read_text().split())
-for text in (common, check):
-    for clause in ("standing default", "explicit project opt-out", "Copilot",
-                   "quota", "review bot", "current-head", "never stalls",
-                   "different model family", "review round: local CodeRabbit CLI"):
-        assert clause in text, clause
-assert "local CodeRabbit fallback" in common
-for clause in ("coderabbit review --agent", "Never post local output",
-               "billing", "One local fallback per PR"):
-    assert clause in closeout, clause
+for phrase in ("coderabbit review --agent", "Never post local output", "billing",
+               "One local fallback per PR"):
+    assert phrase in closeout, phrase
+PY
+  [ "$status" -eq 0 ]
+}
+
+@test "coordinator records accepted review candidates in the private store" {
+  run python3 - "$SKILL_DIR" <<'PY'
+from pathlib import Path
+import sys
+skill = Path(sys.argv[1])
+main = " ".join((skill / "SKILL.md").read_text().split())
+base = " ".join((skill / "references/base-rules.md").read_text().split())
+template = " ".join((skill / "references/lane-template.md").read_text().split())
+contract = " ".join((skill.parent / "pr-closeout/references/project-review-contract.md").read_text().split())
+for phrase in ("Candidate learnings", "commit and push the private store", "note the update in STATE"):
+    assert phrase in main, phrase
+assert "withdraw stale held instructions before cleanup" in base
+assert "Candidate learnings" in template and "source URL" in template
+assert template.index("**Notes for later**") < template.index("**Candidate learnings**")
+assert main.index("**Notes for later**") < main.index("Lanes end with **Candidate learnings**")
+for phrase in ("For a lane prompt that selects bot-led PR review", "current-head bot round"):
+    assert phrase in contract, phrase
+assert "Only the coordinator writes private profiles" in contract
 PY
   [ "$status" -eq 0 ]
 }
@@ -265,7 +288,7 @@ for text in (coordinator, lane, closeout, common):
 assert "Merge the base, resolve" not in closeout
 assert "required adversarial readiness evidence" not in coordinator
 assert "`/adversarial-review` before a PR" not in lane
-assert "named uncovered risk or explicit request" in lane
+assert "special risk" in lane
 PY
   [ "$status" -eq 0 ]
 }
@@ -310,7 +333,7 @@ import sys
 
 skills = Path(sys.argv[1])
 contract = skills / "pr-closeout/references/project-review-contract.md"
-phase = contract.read_text().split("### One independent review phase\n", 1)[1].split("\n### ", 1)[0]
+phase = contract.read_text().split("### One review phase\n", 1)[1].split("\n### ", 1)[0]
 phase = " ".join(phase.split())
 for phrase in ("one fresh whole-change reviewer", "configured model", "different family from the author's",
                "verify the resolved model", "both identities/families", "incomplete independence",
@@ -325,7 +348,7 @@ assert "## Reviewer mandate\n" in (contract.parent / mandate.group(1)).read_text
 polish = (skills / "polish-core/SKILL.md").read_text()
 dispatch = polish.split("### 3i: Dispatch Subagents\n", 1)[1].split("\nEach subagent receives:", 1)[0]
 assert "one fresh whole-change reviewer" in dispatch
-assert "project-review-contract.md#one-independent-review-phase" in dispatch
+assert "project-review-contract.md#one-review-phase" in dispatch
 assert "report-only even in fix mode" in dispatch
 assert "contract's linked Reviewer mandate" in polish
 assert "Independent review: author <model/family>; reviewer <resolved model/family>; attacks <ledger/evidence>" in polish
@@ -337,7 +360,7 @@ assert "derive initial invariants from code before reading author reports or pri
 assert "subagent_type:" not in dispatch, "Roles must be chosen by configured/resolved family"
 assert "Reviewer mandate" not in dispatch, "Keep the mandate summary in the contract"
 closeout = (skills / "pr-closeout/SKILL.md").read_text()
-assert "do not add a second automatic review" in closeout
+assert "do not add a pre-PR or second local review" in closeout
 PY
   [ "$status" -eq 0 ]
 }
@@ -512,7 +535,7 @@ lane = (skill / "references/lane-template.md").read_text()
 closeout = (package / "skills/pr-closeout/SKILL.md").read_text()
 # Review loading and size defaults have one home in pr-closeout; the lane template points there.
 assert "Read only [Review evidence]" in closeout and "Only the coordinator writes profiles" in closeout
-assert "`pr-closeout` for the one review phase" in lane
+assert "`pr-closeout`" in lane and "bounded bot opportunity" in lane
 for phrase in ("~1k hand-written product lines", "~1.5× product", "~1k changed lines in total",
                "COORDINATION.md", "otherwise treat", "project's own rule wins"):
     assert phrase in closeout, phrase

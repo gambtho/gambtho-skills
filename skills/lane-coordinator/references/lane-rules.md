@@ -39,14 +39,9 @@ prompt or named input means blocked. Project and repository instructions
 and the human's explicit decisions take precedence. This file changes no publication, merge, cloud or desktop authority.
 If instructions conflict, stop and ask the coordinator.
 
-The review skills, including `pr-closeout`, `pr-text`, and `/second-opinion` and `/adversarial-review` wrappers ship with
+The review skills, including `pr-closeout`, `pr-text`, and `/second-opinion` ship with
 the package. Outside Pi, read `references/harness-notes.md` and each skill's `../<name>/SKILL.md`
-(`second-opinion-core` and `adversarial-review` back the wrappers). Requirements are unchanged.
-Claude Code lanes get cross-family review from `bash scripts/codex-review.sh <prompt> <out-prefix>`,
-Codex lanes from `scripts/claude-review.sh`. Both follow the shared
-[review-model routing contract](../../../references/review-model-routing.md): the installed
-helper can select a Microsoft-mode Copilot route, while helper-absent personal CLIs require
-an explicit open-source declaration. Report the `.model` record; on failure, stop and report.
+(`second-opinion-core` backs the wrapper). The lane prompt's explicit review rules win.
 
 ### On a lane worker
 
@@ -58,22 +53,20 @@ an explicit open-source declaration. Report the `.model` record; on failure, sto
   running; wait in the foreground with a bounded poll (at most about 9 minutes per call) and repeat until it finishes,
   so the terminal host shows the lane working.
 
-### Standing review fallback
+### Review at the PR head
 
-Local CodeRabbit is the standing default for every lane unless the project records an explicit project opt-out. When
-a current-head Copilot request, `gh` API call or review bot shows a rate limit or quota, follow `pr-closeout`'s local
-CodeRabbit fallback; the lane never stalls asking a human to request Copilot. If it cannot run, use one review by a
-different model family. Record `review round: local CodeRabbit CLI (reason)` or the fallback reason in report and PR body.
+The repo's PR review bot (Copilot where configured) is the one review round and satisfies
+`pr-closeout`'s review phase. Fix or answer every thread at the final head. No pre-PR independent review,
+local CodeRabbit/Codex review or review subagents unless the bot is unavailable at the head or the
+prompt names a special risk. In that case run one local review with the reason recorded; it is
+never a question for the human. Never pass `--use-credits` or any flag that bills the human.
+Record `review round: local CodeRabbit CLI (reason)`
+for the local CodeRabbit route, or record the bot-unavailable fallback reason.
 
-- The order is fixed: local CodeRabbit, then the ordered review-model route through
-  `codex-review.sh` (Claude Code) or `claude-review.sh` (Codex). These scripts delegate to
-  the installed helper when available and otherwise enforce the contract's mode rules.
-  Never pass `--use-credits` or any flag that bills the human.
-- CodeRabbit unavailable for any reason (permission block, rate limit, usage limit, plan) means run the fallback and
-  record why; it is never a question for the human.
-- A review prompt carries the reviewer's text and the diff, not the author's claims about it. Ask the reviewer to walk
-  the cases that usually break: another OS, running as root, symlinks, concurrency, interrupts and retries, upgrades.
-  A fix round is reviewed against the whole change, not only the delta.
+When a local fallback is needed, follow `pr-closeout`'s ordered no-billing route. Ask the reviewer
+to use the whole change, not the author's claims, and walk the cases that usually break: another
+OS, running as root, symlinks, concurrency, interrupts, retries and upgrades. A fix round is
+reviewed against the whole change, not only the delta.
 
 ### Design, then plan
 
@@ -84,9 +77,9 @@ different model family. Record `review round: local CodeRabbit CLI (reason)` or 
   it, or a reason it can't be avoided.
 - Run `/second-opinion` on the design alone, revise, and stop for the human's approval. Then write the plan and run
   `/second-opinion --with-spec` on the plan with its design. A plan reviewed without its design doesn't count.
-- Before reporting a PR ready, follow `pr-closeout`'s one independent review phase; add
-  specialists only for a named uncovered risk or explicit request. Repository-required reviews remain.
-  Complete its bounded bot opportunity and final thread and review-body read; report coverage and evidence.
+- Before reporting a PR ready, use the repo's PR review bot as `pr-closeout`'s one review phase;
+  add no specialist unless the prompt names a special risk. Complete the bounded bot opportunity
+  and final thread and review-body reads; report coverage and evidence.
 - Work the human already approved continues under its approved design; don't re-gate it. Audit-only work stops at
   its assigned approval gate.
 - Optional: for risky state transitions, consider the owning lane's bounded, human-approved check in
@@ -104,6 +97,9 @@ different model family. Record `review round: local CodeRabbit CLI (reason)` or 
   and reusing valid review evidence.
 - On an open PR, fix only findings that show the change going the wrong way on something it claims, or a regression it
   causes anywhere; put the rest in a follow-up issue or your Notes for later. Report each push as a size change (files, lines added and removed).
+- Before pushing, run tests for the modules you changed, plus the repo's type check, lint and
+  `git diff --check`. CI green at the PR head is the full-suite gate. Run the full local suite
+  only to reproduce a CI failure or when CI is down, then under a memory cap.
 - Load the `pr-text` skill when writing PR bodies, review comments/replies and issues.
 - PR publication, replies and other public text follow the authority table in COORDINATION.md. Without permission
   there, draft exact text for the human. Production/provider approvals are unchanged.
@@ -133,6 +129,9 @@ different model family. Record `review round: local CodeRabbit CLI (reason)` or 
 - Return one consolidated report or ONE batched real blocker. The user can signal "W<n> ready"; the
   coordinator reads it directly. Manual sessions are not automatically monitored. Escalate new material choices,
   shared/destructive operations and actions outside authority, not routine authorized LOCAL steps.
+- If the lane writes a question card, its final message repeats it as plain text: the question,
+  recommendation and every choice key. A red required check is `blocked`, even if the lane thinks
+  the failure is unrelated; say why. CI green at the PR head is required before ready.
 - A report has a **Security concerns** line (or `none`) for anything you noticed outside your scope.
 - So `lane status` shows the readiness checks, a task started by `lane` whose finished work has a PR also writes
   `reports/<number>-evidence.json` next to its report, with the file-write tool (`<number>` is its `lane` task number):
@@ -148,6 +147,8 @@ different model family. Record `review round: local CodeRabbit CLI (reason)` or 
   if it does not fit. A covered answer adds no publication or other authority. Never covered: design approvals, merges, deploys or live cloud changes, deletions beyond the
   cleanup rule, text addressed to people, scope or cost changes, credentials or sign-ins. Those and anything unclear
   go to the human.
+- Every report ends with **Candidate learnings**: up to 5 one-line reusable review patterns,
+  each with its source URL, or `none`. These are proposals; only the coordinator records them.
 
 ### Scope and evidence
 

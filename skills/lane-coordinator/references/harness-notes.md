@@ -51,8 +51,8 @@ and `pr-text` (PR bodies, review comments/replies and issues).
 
 ## Subscription lanes (Claude Code, Codex)
 
-A lane can run on a Claude Code or Codex subscription instead of Pi. Its
-cross-family review then comes from the other CLI, through the bundled scripts.
+A lane can run on a Claude Code or Codex subscription instead of Pi. If its configured
+PR bot is unavailable at the head, its local fallback may come through the bundled scripts.
 
 **Claude Code lane setup**, once per project and host:
 
@@ -77,8 +77,9 @@ Codex session may use the review scripts below, but it is not a second task laun
 does not replace an enrolled lane. Configure a supported lane harness in the worker
 enrollment instead of documenting or running a direct Codex task command here.
 
-**Cross-family review.** Resolve the script paths to this skill's `scripts/` before delivery.
-Each script writes `<out-prefix>.md`, `.model`, `.stderr` and `.exit`, exits with the review
+**Unavailable-bot review fallback.** Resolve the script paths to this skill's `scripts/` before
+delivery. Run one only under the prompt's bot-unavailable rule. Each script writes
+`<out-prefix>.md`, `.model`, `.stderr` and `.exit`, exits with the review
 status, and follows the shared [review-model routing contract](../../../references/review-model-routing.md).
 The `.model` file contains the public-safe route/model/model_observed record.
 

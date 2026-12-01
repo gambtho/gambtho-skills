@@ -17,11 +17,12 @@ guarantee weakening, uncovered product decisions, publication beyond the grant a
 <stricter project stops>. Budget: <elapsed minutes>; on expiry stop new work and report
 pending work and resume conditions, not ready.
 Review tools and `pr-text` ship together; outside Pi read `<resolved harness-notes path>` and
-`<resolved skills dir>/<name>/SKILL.md`. Cross-family review: `<resolved scripts dir>/codex-review.sh`
-(Claude Code) or `claude-review.sh` (Codex).
-Steps: <audit/design inputs or approved plan and Task IDs>; the repo's checks <exact commands>;
-`pr-closeout` for the one review phase (specialists only for a named uncovered risk or
-explicit request). Complete closeout's bounded bot opportunity before reporting a PR ready.
+`<resolved skills dir>/<name>/SKILL.md`. The repo's PR review bot is the one review round;
+use one no-billing local review only when that bot is unavailable at the head or the prompt
+names a special risk, and record why.
+Steps: <audit/design inputs or approved plan and Task IDs>; before push run changed-module tests,
+the repo's type check, lint and `git diff --check`. Full CI is the full-suite gate. Use
+`pr-closeout`. Complete closeout's bounded bot opportunity and final-head thread read before ready.
 Resolve Git policy from project AGENTS.md, the COORDINATION.md repo row and repo rules; ask
 on conflict. A method grants no push authority; the shared workflow carries the no-policy Git fallback.
 
@@ -42,14 +43,17 @@ worktree, changed paths, exact checks, what the change gives the human and why e
 mechanisms do not already cover it (or infrastructure-only), unverified outcomes, and
 closeout's bot-opportunity evidence. Mark each claim about another lane, host, person or
 project **observed** (command or source) or **inferred**. A task started by `lane` with a PR
-writes the evidence file the shared workflow describes, so `lane status` shows its readiness checks;
-End with **Notes for later**, one line each, marking any that block the current try
+writes the evidence file the shared workflow describes, so `lane status` shows its readiness checks.
+Then add **Notes for later**, one line each, marking any that block the current try
 (product, docs or our skill); the coordinator files them by the skill's Notes for later rule.
 List bulky outputs: path, size, safe to delete when; say none or mark unknowns.
+End the report with **Candidate learnings** (up to 5 one-line review patterns, each with a source URL,
+or `none`).
 A finished or blocked lane writes no handoff. If a paused lane must be resumed by another
 session, write `W<n>-HANDOFF.md` from the handoff template in the same location as the
 lane's report (for example `reports/W<n>-HANDOFF.md`). After resume, replace stale handoff
 facts and remove the handoff when the lane publishes a finished or blocked report.
+A question card's final message repeats the question, recommendation and every choice key.
 Parked stop/resume line: all current resume conditions and who decides (a person, or none
 if automatic), first action, report.
 

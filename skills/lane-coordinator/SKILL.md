@@ -104,9 +104,9 @@ question cards, task closure and archive order. Add the project's policy here:
    human action once per lane state change through the [harness tool](references/harness-notes.md)
    and record it in STATE.
 4. Use [covered answers](references/covered-answers.md) only when the gate lists you as an
-   approver and a recorded rule covers it. Anything unclear goes to the human. Verify report
-   profile/learning candidates and sync the private store only
-   under the [shared review contract](../pr-closeout/references/project-review-contract.md).
+   approver and a recorded rule covers it. Anything unclear goes to the human. Read report
+   `Candidate learnings`, record accepted ones, commit and push the private store, and note the
+   update in STATE under the [shared review contract](../pr-closeout/references/project-review-contract.md).
 
 ## Keeping STATE
 
@@ -148,17 +148,17 @@ closure procedure where it applies; stamp `Last end of day: <date time>`.
 **Weekly:** re-try each outcome row or leave it stale with a reason; list decisions deferred
 more than two weeks ago and ask whether each still holds; disk check; check STATE trimming,
 rule-file budgets and parked lanes without stop/resume lines; run `coordinator.py weekly`
-(audit rows, friction ages, lane-review PR and drift; edits nothing), fix your rows (two
-failing weeks go to the human), tidy cards, apply bundled closure as eligible and merge or
-close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules
-since the last intent check; propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each `reports/SKILL-FRICTION.md` line (below); stamp `Last weekly pass: <date>`.
+(audit rows, friction ages, lane-review PR, drift and private-store freshness; edits nothing),
+fix your rows (two failing weeks go to the human), tidy cards, apply bundled closure as eligible
+and merge or close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules since the last intent check;
+propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each `reports/SKILL-FRICTION.md` line (below); stamp `Last weekly pass: <date>`.
 
 **Human away more than two days:** re-plan the critical path so stalls show.
 
 ## Notes for later
 
-Lanes end with **Notes for later**. File one as a card or issue only when it moves an outcome
-that isn't `works` or a critical-path step (a dogfood gap that blocks the current try counts),
+Put **Notes for later** before the final section. Lanes end with **Candidate learnings**.
+File one note as a card or issue only when it moves an outcome or critical-path step (including a dogfood gap),
 or when the human asks. Everything else is one dated line in `reports/BACKLOG-NOTES.md`. Don't
 design card sets for something whose base outcome is `untried`; the design waits for the try.
 

@@ -10,7 +10,7 @@ Drive the PR from "has feedback or failing checks" to "currently merge-ready": n
 ## Shared review and feedback contract
 
 Read only [Review evidence](references/project-review-contract.md#review-evidence)
-for profile provenance, reusable identities and one independent review phase. Locate
+for profile provenance, reusable identities and one review phase. Locate
 that `##` heading and read through the next `##` heading, excluding it; do not load
 the coordinator-only maintenance reference. Only the coordinator writes profiles;
 return verified candidates rather than publishing.
@@ -49,7 +49,7 @@ Before a PR exists, perform this review phase and local verification only; do no
    3. `learnings.md` in that same resolved store
 
    `OWNER/REPO` is the verified **base** repository (for a fork PR, upstream). Apply the contract's profile/alias rules and read applicable private `config.md`. Fix clear violations before pushing; return evidence-linked feedback candidates to the coordinator. With no coordinator, hand them to the human to designate one. Tracked guidance and public posting remain separately authorized.
-2. **Review phase.** For non-trivial changes, reuse matching base/scope/profile/working-content review evidence (record head provenance; an unchanged-content commit alone does not invalidate it) or run the repository's required review step (`$autoreview` where required, otherwise `polish-core --fix`). One fresh whole-change reviewer covers general and project checks by default; do not add a second automatic review on top of it. Add a specialist only for a named risk that review did not cover, or an explicit request. Review changed scope after material code/base/profile changes and honor mandatory repo re-review; CI retries alone do not require another review.
+2. **Review phase.** For non-trivial changes, reuse matching base/scope/profile/working-content review evidence (record head provenance; an unchanged-content commit alone does not invalidate it) or run the repository's required review step. A lane prompt that selects bot-led PR review uses the repository bot as its one review phase; do not add a pre-PR or second local review. Other work uses one fresh whole-change reviewer and may use `polish-core --fix`. Add a specialist only for a named uncovered risk or explicit request. Review changed scope after material changes and honor mandatory repo re-review; CI retries alone do not require another review.
 3. **Size.** Report product vs test vs docs/generated lines. The project's own rule wins;
    otherwise use these defaults: internal repos: ~1k hand-written product lines, with
    tests flagged above ~1.5× product; external repos: ~1k changed lines in total.
@@ -120,19 +120,16 @@ Required/independent reviews and posting authority stay unchanged.
 
 ### Local CodeRabbit fallback
 
-Default on for every lane and coordinator unless the project records an explicit
-project opt-out. Bots and profiles grant no publication, billing or auth permission.
+A bot-led lane uses this only when its repository bot is verified unavailable at the
+current head. Bots and profiles grant no publication, billing or auth permission.
 
-1. **Qualify.** For an installed review bot, use one authorized remote re-trigger
-   within budget. The fallback qualifies on evidence that the GitHub-side review
-   round could not happen because of a rate limit or quota: a Copilot review request
-   fails or reports exhausted quota; a `gh` API rate limit blocks the review request;
-   or a review bot posts a rate-limit/skip notice at the current-head SHA. Re-read
-   `gh api --paginate repos/OWNER/REPO/issues/N/comments`, request output and
-   check/status details as applicable. Record the observed output or evidence URL and
-   its current-head association. Old edited comments, green checks, absent rounds,
-   size-only skips or completed current-head PR reviews do not qualify. Preserve other
-   bots and final reads; never infer a rate limit from silence.
+1. **Qualify.** Use one authorized remote re-trigger within budget. Qualify on current-head
+   evidence: the request reports exhausted quota/rate limits, a `gh` API rate limit blocks
+   it, or the configured bot reports that it cannot review. Re-read
+   `gh api --paginate repos/OWNER/REPO/issues/N/comments`, request output and check/status
+   details as applicable. Record the observed output or evidence URL and its head association.
+   Old edited comments, green checks and completed current-head reviews do not qualify. Never
+   infer unavailability from silence; preserve other bots and final reads.
 2. **Reserve once.** One local fallback per PR across sessions/heads/resumption.
    Check the private PR report, otherwise
    `~/.pi/pr-closeout/OWNER/REPO/N/local-coderabbit.md`; record decision/head before starting.
