@@ -46,6 +46,9 @@ LANE_REVIEW_DAYS = 7
 PROMPT_DAYS = 7
 TIMEOUT = 60
 REVIEW_PR_LIMIT = 200
+STORE_DAYS = 7
+GITHUB_REPO = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+SAFE_COMPONENT = re.compile(r'^[A-Za-z0-9_.-]+$')
 WATCH_TIMEOUT = 1800
 WATCH_RETRY_SECONDS = 30
 WATCH_SUBPROCESS_GRACE_SECONDS = 600
@@ -854,6 +857,192 @@ def disk_line(root: pathlib.Path, fleet: dict) -> str:
     return f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}'
 
 
+def table_value(value: str) -> str | None:
+    text = re.sub(r'\s*\[.*?\]\([^)]*\)\s*', ' ', value).strip().strip('`*_')
+    if not text or re.search(r'^(?:none|n/?a|unset|<[^>]+>)$', text, re.I):
+        return None
+    return text
+
+
+def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | None], list[str]]:
+    """Resolve repository/store pairs from COORDINATION.md, with JSON overrides."""
+    repos: dict[str, pathlib.Path | None] = {}
+    notes: list[str] = []
+    coordination = read(root / 'COORDINATION.md') or ''
+    headers = []
+    inside = False
+    level = 0
+    for line in coordination.splitlines():
+        heading = re.match(r'^(#{1,6})\s+(.*)', line)
+        if heading and not inside and 'repositor' in heading[2].lower():
+            inside, level, headers = True, len(heading[1]), []
+            continue
+        if inside and heading and len(heading[1]) <= level:
+            break
+        if not inside or not line.lstrip().startswith('|'):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
+        if not headers:
+            headers = [re.sub(r'[`*_]', '', cell).strip().lower() for cell in cells]
+            continue
+        if not cells or all(re.fullmatch(r':?-+:?', cell) for cell in cells):
+            continue
+        values = dict(zip(headers, cells))
+        repo = table_value(values.get('repo', ''))
+        if not repo or not GITHUB_REPO.fullmatch(repo):
+            continue
+        profile = table_value(values.get('review profile', ''))
+        if profile:
+            path = pathlib.Path(profile).expanduser()
+            repos[repo] = path if path.is_absolute() else root / path
+        else:
+            repos[repo] = None
+
+    try:
+        config = json.loads(read(root / 'coordination.json') or '{}')
+    except json.JSONDecodeError as error:
+        return repos, [f'coordination.json is unreadable: {error.msg}']
+    if not isinstance(config, dict):
+        return repos, ['coordination.json is not an object']
+    configured_paths = config.get('review_stores') or config.get('review_store_paths') or config.get('store_paths') or {}
+    if isinstance(configured_paths, dict):
+        for repo, value in configured_paths.items():
+            if isinstance(repo, str) and GITHUB_REPO.fullmatch(repo) and isinstance(value, str):
+                path = pathlib.Path(value).expanduser()
+                repos[repo] = path if path.is_absolute() else root / path
+    values = config.get('repos') or []
+    if isinstance(values, list):
+        for value in values:
+            if isinstance(value, str):
+                if GITHUB_REPO.fullmatch(value):
+                    repos.setdefault(value, None)
+                continue
+            if not isinstance(value, dict):
+                continue
+            repo = value.get('repo') or value.get('name')
+            if not isinstance(repo, str) or not GITHUB_REPO.fullmatch(repo):
+                continue
+            configured = value.get('review_store') or value.get('store_path') or value.get('review_profile')
+            if isinstance(configured, str) and configured.strip():
+                path = pathlib.Path(configured).expanduser()
+                repos[repo] = path if path.is_absolute() else root / path
+            else:
+                repos.setdefault(repo, None)
+    return repos, notes
+
+
+def aliased_review_repo(repo: str, store_root: pathlib.Path) -> tuple[str, str | None]:
+    try:
+        aliases = json.loads(read(store_root / 'aliases.json') or '{}')
+    except json.JSONDecodeError:
+        return repo, 'aliases.json is not valid JSON'
+    if not isinstance(aliases, dict):
+        return repo, 'aliases.json is not an object'
+    seen = []
+    current = repo
+    while current in aliases:
+        if current in seen:
+            return repo, 'review-store alias cycle'
+        seen.append(current)
+        target = aliases[current]
+        parts = target.split('/') if isinstance(target, str) else []
+        if len(parts) != 2 or any(not SAFE_COMPONENT.fullmatch(part) or part in ('.', '..') for part in parts):
+            return repo, f'invalid review-store alias for {current}'
+        current = target
+    return current, None
+
+
+def review_store_path(repo: str, configured: pathlib.Path | None) -> tuple[pathlib.Path, str | None]:
+    if configured is not None:
+        return configured, None
+    store_root = pathlib.Path('~/.pi/pr-reviews').expanduser()
+    identity, error = aliased_review_repo(repo, store_root)
+    if error:
+        return store_root / pathlib.Path(repo), error
+    return store_root / pathlib.Path(identity), None
+
+
+def store_commit_date(path: pathlib.Path) -> tuple[dt.datetime | None, str | None]:
+    try:
+        if not path.exists():
+            return None, 'review store entry is missing'
+        target = path.parent if path.is_file() else path
+        spec = '.' if path.is_dir() else path.name
+        result = subprocess.run(['git', '-C', str(target), 'log', '-1', '--format=%cI', '--', spec],
+                                capture_output=True, text=True, timeout=TIMEOUT,
+                                stdin=subprocess.DEVNULL, env=git_environment(), check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, f'cannot read review store Git history ({error.__class__.__name__})'
+    if result.returncode != 0:
+        detail = result.stderr.strip().splitlines()
+        return None, detail[0] if detail else 'cannot read review store Git history'
+    value = result.stdout.strip()
+    if not value:
+        return None, 'review store entry has no Git history'
+    try:
+        return dt.datetime.fromisoformat(value.replace('Z', '+00:00')), None
+    except ValueError:
+        return None, 'review store Git history returned an invalid date'
+
+
+def merged_pull_requests(repo: str, cutoff: dt.date) -> tuple[list[dict], str | None]:
+    try:
+        result = subprocess.run(['gh', 'pr', 'list', '-R', repo, '--state', 'merged', '--search',
+                                 f'merged:>={cutoff.isoformat()}', '--limit', str(REVIEW_PR_LIMIT),
+                                 '--json', 'number,title,mergedAt,url'], capture_output=True,
+                                text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return [], f'could not list merged PRs ({error.__class__.__name__})'
+    if result.returncode != 0:
+        detail = result.stderr.strip().splitlines()
+        return [], detail[0] if detail else f'gh exited {result.returncode}'
+    try:
+        rows = json.loads(result.stdout or '[]')
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError
+    except (json.JSONDecodeError, ValueError):
+        return [], 'gh returned invalid merged-PR JSON'
+    return rows, None
+
+
+def private_review_store_check(root: pathlib.Path, today: dt.date) -> tuple[list[str], list[dict]]:
+    repos, config_notes = coordination_repos(root)
+    if not repos:
+        note = 'not checked: no repositories in COORDINATION.md or coordination.json'
+        return [note, *config_notes], [] if not config_notes else [
+            {'file': 'coordination.json', 'line': 1, 'check': 'review-store-unknown',
+             'owner': owner_for(root), 'detail': '; '.join(config_notes), 'repeat': False}]
+    cutoff = today - dt.timedelta(days=STORE_DAYS)
+    owner = owner_for(root)
+    lines = []
+    rows = [
+        {'file': 'coordination.json', 'line': 1, 'check': 'review-store-unknown',
+         'owner': owner, 'detail': note, 'repeat': False}
+        for note in config_notes
+    ]
+    for repo, configured in sorted(repos.items()):
+        path, alias_error = review_store_path(repo, configured)
+        commit, store_error = store_commit_date(path)
+        prs, gh_error = merged_pull_requests(repo, cutoff)
+        count = len(prs)
+        pr_text = f'{count} PR{ "" if count == 1 else "s" } merged since {cutoff.isoformat()}'
+        commit_text = f'last commit {commit.date().isoformat()}' if commit else 'last commit unknown'
+        errors = [error for error in (alias_error, store_error, gh_error) if error]
+        if errors:
+            detail = '; '.join(errors)
+            lines.append(f'- `{repo}`: {commit_text}; {pr_text}; unknown: {detail}')
+            rows.append({'file': 'COORDINATION.md', 'line': 1, 'check': 'review-store-unknown',
+                         'owner': owner, 'detail': f'{repo}: {detail}', 'repeat': False})
+        elif prs and commit.date() < cutoff:
+            detail = f'{pr_text}, but {commit_text} is older than {cutoff.isoformat()}'
+            lines.append(f'- `{repo}`: {commit_text}; {pr_text}; **review-store-stale**')
+            rows.append({'file': 'COORDINATION.md', 'line': 1, 'check': 'review-store-stale',
+                         'owner': owner, 'detail': detail, 'repeat': False})
+        else:
+            lines.append(f'- `{repo}`: {commit_text}; {pr_text}; current')
+    return [*config_notes, *lines], rows
+
+
 def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:
     state = read(root / 'STATE.md')
     if state is None:
@@ -927,11 +1116,18 @@ def routine(args, mode: str) -> int:
         ok = ok and not any(row['reason'].startswith('unknown') for row in rows)
     if mode == 'weekly':
         audit, notes = run_audit([root], args, today)
+        store_lines, store_rows = private_review_store_check(root, today)
         out.append('\n## Audit')
         out.extend(notes)
         out.append(render_rows(audit.rows))
+        out.append('\n## Private review store')
+        out.extend(store_lines)
+        if store_rows:
+            ok = False
+            out.append(render_rows(store_rows))
         if args.json_out:
-            write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': audit.rows})
+            all_rows = [*audit.rows, *store_rows]
+            write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows})
             out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
         out.append('\n## Friction lines (retire each: covered, mechanics, generic → the weekly skill PR, one-off)')
         out.extend(friction_lines(root, today))

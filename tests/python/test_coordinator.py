@@ -469,6 +469,84 @@ class RoutineTests(Base):
         self.assertNotIn('STATE.md:16: W11', result.stdout)
         self.assertEqual(json.loads(out.read_text())['date'], TODAY)
 
+    def configure_review_store(self, path):
+        root = self.dir / 'clean-local'
+        coordination = root / 'COORDINATION.md'
+        coordination.write_text(coordination.read_text() + f'''
+
+## Repositories
+
+| Repo | Coordinator checkout | Merge owner / policy | Conflict method | WIP limit | Review profile |
+|---|---|---|---|---|---|
+| `example/project` | checkout | owner | merge | 1 | `{path}` |
+''')
+
+    def commit_review_store(self, path, date):
+        path.mkdir()
+        subprocess.run(['git', 'init', '-q'], cwd=path, env=GIT_ENV, check=True)
+        (path / 'learnings.md').write_text('# Learnings\n')
+        subprocess.run(['git', 'add', 'learnings.md'], cwd=path, env=GIT_ENV, check=True)
+        subprocess.run(['git', 'commit', '-q', '-m', 'add learning'], cwd=path,
+                       env=dated_git_env(date), check=True)
+
+    def merged_prs(self):
+        return {'gh pr list': {'out': json.dumps([
+            {'number': 17, 'title': 'Recently merged', 'mergedAt': '2026-11-27T10:00:00Z',
+             'url': 'https://github.com/example/project/pull/17'}])}}
+
+    def test_weekly_flags_stale_review_store_after_recent_merge(self):
+        store = self.tmp / 'stale-store'
+        self.commit_review_store(store, '2026-11-01T12:00:00Z')
+        self.configure_review_store(store)
+        self.respond(self.merged_prs())
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('## Private review store', result.stdout)
+        self.assertIn('`example/project`', result.stdout)
+        self.assertIn('last commit 2026-11-01', result.stdout)
+        self.assertIn('1 PR merged since 2026-11-21', result.stdout)
+        self.assertIn('review-store-stale', result.stdout)
+
+    def test_weekly_accepts_fresh_review_store_after_recent_merge(self):
+        store = self.tmp / 'fresh-store'
+        self.commit_review_store(store, '2026-11-27T12:00:00Z')
+        self.configure_review_store(store)
+        self.respond(self.merged_prs())
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('last commit 2026-11-27', result.stdout)
+        self.assertNotIn('review-store-stale', result.stdout)
+
+    def test_weekly_does_not_require_store_change_without_recent_merges(self):
+        store = self.tmp / 'quiet-store'
+        self.commit_review_store(store, '2026-11-01T12:00:00Z')
+        self.configure_review_store(store)
+        self.respond({'gh pr list': {'out': '[]'}})
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('0 PRs merged since 2026-11-21', result.stdout)
+        self.assertNotIn('review-store-stale', result.stdout)
+
+    def test_weekly_treats_unreadable_review_store_as_unknown(self):
+        self.configure_review_store(self.tmp / 'missing-store')
+        self.respond(self.merged_prs())
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('## Private review store', result.stdout)
+        self.assertIn('review-store-unknown', result.stdout)
+        self.assertIn('unknown', result.stdout.lower())
+
+    def test_weekly_treats_unreadable_store_config_as_unknown(self):
+        store = self.tmp / 'configured-store'
+        self.commit_review_store(store, '2026-11-27T12:00:00Z')
+        self.configure_review_store(store)
+        (self.dir / 'clean-local/coordination.json').write_text('{bad json')
+        self.respond(self.merged_prs())
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('review-store-unknown', result.stdout)
+        self.assertIn('coordination.json is unreadable', result.stdout)
+
 
 class WatchTests(Base):
     WATCH_FAKE = '''#!/usr/bin/env python3
