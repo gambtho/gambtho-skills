@@ -857,7 +857,7 @@ def disk_line(root: pathlib.Path, fleet: dict) -> str:
 
 
 def table_value(value: str) -> str | None:
-    text = re.sub(r'\s*\[.*?\]\([^)]*\)\s*', ' ', value).strip().strip('`*_')
+    text = re.sub(r'\[([^]]+)\]\([^)]*\)', r'\1', value).strip().strip('`*_')
     if not text or re.search(r'^(?:none|n/?a|unset|<[^>]+>)$', text, re.I):
         return None
     return text

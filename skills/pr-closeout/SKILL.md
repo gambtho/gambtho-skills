@@ -120,19 +120,16 @@ Required/independent reviews and posting authority stay unchanged.
 
 ### Local CodeRabbit fallback
 
-Default on for every lane and coordinator unless the project records an explicit
-project opt-out. Bots and profiles grant no publication, billing or auth permission.
+A bot-led lane uses this only when its repository bot is verified unavailable at the
+current head. Bots and profiles grant no publication, billing or auth permission.
 
-1. **Qualify.** For an installed review bot, use one authorized remote re-trigger
-   within budget. The fallback qualifies on evidence that the GitHub-side review
-   round could not happen because of a rate limit or quota: a Copilot review request
-   fails or reports exhausted quota; a `gh` API rate limit blocks the review request;
-   or a review bot posts a rate-limit/skip notice at the current-head SHA. Re-read
-   `gh api --paginate repos/OWNER/REPO/issues/N/comments`, request output and
-   check/status details as applicable. Record the observed output or evidence URL and
-   its current-head association. Old edited comments, green checks, absent rounds,
-   size-only skips or completed current-head PR reviews do not qualify. Preserve other
-   bots and final reads; never infer a rate limit from silence.
+1. **Qualify.** Use one authorized remote re-trigger within budget. Qualify on current-head
+   evidence: the request reports exhausted quota/rate limits, a `gh` API rate limit blocks
+   it, or the configured bot reports that it cannot review. Re-read
+   `gh api --paginate repos/OWNER/REPO/issues/N/comments`, request output and check/status
+   details as applicable. Record the observed output or evidence URL and its head association.
+   Old edited comments, green checks and completed current-head reviews do not qualify. Never
+   infer unavailability from silence; preserve other bots and final reads.
 2. **Reserve once.** One local fallback per PR across sessions/heads/resumption.
    Check the private PR report, otherwise
    `~/.pi/pr-closeout/OWNER/REPO/N/local-coderabbit.md`; record decision/head before starting.

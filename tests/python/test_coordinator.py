@@ -575,6 +575,20 @@ class RoutineTests(Base):
         self.assertIn('no repositories in COORDINATION.md or coordination.json', result.stdout)
         self.assertEqual(self.calls(), [])
 
+    def test_weekly_preserves_markdown_link_labels_in_repository_table(self):
+        store = self.tmp / 'linked-store'
+        self.commit_review_store(store, '2026-11-27T12:00:00Z')
+        self.configure_review_store(store)
+        coordination = self.dir / 'clean-local/COORDINATION.md'
+        coordination.write_text(coordination.read_text()
+                                .replace('`example/project`',
+                                         '[example/project](https://github.com/example/project)')
+                                .replace(f'`{store}`', f'[{store}](file://{store})'))
+        self.respond(self.merged_prs())
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertIn('`example/project`', result.stdout)
+        self.assertIn('last commit 2026-11-27', result.stdout)
+
 
 class WatchTests(Base):
     WATCH_FAKE = '''#!/usr/bin/env python3

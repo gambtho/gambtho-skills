@@ -129,8 +129,6 @@ reviewed against the whole change, not only the delta.
 - Return one consolidated report or ONE batched real blocker. The user can signal "W<n> ready"; the
   coordinator reads it directly. Manual sessions are not automatically monitored. Escalate new material choices,
   shared/destructive operations and actions outside authority, not routine authorized LOCAL steps.
-- Every report ends with **Candidate learnings**: up to 5 one-line reusable review patterns,
-  each with its source URL, or `none`. These are proposals; only the coordinator records them.
 - If the lane writes a question card, its final message repeats it as plain text: the question,
   recommendation and every choice key. A red required check is `blocked`, even if the lane thinks
   the failure is unrelated; say why. CI green at the PR head is required before ready.
@@ -149,6 +147,8 @@ reviewed against the whole change, not only the delta.
   if it does not fit. A covered answer adds no publication or other authority. Never covered: design approvals, merges, deploys or live cloud changes, deletions beyond the
   cleanup rule, text addressed to people, scope or cost changes, credentials or sign-ins. Those and anything unclear
   go to the human.
+- Every report ends with **Candidate learnings**: up to 5 one-line reusable review patterns,
+  each with its source URL, or `none`. These are proposals; only the coordinator records them.
 
 ### Scope and evidence
 
