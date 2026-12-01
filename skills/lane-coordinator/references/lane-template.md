@@ -44,10 +44,11 @@ mechanisms do not already cover it (or infrastructure-only), unverified outcomes
 closeout's bot-opportunity evidence. Mark each claim about another lane, host, person or
 project **observed** (command or source) or **inferred**. A task started by `lane` with a PR
 writes the evidence file the shared workflow describes, so `lane status` shows its readiness checks.
-End with **Candidate learnings** (up to 5 one-line review patterns, each with a source URL, or `none`),
-then **Notes for later**, one line each, marking any that block the current try
+Then add **Notes for later**, one line each, marking any that block the current try
 (product, docs or our skill); the coordinator files them by the skill's Notes for later rule.
 List bulky outputs: path, size, safe to delete when; say none or mark unknowns.
+End the report with **Candidate learnings** (up to 5 one-line review patterns, each with a source URL,
+or `none`).
 A finished or blocked lane writes no handoff. If a paused lane must be resumed by another
 session, write `W<n>-HANDOFF.md` from the handoff template in the same location as the
 lane's report (for example `reports/W<n>-HANDOFF.md`). After resume, replace stale handoff

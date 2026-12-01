@@ -10,7 +10,7 @@ Drive the PR from "has feedback or failing checks" to "currently merge-ready": n
 ## Shared review and feedback contract
 
 Read only [Review evidence](references/project-review-contract.md#review-evidence)
-for profile provenance, reusable identities and one independent review phase. Locate
+for profile provenance, reusable identities and one review phase. Locate
 that `##` heading and read through the next `##` heading, excluding it; do not load
 the coordinator-only maintenance reference. Only the coordinator writes profiles;
 return verified candidates rather than publishing.
@@ -49,7 +49,7 @@ Before a PR exists, perform this review phase and local verification only; do no
    3. `learnings.md` in that same resolved store
 
    `OWNER/REPO` is the verified **base** repository (for a fork PR, upstream). Apply the contract's profile/alias rules and read applicable private `config.md`. Fix clear violations before pushing; return evidence-linked feedback candidates to the coordinator. With no coordinator, hand them to the human to designate one. Tracked guidance and public posting remain separately authorized.
-2. **Review phase.** For non-trivial changes, reuse matching base/scope/profile/working-content review evidence (record head provenance; an unchanged-content commit alone does not invalidate it) or run the repository's required review step (`$autoreview` where required, otherwise `polish-core --fix`). One fresh whole-change reviewer covers general and project checks by default; do not add a second automatic review on top of it. Add a specialist only for a named risk that review did not cover, or an explicit request. Review changed scope after material code/base/profile changes and honor mandatory repo re-review; CI retries alone do not require another review.
+2. **Review phase.** For non-trivial changes, reuse matching base/scope/profile/working-content review evidence (record head provenance; an unchanged-content commit alone does not invalidate it) or run the repository's required review step. A lane prompt that selects bot-led PR review uses the repository bot as its one review phase; do not add a pre-PR or second local review. Other work uses one fresh whole-change reviewer and may use `polish-core --fix`. Add a specialist only for a named uncovered risk or explicit request. Review changed scope after material changes and honor mandatory repo re-review; CI retries alone do not require another review.
 3. **Size.** Report product vs test vs docs/generated lines. The project's own rule wins;
    otherwise use these defaults: internal repos: ~1k hand-written product lines, with
    tests flagged above ~1.5× product; external repos: ~1k changed lines in total.

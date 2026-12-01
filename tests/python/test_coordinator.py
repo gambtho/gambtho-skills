@@ -441,10 +441,13 @@ class RoutineTests(Base):
             '    print("checker ran")\n')
         (root / 'coordination.json').write_text('{"repos": ["example/project"]}')
         before = sorted(p.relative_to(root) for p in root.rglob('*'))
+        self.respond({'gh pr list': {'out': '[]'}})
         for routine in ('morning', 'eod', 'weekly'):
             result = subprocess.run([sys.executable, str(fake / 'coordinator.py'), routine, '--root', str(root),
                                      '--today', TODAY], capture_output=True, text=True, timeout=60, check=False,
-                                    env={**os.environ, 'FAKE_LOG': str(self.log)})
+                                     env={**os.environ, 'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
+                                          'HOME': str(self.tmp / 'home'), 'FAKE_LOG': str(self.log),
+                                          'FAKE_RESPONSES': str(self.responses)})
             self.assertIn('checker ran', result.stdout, result.stderr)
         modes = [call[3:] for call in self.calls() if call[0] == 'morning.py']
         self.assertEqual(modes, [[], ['--check', '--no-save'], ['--check', '--no-save']])
@@ -486,7 +489,8 @@ class RoutineTests(Base):
         subprocess.run(['git', 'init', '-q'], cwd=path, env=GIT_ENV, check=True)
         (path / 'learnings.md').write_text('# Learnings\n')
         subprocess.run(['git', 'add', 'learnings.md'], cwd=path, env=GIT_ENV, check=True)
-        subprocess.run(['git', 'commit', '-q', '-m', 'add learning'], cwd=path,
+        subprocess.run(['git', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                        'commit', '-q', '-m', 'add learning'], cwd=path,
                        env=dated_git_env(date), check=True)
 
     def merged_prs(self):
@@ -546,6 +550,30 @@ class RoutineTests(Base):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('review-store-unknown', result.stdout)
         self.assertIn('coordination.json is unreadable', result.stdout)
+
+    def test_weekly_marks_repeated_stale_review_store_row(self):
+        store = self.tmp / 'repeated-store'
+        self.commit_review_store(store, '2026-11-01T12:00:00Z')
+        self.configure_review_store(store)
+        self.respond(self.merged_prs())
+        first = self.tmp / 'week-one.json'
+        initial = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY,
+                                  '--json-out', str(first))
+        self.assertEqual(initial.returncode, 1, initial.stdout + initial.stderr)
+        repeated = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY,
+                                   '--previous', str(first))
+        self.assertEqual(repeated.returncode, 1, repeated.stdout + repeated.stderr)
+        self.assertIn('review-store-stale', repeated.stdout)
+        self.assertIn('**second week: goes to the human**', repeated.stdout)
+        self.assertNotIn('previous audit /', repeated.stdout)
+
+    def test_weekly_rejects_dot_repository_components(self):
+        self.configure_review_store(self.tmp / 'unused-store')
+        coordination = self.dir / 'clean-local/COORDINATION.md'
+        coordination.write_text(coordination.read_text().replace('example/project', '../outside'))
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertIn('no repositories in COORDINATION.md or coordination.json', result.stdout)
+        self.assertEqual(self.calls(), [])
 
 
 class WatchTests(Base):

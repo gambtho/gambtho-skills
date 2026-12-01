@@ -75,6 +75,10 @@ for phrase in ("Candidate learnings", "commit and push the private store", "note
     assert phrase in main, phrase
 assert "withdraw stale held instructions before cleanup" in base
 assert "Candidate learnings" in template and "source URL" in template
+assert template.index("**Notes for later**") < template.index("**Candidate learnings**")
+assert main.index("**Notes for later**") < main.index("Lanes end with **Candidate learnings**")
+for phrase in ("For a lane prompt that selects bot-led PR review", "current-head bot round"):
+    assert phrase in contract, phrase
 assert "Only the coordinator writes private profiles" in contract
 PY
   [ "$status" -eq 0 ]
@@ -329,7 +333,7 @@ import sys
 
 skills = Path(sys.argv[1])
 contract = skills / "pr-closeout/references/project-review-contract.md"
-phase = contract.read_text().split("### One independent review phase\n", 1)[1].split("\n### ", 1)[0]
+phase = contract.read_text().split("### One review phase\n", 1)[1].split("\n### ", 1)[0]
 phase = " ".join(phase.split())
 for phrase in ("one fresh whole-change reviewer", "configured model", "different family from the author's",
                "verify the resolved model", "both identities/families", "incomplete independence",
@@ -344,7 +348,7 @@ assert "## Reviewer mandate\n" in (contract.parent / mandate.group(1)).read_text
 polish = (skills / "polish-core/SKILL.md").read_text()
 dispatch = polish.split("### 3i: Dispatch Subagents\n", 1)[1].split("\nEach subagent receives:", 1)[0]
 assert "one fresh whole-change reviewer" in dispatch
-assert "project-review-contract.md#one-independent-review-phase" in dispatch
+assert "project-review-contract.md#one-review-phase" in dispatch
 assert "report-only even in fix mode" in dispatch
 assert "contract's linked Reviewer mandate" in polish
 assert "Independent review: author <model/family>; reviewer <resolved model/family>; attacks <ledger/evidence>" in polish
@@ -356,7 +360,7 @@ assert "derive initial invariants from code before reading author reports or pri
 assert "subagent_type:" not in dispatch, "Roles must be chosen by configured/resolved family"
 assert "Reviewer mandate" not in dispatch, "Keep the mandate summary in the contract"
 closeout = (skills / "pr-closeout/SKILL.md").read_text()
-assert "do not add a second automatic review" in closeout
+assert "do not add a pre-PR or second local review" in closeout
 PY
   [ "$status" -eq 0 ]
 }

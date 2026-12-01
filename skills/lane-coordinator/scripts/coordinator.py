@@ -47,7 +47,6 @@ PROMPT_DAYS = 7
 TIMEOUT = 60
 REVIEW_PR_LIMIT = 200
 STORE_DAYS = 7
-GITHUB_REPO = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 SAFE_COMPONENT = re.compile(r'^[A-Za-z0-9_.-]+$')
 WATCH_TIMEOUT = 1800
 WATCH_RETRY_SECONDS = 30
@@ -864,6 +863,12 @@ def table_value(value: str) -> str | None:
     return text
 
 
+def valid_github_repo(value: str) -> bool:
+    parts = value.split('/')
+    return len(parts) == 2 and all(
+        part not in ('.', '..') and SAFE_COMPONENT.fullmatch(part) for part in parts)
+
+
 def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | None], list[str]]:
     """Resolve repository/store pairs from COORDINATION.md, with JSON overrides."""
     repos: dict[str, pathlib.Path | None] = {}
@@ -889,7 +894,7 @@ def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Non
             continue
         values = dict(zip(headers, cells))
         repo = table_value(values.get('repo', ''))
-        if not repo or not GITHUB_REPO.fullmatch(repo):
+        if not repo or not valid_github_repo(repo):
             continue
         profile = table_value(values.get('review profile', ''))
         if profile:
@@ -907,20 +912,20 @@ def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Non
     configured_paths = config.get('review_stores') or config.get('review_store_paths') or config.get('store_paths') or {}
     if isinstance(configured_paths, dict):
         for repo, value in configured_paths.items():
-            if isinstance(repo, str) and GITHUB_REPO.fullmatch(repo) and isinstance(value, str):
+            if isinstance(repo, str) and valid_github_repo(repo) and isinstance(value, str):
                 path = pathlib.Path(value).expanduser()
                 repos[repo] = path if path.is_absolute() else root / path
     values = config.get('repos') or []
     if isinstance(values, list):
         for value in values:
             if isinstance(value, str):
-                if GITHUB_REPO.fullmatch(value):
+                if valid_github_repo(value):
                     repos.setdefault(value, None)
                 continue
             if not isinstance(value, dict):
                 continue
             repo = value.get('repo') or value.get('name')
-            if not isinstance(repo, str) or not GITHUB_REPO.fullmatch(repo):
+            if not isinstance(repo, str) or not valid_github_repo(repo):
                 continue
             configured = value.get('review_store') or value.get('store_path') or value.get('review_profile')
             if isinstance(configured, str) and configured.strip():
@@ -1005,21 +1010,27 @@ def merged_pull_requests(repo: str, cutoff: dt.date) -> tuple[list[dict], str | 
     return rows, None
 
 
+def review_store_row(owner: str, check: str, key: str, detail: str,
+                     where: str = 'COORDINATION.md') -> dict:
+    digest = hashlib.sha256(f'{check}|{where}|{key}'.encode()).hexdigest()[:12]
+    return {'id': digest, 'file': where, 'line': 1, 'check': check,
+            'owner': owner, 'detail': detail, 'repeat': False}
+
+
 def private_review_store_check(root: pathlib.Path, today: dt.date) -> tuple[list[str], list[dict]]:
     repos, config_notes = coordination_repos(root)
+    owner = owner_for(root)
     if not repos:
         note = 'not checked: no repositories in COORDINATION.md or coordination.json'
-        return [note, *config_notes], [] if not config_notes else [
-            {'file': 'coordination.json', 'line': 1, 'check': 'review-store-unknown',
-             'owner': owner_for(root), 'detail': '; '.join(config_notes), 'repeat': False}]
+        return [note, *config_notes], [
+            review_store_row(owner, 'review-store-unknown', config_note, config_note,
+                             'coordination.json')
+            for config_note in config_notes
+        ]
     cutoff = today - dt.timedelta(days=STORE_DAYS)
-    owner = owner_for(root)
     lines = []
-    rows = [
-        {'file': 'coordination.json', 'line': 1, 'check': 'review-store-unknown',
-         'owner': owner, 'detail': note, 'repeat': False}
-        for note in config_notes
-    ]
+    rows = [review_store_row(owner, 'review-store-unknown', note, note, 'coordination.json')
+            for note in config_notes]
     for repo, configured in sorted(repos.items()):
         path, alias_error = review_store_path(repo, configured)
         commit, store_error = store_commit_date(path)
@@ -1031,13 +1042,11 @@ def private_review_store_check(root: pathlib.Path, today: dt.date) -> tuple[list
         if errors:
             detail = '; '.join(errors)
             lines.append(f'- `{repo}`: {commit_text}; {pr_text}; unknown: {detail}')
-            rows.append({'file': 'COORDINATION.md', 'line': 1, 'check': 'review-store-unknown',
-                         'owner': owner, 'detail': f'{repo}: {detail}', 'repeat': False})
+            rows.append(review_store_row(owner, 'review-store-unknown', repo, f'{repo}: {detail}'))
         elif prs and commit.date() < cutoff:
             detail = f'{pr_text}, but {commit_text} is older than {cutoff.isoformat()}'
             lines.append(f'- `{repo}`: {commit_text}; {pr_text}; **review-store-stale**')
-            rows.append({'file': 'COORDINATION.md', 'line': 1, 'check': 'review-store-stale',
-                         'owner': owner, 'detail': detail, 'repeat': False})
+            rows.append(review_store_row(owner, 'review-store-stale', repo, detail))
         else:
             lines.append(f'- `{repo}`: {commit_text}; {pr_text}; current')
     return [*config_notes, *lines], rows
@@ -1117,10 +1126,13 @@ def routine(args, mode: str) -> int:
     if mode == 'weekly':
         audit, notes = run_audit([root], args, today)
         store_lines, store_rows = private_review_store_check(root, today)
+        store_repeat_note = mark_repeats(store_rows, args.previous)
         out.append('\n## Audit')
         out.extend(notes)
         out.append(render_rows(audit.rows))
         out.append('\n## Private review store')
+        if store_repeat_note:
+            out.append(store_repeat_note)
         out.extend(store_lines)
         if store_rows:
             ok = False

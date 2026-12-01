@@ -30,25 +30,29 @@ Print loaded paths and source/item IDs. Sources are cumulative; report conflicts
 Missing optional files are normal; unreadable or ambiguous expected sources mean
 incomplete coverage. Do not silently drop a source or call incomplete coverage clean.
 
-### One independent review phase
+### One review phase
 
-Use one fresh whole-change reviewer: correctness, silent failures, relevant language/type
-checks, plan rulings, the built-in maintainer lens and profiles. Resolve that reviewer with
-the [review-model routing contract](../../../references/review-model-routing.md): prefer the
-installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`, otherwise apply its ordered
-route table and helper-absent Pi fallback. Choose a read-only review role whose configured model is a different family from the author's,
-verify the resolved model, and record route/model/`model_observed` plus
-both identities/families. A configured route that resolves to the wrong provider/model is
-a terminal integrity failure: stop and report incomplete coverage rather than replacing
-it. Only a deliberately selected family that is unavailable may advance to the next
-eligible route under the routing contract. Report incomplete independence if an eligible
-reviewer or author identity is unavailable.
+For a lane prompt that selects bot-led PR review, the repository's current-head bot round is
+the one review phase. Verify the bot reviewed the final head, read its body and every thread,
+and record the bot identity and each disposition. Do not add a pre-PR or second local review;
+the prompt's named fallback applies only when the bot is unavailable at that head or names a
+special risk.
+
+For other work, use one fresh whole-change reviewer: correctness, silent failures, relevant
+language/type checks, plan rulings, the built-in maintainer lens and profiles. Resolve that
+reviewer with the [review-model routing contract](../../../references/review-model-routing.md):
+prefer the installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`, otherwise apply its
+ordered route table and helper-absent Pi fallback. Choose a read-only review role whose configured
+model is in a different family from the author's, verify the resolved model, and record
+route/model/`model_observed` plus both identities/families. A configured route that resolves
+to the wrong model is a terminal
+integrity failure. Report incomplete independence if an eligible reviewer or author is unknown.
 Follow the [Reviewer mandate](../../adversarial-review/SKILL.md#reviewer-mandate): report-only,
 falsify claims, challenge unneeded code, supply reproductions or complete file:line arguments,
-log attempted/disproved attacks. Import the mandate, not its two-reviewer dispatch.
-Parent cleanup is not independent review; repository-required checks/reviews remain.
-Specialists need a named uncovered risk or explicit request; record why, no automatic fan-out.
-Reuse requires evidence of this method/independence and the identities below.
+log attempted/disproved attacks. Import the mandate, not its two-reviewer dispatch. Parent cleanup
+is not independent review; repository requirements remain. Specialists need a named risk or
+explicit request; record why, with no automatic fan-out. Reuse requires evidence of this
+method/independence and the identities below.
 
 ### Identities and reuse
 
@@ -81,8 +85,9 @@ readiness, require no reviewed tracked diff from HEAD or reviewed untracked inpu
 local head, remote PR head, tested revision and CI revision must agree, with checks
 passing and blockers cleared. Mandatory repository autoreview/re-review wins.
 
-Before a PR exists, review locally, not nonexistent threads; do not create/push a PR
-or claim remote readiness through review alone. Deliberately draft/WIP work is not
+Before a PR exists, review locally unless a lane prompt selects bot-led PR review; that lane
+waits for the PR's current-head bot round. Review alone never grants PR publication or readiness.
+Deliberately draft/WIP work is not
 automatically published. Closeout owns subsequent CI/thread/body/exact-head checks.
 
 ### Feedback handoff

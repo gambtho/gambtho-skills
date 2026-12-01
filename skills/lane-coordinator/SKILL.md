@@ -157,8 +157,8 @@ propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each `reports/SK
 
 ## Notes for later
 
-Lanes end with **Notes for later**. File one as a card or issue only when it moves an outcome
-that isn't `works` or a critical-path step (a dogfood gap that blocks the current try counts),
+Put **Notes for later** before the final section. Lanes end with **Candidate learnings**.
+File one note as a card or issue only when it moves an outcome or critical-path step (including a dogfood gap),
 or when the human asks. Everything else is one dated line in `reports/BACKLOG-NOTES.md`. Don't
 design card sets for something whose base outcome is `untried`; the design waits for the try.
 
