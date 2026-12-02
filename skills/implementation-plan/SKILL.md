@@ -21,8 +21,7 @@ For lane coordination, name repo/worktree ownership, dependencies, plan task IDs
 
 1. **Inspect** the relevant source, tests, docs, config, interfaces, data
    models, dependencies, and analogous implementations. Reuse the design's
-   [ground-truth ledger](../blindspot-pass/SKILL.md#ground-truth-ledger); if it is
-   absent or stale, run the cited checks before planning.
+   [ground-truth ledger](../blindspot-pass/SKILL.md#ground-truth-ledger). If no ledger exists, create one from the inspected assumptions before planning. If an existing ledger is stale, rerun its cited checks.
 2. **Draft the plan** using the structure below, leading with the decisions most
    likely to need review and keeping routine edits last. After review, include the
    [second-opinion synthesis](../second-opinion-core/SKILL.md#post-review-synthesis)

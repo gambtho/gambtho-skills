@@ -50,6 +50,7 @@ for phrase in (
     assert phrase in blindspot, phrase
 assert "blindspot-pass" in plan
 assert "ground-truth ledger" in plan.lower()
+assert "If no ledger exists, create one from the inspected assumptions" in plan
 PY
   [ "$status" -eq 0 ]
 }
