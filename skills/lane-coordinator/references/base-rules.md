@@ -18,6 +18,9 @@ in [lane-rules.md](lane-rules.md).
   measurements, reports) that an open, parked or planned lane names, with an owner and a
   recheck condition, and archive untracked files too (`git stash -u` or a tar), not only
   `git diff`.
+- A finished lane whose last activity is newer than its report may still be answering the
+  human in its pane. Ask before any cleanup that would close it; a wake from a finished lane
+  is not noise.
 - A step only the human can run (from a plain shell, not an agent pane) goes to them as a
   short script that keeps going after a failure and prints a summary, not a long pasted line.
 
