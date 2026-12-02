@@ -31,6 +31,54 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
+@test "design discovery publishes a compact source-checked ledger" {
+  run python3 - "$REPO_ROOT" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+blindspot = (root / "skills/blindspot-pass/SKILL.md").read_text()
+plan = (root / "skills/implementation-plan/SKILL.md").read_text()
+for phrase in (
+    "Ground-truth ledger",
+    "assumption or question",
+    "where it was checked",
+    "what is still unknown",
+    "before the first cross-family review",
+    "reviewer sees the ledger",
+):
+    assert phrase in blindspot, phrase
+assert "blindspot-pass" in plan
+assert "ground-truth ledger" in plan.lower()
+assert "If no ledger exists, create one from the inspected assumptions" in plan
+PY
+  [ "$status" -eq 0 ]
+}
+
+@test "design review synthesizes simpler alternatives and finding dispositions" {
+  run python3 - "$REPO_ROOT" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+opinion = (root / "skills/second-opinion-core/SKILL.md").read_text()
+plan = (root / "skills/implementation-plan/SKILL.md").read_text()
+for phrase in (
+    "Simpler design?",
+    "fewer parts, states, commands, flags, files or moving pieces",
+    "Invariant over patches",
+    "simplify the design or invariant",
+    "local guard",
+    "reject",
+    "by the authoring model",
+):
+    assert phrase in opinion, phrase
+assert "second-opinion-core" in plan
+assert "Simpler design?" in plan
+PY
+  [ "$status" -eq 0 ]
+}
+
 @test "change explainer limits knowledge checks to substantial changes" {
   run grep -F "For substantial changes, include exactly five questions" "$EXPLAINER_SKILL"
   [ "$status" -eq 0 ]

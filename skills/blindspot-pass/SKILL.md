@@ -27,7 +27,13 @@ files or implement the feature.
 2. **Inspect the relevant repository surface** — source, tests, docs, config,
    public interfaces, data models, dependencies, analogous implementations, and
    operational/deployment behavior. Gather evidence; do not guess.
-3. **Run the blind-spot checklist.** For each, note whether it applies:
+3. **Write the ground-truth ledger.** Complete it before the first cross-family review,
+   then reduce the design's consequential assumptions to a short table:
+   `assumption or question | where it was checked | result | what is still unknown`.
+   Use `file:line`, a precise API reference, or the exact command in the check
+   column. Keep entries proportional to the work; do not turn routine changes into
+   exhaustive research. Unknowns stay unknown instead of becoming convention.
+4. **Run the blind-spot checklist.** For each, note whether it applies:
    assumptions in the request, assumptions you are making, constraints that
    could invalidate the obvious solution, reference code to follow,
    architecture/ownership boundaries, data lifecycle and migration, backward
@@ -52,6 +58,14 @@ Produce these sections:
 - **Recommended next step** — ask a specific high-impact question only when the
   risk-scaled pause rule applies; otherwise recommend proceeding into the normal
   design workflow.
+
+## Ground-truth ledger
+
+Include the compact table in the design/review input, not only in private notes.
+The reviewer sees the ledger with the design, and must distinguish checked facts
+from remaining unknowns before challenging the architecture. A reviewer finding
+does not rewrite the ledger silently: cite the correcting source and update the
+checked row or add the newly discovered assumption.
 
 Keep it evidence-based and concise. Separate confirmed facts from inferences.
 

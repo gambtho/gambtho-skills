@@ -67,6 +67,36 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
+@test "design red-team is opt-in and preserves the one-review default" {
+  run python3 - "$REPO_ROOT" <<'PY'
+from pathlib import Path
+import sys
+
+skills = Path(sys.argv[1]) / "skills"
+opinion = (skills / "second-opinion-core/SKILL.md").read_text()
+adversarial = (skills / "adversarial-review/SKILL.md").read_text()
+opinion_words = " ".join(opinion.split())
+for phrase in (
+    "--design-red-team",
+    "off by default",
+    "reuse the existing two-reviewer dispatch in `adversarial-review`",
+    "CONSENSUS",
+    "A-ONLY",
+    "B-ONLY",
+    "Sol and Astra are the same GPT family",
+    "fail closed",
+    "COUNTEREXAMPLE FOUND",
+    "NO CONFIRMED COUNTEREXAMPLE",
+    "INCOMPLETE takes precedence",
+):
+    assert phrase in opinion_words, phrase
+assert "pinned design plus its source repositories" in adversarial
+assert "one isolated subagent" in opinion
+assert "Review a design document or implementation plan against the actual repository using one isolated subagent" in opinion_words
+PY
+  [ "$status" -eq 0 ]
+}
+
 @test "review workflows distinguish MAI and verify resolved model families" {
   run python3 - "$REPO_ROOT" <<'PY'
 from pathlib import Path
