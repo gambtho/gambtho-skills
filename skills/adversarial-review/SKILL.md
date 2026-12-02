@@ -8,24 +8,29 @@ description: Use when asked for an adversarial code review of a PR or diff, to t
 Try to break the change: falsify its behavioral claims and challenge whether it needs all its code. Zero findings is valid.
 Standalone and explicitly requested only; return a report and stop.
 
-**Input:** `[PR URL | OWNER/REPO#N | diff-path] [--focus text] [--model provider/model]`.
+**Input:** `[PR URL | OWNER/REPO#N | diff-path | design-path] [--focus text] [--model provider/model] [--design-red-team]`.
 Example: `/adversarial-review https://github.com/example/service/pull/42 --focus "retry after lost response"`.
+A design target is accepted only when `--design-red-team` explicitly opts in. Pin a design plus its source repositories; the pinned design plus its source repositories are the shared review input, so both reviewers inspect the same bytes.
 Use the `adversarial-review` prompt wrapper or `/skill:adversarial-review` directly.
 
 ## Scope and neighboring workflows
 
-Use `second-opinion-core` for specs/plans and `blindspot-pass` for discovery before implementation.
-Use `pr-closeout` for finalization, fixes, CI, threads and readiness, not this skill.
+Use `second-opinion-core` for the ordinary spec/plan review. A design target reaches
+this skill only through the explicitly requested `--design-red-team` trial, whose
+report returns to `second-opinion-core` for author synthesis; this does not make the
+two-reviewer attack a default. Use `blindspot-pass` for discovery before
+implementation, and `pr-closeout` for finalization, fixes, CI, threads and readiness.
 Read its shared project-review contract's Review evidence section for profile provenance and identities.
 This requested two-reviewer attack is one review phase, not an automatic extra gate.
 Reuse matching prior coverage; retain repository-required reviews. Never edit profiles.
 
 ## Resolve and pin
 
-1. Resolve an explicit target, or the PR/diff clearly identified in the conversation. Ask if ambiguous; never select an unnamed commit to review without confirmation.
-2. For a PR, query metadata first: verified base repository, base/head SHAs and changed files; obtain source in an isolated detached checkout. Never alter another session's checkout.
-3. For a diff, identify its repository, comparison base, applied content and working-content identity. Read actual callers/consumers, not just hunks. When context is unavailable, state the limited scope; do not invent source or infer complete coverage.
-4. Read applicable repository instructions and cumulative profiles per the shared contract. Separate approved requirements from author claims; respect documented trusted boundaries. State the time budget/focus before dispatch; use the user's cap when given.
+1. Resolve an explicit target, or the PR/diff clearly identified in the conversation. Ask if ambiguous; never select an unnamed commit or design revision to review without confirmation.
+2. For a design, record the design identity and each repository head/content identity. Review those pinned inputs; later source changes make the result stale.
+3. For a PR, query metadata first: verified base repository, base/head SHAs and changed files; obtain source in an isolated detached checkout. Never alter another session's checkout.
+4. For a diff, identify its repository, comparison base, applied content and working-content identity. Read actual callers/consumers, not just hunks. When context is unavailable, state the limited scope; do not invent source or infer complete coverage.
+5. Read applicable repository instructions and cumulative profiles per the shared contract. Separate approved requirements from author claims; respect documented trusted boundaries. State the time budget/focus before dispatch; use the user's cap when given.
 
 ## Select two isolated reviewers
 
@@ -87,7 +92,7 @@ Give both the pinned repository/content, instructions, approved scope, focus, bu
 
 ## Validate and report
 
-The lead verifies/reproduces candidates against pinned content, challenges false positives and deduplicates; model agreement is not proof. Retain reviewer disagreements and explain dispositions. Do not silently rewrite an independent finding as if the reviewer agreed.
+The lead verifies/reproduces candidates against pinned content, challenges false positives and deduplicates; model agreement is not proof. Retain reviewer disagreements and explain dispositions. For a design red-team, tag each deduplicated candidate `CONSENSUS`, `A-ONLY` or `B-ONLY`; agreement is a reporting fact, not evidence by itself. Do not silently rewrite an independent finding as if the reviewer agreed.
 Recheck PR head and relevant content/profile identities at handoff. If they changed, report the reviewed revision and stale/affected scope; do not claim readiness for new bytes.
 Return this report; no automatic fix loop or publication:
 

@@ -7,7 +7,7 @@ description: Get an independent review of a spec or implementation plan from a m
 
 Review a design document or implementation plan against the actual repository using one isolated subagent running a different model.
 
-**Invocation input:** Interpret text supplied with the skill invocation or the user's surrounding request: `[path] [--with-spec | --with-plan] [--model provider/model]`. Use the `/second-opinion` prompt wrapper for normal invocation, or `/skill:second-opinion-core` to load the skill directly.
+**Invocation input:** Interpret text supplied with the skill invocation or the user's surrounding request: `[path] [--with-spec | --with-plan] [--model provider/model] [--design-red-team]`. Use the `/second-opinion` prompt wrapper for normal invocation, or `/skill:second-opinion-core` to load the skill directly. The red-team flag is off by default and is only for a design the prompt or human explicitly opts into.
 
 ## Workflow modes
 
@@ -99,8 +99,40 @@ SUMMARY:
 
 If the subagent cannot read the repository or document, report the failure and draw no design conclusion.
 
+## Opt-in design red-team
+
+When `--design-red-team` is present, reuse the existing two-reviewer dispatch in `adversarial-review` instead of inventing another. Pin the design and its source
+repositories/content, then ask for two isolated reviewers in parallel. A is
+separate from the author family; B is separate from A. Sol and Astra are the same GPT family, so they cannot form the pair. A Pi lane can use the reachable GPT and
+MAI routes; verify the resolved receipts and fail closed if either family is
+unknown or the pair is not independent. Findings are tagged `CONSENSUS`, `A-ONLY`
+or `B-ONLY` and retain their source evidence. Map the branch report into the
+automatic workflow without relabeling it: `COUNTEREXAMPLE FOUND` follows the pause
+rules for `REVISE`/`RETHINK`, preserving each finding and disposition; `NO
+CONFIRMED COUNTEREXAMPLE` permits synthesis as a no-blocking-finding review only
+within the exercised scope. `INCOMPLETE takes precedence` over either result and
+blocks continuation until independence or material coverage exists. This is a
+trial-only, opt-in mode; the normal path remains one isolated review.
+
 ## Report
 
-Present the independent review without silently rewriting its findings. Then add a short, clearly separated **My take** section explaining agreements, disagreements, and any false positives using the current session context.
+Present the independent review without silently rewriting its findings. Then add
+a short, clearly separated **My take** section explaining agreements,
+disagreements, and false positives using the current session context.
 
-Do not edit source code. Offer to fold selected findings into the reviewed spec or plan; apply only findings the user explicitly accepts, or, under the delegated exception above, the in-scope corrections you agree with. Standalone mode returns findings only.
+### Post-review synthesis
+
+In automatic workflow mode, after review and before a plan or revised design is final, the authoring model adds
+one short section (by the authoring model; no new review call):
+
+- **Simpler design?** Could fewer parts, states, commands, flags, files or moving pieces, or reuse of something existing, give the same user functionality? Name
+  the simpler alternative considered and why it was or was not chosen.
+- **Invariant over patches:** For each serious finding, choose `simplify the design or invariant`, `local guard`, or `reject`. Cite source evidence for disputed
+  claims. A local fix is valid when the invariant is sound; do not redesign by
+  reflex.
+
+Show this synthesis in the final design or plan so a later reader can trace the
+review disposition. Do not edit source code. Offer to fold selected findings into
+the reviewed spec or plan; apply only findings the user explicitly accepts, or,
+under the delegated exception above, the in-scope corrections you agree with.
+Standalone mode returns findings only; the caller decides whether and how to synthesize them.

@@ -20,10 +20,13 @@ For lane coordination, name repo/worktree ownership, dependencies, plan task IDs
 ## Steps
 
 1. **Inspect** the relevant source, tests, docs, config, interfaces, data
-   models, dependencies, and analogous implementations. Collect the evidence and
-   constraints the plan will rest on.
+   models, dependencies, and analogous implementations. Reuse the design's
+   [ground-truth ledger](../blindspot-pass/SKILL.md#ground-truth-ledger); if it is
+   absent or stale, run the cited checks before planning.
 2. **Draft the plan** using the structure below, leading with the decisions most
-   likely to need review and keeping routine edits last.
+   likely to need review and keeping routine edits last. After review, include the
+   [second-opinion synthesis](../second-opinion-core/SKILL.md#post-review-synthesis)
+   rather than creating another home for the “Simpler design?” checkpoint.
 
 ## Output structure
 
