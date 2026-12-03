@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.8] - 2026-12-03
+
+- Lanes proceed without asking for steps their prompt already authorizes and accept the
+  human's direct pane replies for in-scope approvals. Coordinators can close questions
+  by citing existing authority; lanes repair unreadable cards themselves.
+
 ## [0.3.7] - 2026-12-03
 
 ### Changed

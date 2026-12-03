@@ -50,7 +50,7 @@ for phrase in (
     "CI green at the PR head", "repo's PR review bot", "No pre-PR independent review",
     "unless the bot is unavailable at the head", "reason recorded", "special risk",
     "red required check is `blocked`", "Candidate learnings", "up to 5 one-line",
-    "source URL", "or `none`", "final message repeats it as plain text"):
+    "source URL", "or `none`", "as plain text in your final message"):
     assert phrase in common, phrase
 assert "#independent-review-fallback" in common
 assert "local CodeRabbit" not in common
@@ -138,9 +138,9 @@ for phrase in ('bundled skill describes', 'Instructions and human gates travel t
     assert phrase in attention, phrase
 # The trimmed skill stays focused on habits; mechanics belong to the bundled coordinator.
 assert len(raw.splitlines()) <= 180, 'The skill holds habits; mechanics belong to the bundled coordinator'
-# Mechanics live in the bundled skill: the coordinator's own files carry no lane command lines.
+# Mechanics live in the bundled skill except for the two covered-answer paths.
 commands = re.compile(r'`lane (?:--host \S+ )?(?:start|status|instruct|answer|report|retire|cleanup|launch-status|inbox)\b')
-allowed = {'references/covered-answers.md': 1}
+allowed = {'references/covered-answers.md': 2}
 for name in ('SKILL.md', 'references/harness-notes.md',
              'references/coordination-template.md', 'references/covered-answers.md'):
     hits = commands.findall((skill / name).read_text())
@@ -851,7 +851,7 @@ PY
   [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
-@test "coordinator answers only covered question cards and re-checks before replying" {
+@test "covered instructions don't add authority and card answers stay hash-bound" {
   run python3 - "$SKILL_DIR" <<'PY'
 from pathlib import Path
 import sys
@@ -864,30 +864,19 @@ common = read(refs / "lane-rules.md")
 
 assert "[covered answers](references/covered-answers.md)" in main
 assert "anything unclear goes to the human" in main.lower()
-for text in (covered, common):
-    for phrase in ("existing decision or standing rule already", "publish within the repository's PR rules",
-                   "continue within approved scope", "fix in-scope review findings",
-                   "routine sandbox approvals", "design approvals", "merges, deploys", "live cloud changes",
-                   "deletions beyond the cleanup rule", "text addressed to people",
-                   "scope or cost changes"):
-        assert phrase in text, phrase
-    assert "credentials" in text and "sign-ins" in text
-    assert "anything unclear go" in text.lower()
-for phrase in ("Cite the rule or decision", "in the answer note", "in STATE",
-               "Tell the human in one line", "grants nothing new", "authority table lets lanes publish"):
-    assert phrase in covered, phrase
-assert "note cites the rule" in common and "adds no publication or other authority" in common
-for phrase in ("under `approvers` in the project's lane `config.json`", "An unlisted gate is owner only",
+for phrase in ("closes a pending question", "covers the whole question", "adds no authority",
+               "Never use covered answers for design approvals, merges, deploys, live cloud changes, deletions,",
+               "text addressed to people, scope or cost changes, credentials or sign-ins"):
+    assert phrase in common, phrase
+for phrase in ("Send an owner instruction with `lane instruct`", "not a gate approval or a card answer",
+               "under `approvers` in the project's lane `config.json`", "An unlisted gate is owner only",
                "Always pass `--by`; never answer as the owner", "relay only what the owner already decided",
-               "do not retry without it"):
+               "read status immediately before answering", "pass that row's card hash",
+               "If the card changed since you matched it to the rule, read it again", "in STATE"):
     assert phrase in covered, phrase
-command = covered.split("`lane answer <task> <key>")[1].split("`")[0]
-for flag in ("--by <coordinator-id>", "--expected-hash <card sha256>", "--note"):
-    assert flag in command, flag
-assert "the gate lists you as an approver" in main and "lists it as an approver for that gate" in common
-for phrase in ("Read status immediately before answering", "pass that row's card hash",
-               "If the card changed since you matched it to the rule, stop"):
-    assert phrase in covered, phrase
+command = covered.split("`lane answer <task> ")[1].split("`")[0]
+assert "--by <coordinator-id> --expected-hash <card-sha256>" in command
+assert "--note" not in command
 assert "held instructions are delivered through `lane instruct`" in common
 assert "read only notes its prompt names" not in common
 
@@ -914,8 +903,10 @@ for name in ("lane-template.md", "lane-rules.md"):
     assert skills_path in text, name
     assert "`pr-text`" in text, name
 common = " ".join((refs / "lane-rules.md").read_text().split())
-for phrase in ("never STATE", "source-verified human decision", "never permits a resend, fallback",
-               "An unreadable prompt or named input means blocked", "held instructions are delivered through `lane instruct`"):
+for phrase in ("never STATE", "never permits a resend, fallback", "An unreadable prompt or named input means blocked",
+               "held instructions are delivered through `lane instruct`", "Don't ask or write a card",
+               "answered in pane at <time>: <text>", "outside the grant, stop for the human and use a card",
+               "don't set it to `null`", "If `lane status` can't read it, rewrite it with the file-write tool"):
     assert phrase in common, phrase
 assert not (refs / "legacy-herdr.md").exists()
 opinion = " ".join((skills / "second-opinion-core/SKILL.md").read_text().split())
@@ -1118,6 +1109,7 @@ assert not (refs / "common-rules-template.md").exists(), "one source for lane ru
 lane = (refs / "lane-template.md").read_text()
 assert [h for h in re.findall(r"(?m)^# .+$", lane)] == ["# Goal", "# Scope", "# Done when", "# Report location"]
 assert "lane-rules.md" in lane and "Each limit says what it protects" in lane
+assert "Never tell a lane to stop and ask with a question card for an in-grant step." in lane
 state = flat(refs / "state-template.md")
 assert "word budget" in state and "200 lines" not in state
 assert "STATE-archive.md" in state

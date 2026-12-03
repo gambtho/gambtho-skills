@@ -103,8 +103,8 @@ question cards, task closure and archive order. Add the project's policy here:
    from an earlier message, one recommendation and one batched instruction. Push a new
    human action once per lane state change through the [harness tool](references/harness-notes.md)
    and record it in STATE.
-4. Use [covered answers](references/covered-answers.md) only when the gate lists you as an
-   approver and a recorded rule covers it. Anything unclear goes to the human. Read report
+4. Use [covered answers](references/covered-answers.md) to cite existing authority, not grant
+   new approval. Anything unclear goes to the human. Read report
    `Candidate learnings`, record accepted ones, commit and push the private store, and note the
    update in STATE under the [shared review contract](../pr-closeout/references/project-review-contract.md).
 

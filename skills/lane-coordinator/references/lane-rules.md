@@ -33,10 +33,8 @@ setup/config mutation and final ready report; if changed, reread and reconcile t
 acting, then record the new hash. At each checkpoint, yield to an idle turn so held instructions are delivered through
 `lane instruct`; read each delivered instruction before acting, and a stop instruction cancels the outward step. A matching
 prompt hash is not evidence that no instruction is pending. Only notes explicitly named by the prompt are additional inputs.
-Your report, never STATE, records pickup and effects. Only a source-verified human
-decision satisfies a human gate. Uncertainty never permits a resend, fallback or human paste relay. An unreadable
-prompt or named input means blocked. Project and repository instructions
-and the human's explicit decisions take precedence. This file changes no publication, merge, cloud or desktop authority.
+Record pickup and effects in your report, never STATE. Uncertainty never permits a resend, fallback or human paste relay.
+An unreadable prompt or named input means blocked. Project and repository rules still apply.
 If instructions conflict, stop and ask the coordinator.
 
 The review skills, including `pr-closeout`, `pr-text`, and `/second-opinion` ship with
@@ -124,12 +122,8 @@ reviewed against the whole change, not only the delta.
   tool-generated temporary changes. Save the pre-run bytes/hash; confirm no unrelated edits, restore only generated
   changes and verify the original hash. No arbitrary resource/config changes or test bypasses.
 - Never delete a token or credential file the human saved; remove only credentials your lane created.
-- Return one consolidated report or ONE batched real blocker. The user can signal "W<n> ready"; the
-  coordinator reads it directly. Manual sessions are not automatically monitored. Escalate new material choices,
-  shared/destructive operations and actions outside authority, not routine authorized LOCAL steps.
-- If the lane writes a question card, its final message repeats it as plain text: the question,
-  recommendation and every choice key. A red required check is `blocked`, even if the lane thinks
-  the failure is unrelated; say why. CI green at the PR head is required before ready.
+- Return one consolidated report or ONE batched real blocker. A red required check is `blocked`; say why.
+  CI green at the PR head is required before ready.
 - A report has a **Security concerns** line (or `none`) for anything you noticed outside your scope.
 - So `lane status` shows the readiness checks, a task started by `lane` whose finished work has a PR also writes
   `reports/<number>-evidence.json` next to its report, with the file-write tool (`<number>` is its `lane` task number):
@@ -139,12 +133,19 @@ reviewed against the whole change, not only the delta.
   `lanes/<number>-launch.json`; the worker's own RULES.md wins where it differs. Set `ready_claimed_at` when you
   claim ready and keep it fixed for that claim. State unknown or pending checks honestly. An older `lane` ignores the
   file, so keep the same facts in your report. The file asks nothing and is not an approval.
-- So a covered question does not wait on the human, the coordinator may answer your question card when the project
-  lists it as an approver for that gate and an existing decision or standing rule already covers it: publish within the repository's PR rules, continue within approved scope,
-  fix in-scope review findings, routine sandbox approvals. Its note cites the rule; check the citation, and ask again
-  if it does not fit. A covered answer adds no publication or other authority. Never covered: design approvals, merges, deploys or live cloud changes, deletions beyond the
-  cleanup rule, text addressed to people, scope or cost changes, credentials or sign-ins. Those and anything unclear
-  go to the human.
+- If the prompt already authorizes a step (push your branch, open or edit your PR, closeout, in-scope fixes),
+  do it and report it. Don't ask or write a card.
+- If the prompt reserves an in-scope step for human approval (for example, a named cloud step), accept the human's direct reply
+  to your question in your own pane. Record `answered in pane at <time>: <text>` in your report. Cards are optional for remote
+  replies within scope; outside the grant, stop for the human and use a card. Tool dialogs still require a human click.
+- Omit card fields with no value. Before a PR exists, use `evidence.summary` instead of `pr`; don't set it to `null`.
+  If `lane status` can't read it, rewrite it with the file-write tool. Repeat the question, recommendation and choice keys
+  as plain text in your final message.
+- An owner instruction from the coordinator that cites the prompt's grant or a recorded decision closes a pending
+  question the citation already covers. Check that it covers the whole question, record the citation and proceed without
+  waiting for another answer. This adds no authority. Never use covered answers for design approvals, merges, deploys,
+  live cloud changes, deletions, text addressed to people, scope or cost changes, credentials or sign-ins. Anything unclear
+  goes to the human.
 - Every report ends with **Candidate learnings**: up to 5 one-line reusable review patterns,
   each with its source URL, or `none`. These are proposals; only the coordinator records them.
 

@@ -41,8 +41,7 @@ in [lane-rules.md](lane-rules.md).
   `scripts/asks.py` for every PR it names, in the same turn, and list only what it shows
   `ASK`. Recommend a merge only when GitHub says `MERGEABLE`; report a merge only after
   `MERGED`. Read every review body since the last push, not only review states.
-- A question from the human, or their answers to a lane's questions, is not a ruling or a
-  plan's OK; change and grant nothing until they rule on that exact thing.
+- A question from the human is not a ruling. Their answer to an in-grant lane question decides only that step.
 - Ask one deciding question at a time. Follow-ups wait for the answer.
 - A lane's draft addressed to people is rewritten in the human's voice (short, plain, no
   report tone) before you show it for approval; never relay it verbatim. Posts under the

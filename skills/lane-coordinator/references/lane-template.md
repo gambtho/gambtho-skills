@@ -63,8 +63,8 @@ if automatic), first action, report.
   publication authority and stop conditions; contradictions fixed first.
 - Each limit says what it protects; sizes and times are estimates unless the human made them
   caps; stop rules name the failures that count; resource names fit the target host's rules.
-- Standing authority names allowed paths and actions, never blanket approval; stricter
-  project stops, WIP limits and end-to-end PR ownership kept.
+- Standing authority names allowed paths and actions, never blanket approval; keep project stops, WIP limits and PR ownership.
+- Never tell a lane to stop and ask with a question card for an in-grant step.
 - Every bundled path resolved (harness-notes: Finding the package) and readable on the
   recipient host; remote inputs delivered.
 - A decision brief was converted once into the canonical executable plan (Task IDs, owned
