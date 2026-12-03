@@ -5,7 +5,7 @@ description: Run an autonomous overnight improvement loop on a codebase with Pi 
 
 # Overnight Improvement Loop
 
-Orchestrates an unattended overnight improvement session. Each iteration runs a configurable review skill (default `improve`), picks the highest-ranked finding not already attempted, applies the fix, runs verification gates, and commits or rolls back. On the final iteration (or when no eligible findings remain), pushes the branch and opens a PR with up to N rounds of CodeRabbit autofix follow-up.
+Orchestrates an unattended overnight improvement session. Each iteration runs a configurable review skill (default `improve`), picks the highest-ranked finding not already attempted, applies the fix, runs verification gates, and commits or rolls back. On the final iteration (or when no eligible findings remain), pushes the branch and opens a PR with up to N rounds of GitHub review follow-up.
 
 ## Pi runtime
 
@@ -40,7 +40,7 @@ Read `.pi/overnight-config.yaml`. Schema (see `references/config-schema.md` for 
 ```yaml
 improve_skill: improve             # skill name to load each iteration
 max_iterations: 15                 # PHASE 2 fires when iteration counter hits this
-max_wrap_iterations: 3             # max CodeRabbit autofix rounds in PHASE 2
+max_wrap_iterations: 3             # max PR review follow-up rounds in PHASE 2
 branch_prefix: overnight-improvements
 gates:                             # ordered list; all must exit 0 to commit
   - name: <human label>
@@ -98,7 +98,7 @@ You are running one iteration of an autonomous overnight improvement loop. The s
 - You are working on branch `{{branch_prefix}}-<today>`. Verify with `git branch --show-current` first. If you are on any other branch, output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` immediately — DO NOT switch branches autonomously.
 - You MAY `git reset --hard HEAD` to discard uncommitted changes on this branch to roll back a failed attempt. This overrides the "never reset without asking" rule for THIS branch only.
 - You may NOT: force-push, switch/merge/delete branches, run `git clean -fd`, run any `--no-verify` variant, touch any other branch.
-- During PHASE 2 (wrap-up) ONLY, you MAY `git push -u origin HEAD`, run `gh pr create`, run additional `git push` commands for follow-up commits, and invoke the `coderabbit:autofix` skill. These permissions do NOT apply during normal iteration work — only inside the wrap-up phase below.
+- During PHASE 2 (wrap-up) ONLY, you MAY `git push -u origin HEAD`, run `gh pr create`, and run additional `git push` commands for follow-up commits. These permissions do NOT apply during normal iteration work — only inside the wrap-up phase below.
 - You may run any read-only command (tests, lint, typecheck, build).
 - Commits must use a clear subject `improve: <finding title>`. Do not hand-write a `Co-Authored-By` trailer.
 
@@ -151,7 +151,7 @@ The frontmatter `iteration` counter tracks how many times this prompt has fired.
 
 8. Wrap-up trigger. If `N == max_iterations` (this was the last fire), jump to PHASE 2 below before ending the iteration. Otherwise end the iteration normally and call `ralph_done` so pi-ralph-wiggum starts the next one.
 
-== PHASE 2: WRAP-UP (PR + CodeRabbit) ==
+== PHASE 2: WRAP-UP (PR review) ==
 
 Trigger conditions (either fires the wrap-up):
 - Step 2 found no eligible findings (all top-ranked are already `succeeded`, `failed-twice`, or `skipped-design`).
@@ -159,7 +159,7 @@ Trigger conditions (either fires the wrap-up):
 
 Skip wrap-up entirely (and emit the completion promise immediately) if the wrong-branch safety check from the rules above tripped — never push or open PRs from an unexpected branch.
 
-Permissions for this phase only: `git push -u origin HEAD`, `gh pr create`, follow-up `git push`, and the `coderabbit:autofix` skill are allowed. Force-push, branch switching, merging, and `--no-verify` remain forbidden.
+Permissions for this phase only: `git push -u origin HEAD`, `gh pr create`, and follow-up `git push` are allowed. Force-push, branch switching, merging, and `--no-verify` remain forbidden.
 
 W1. Verify there is something to push. Run `git log --oneline main..HEAD` — if zero commits, log `no commits, nothing to PR` under `== Wrap-up ==` in the state file, output the completion promise, and stop.
 
@@ -177,18 +177,18 @@ gh pr create --base main --head "$(git branch --show-current)" \
 
 If `gh pr create` fails because a PR already exists, fall back to `gh pr view --json number -q .number` to get the existing PR number. Capture the PR number — call it `PR`. Log `pr: #<PR>` under `== Wrap-up ==`.
 
-W4. Address CodeRabbit in rounds. CodeRabbit (`coderabbitai[bot]`) auto-reviews on PR open AND re-reviews each new commit. One autofix pass usually does not clear every comment, so loop up to `max_wrap_iterations` (read from state file frontmatter) times. Each round: wait for the review of the *current HEAD*, apply autofix, gate, push.
+W4. Address GitHub PR review findings. Use the repository's configured review bot, including the CodeRabbit GitHub app where installed. Loop up to `max_wrap_iterations` (read from state file frontmatter). Each round: wait up to 15 minutes for review of the *current HEAD*, then read review bodies and threads on GitHub using the read-only checks in the sibling `pr-closeout` skill. For a verified skip or rate limit, use its independent review fallback once. Never install tools or ask for a sign-in during wrap-up.
 
-If `coderabbit:autofix` is installed, use it in batch mode against the PR for each round. Otherwise fetch the latest review with `gh pr view "$PR" --comments` and apply fixes inline; if there is no clear automated path for a comment, skip it and log `manual: <comment-id> deferred` rather than silently dropping it. After each round:
+Verify findings against the diff and fix actionable findings inline. If a finding needs manual handling, log `manual: <finding reference> deferred` rather than silently dropping it. After changes:
 - Re-run all gates (the same ones from step 5)
-- If gates pass and there are file changes, commit with subject `improve: address coderabbit review (round <N>)` and push
-- If gates fail after autofix, `git reset --hard HEAD` and log `autofix broke <gate>, rolled back` — break the loop, do NOT push a broken commit
+- If gates pass, commit with subject `improve: address PR review (round <N>)` and push
+- If a gate fails, `git reset --hard HEAD` and log `review fix broke <gate>, rolled back` — break the loop, do NOT push a broken commit
 
 Stop conditions for the wrap loop (any breaks):
-- CodeRabbit's latest review reports `Actionable comments posted: 0`
-- `coderabbit:autofix` produces no file changes
-- Gates fail after autofix (rolled back, do not push)
-- Poll for the current HEAD's review times out (15 min)
+- No actionable fixes remain
+- Gates fail after a review fix (rolled back, do not push)
+- No bot round observed within 15 minutes, no review bot is configured, or fallback coverage is incomplete (log which)
+- The one independent fallback round is handled
 - `round` reaches `max_wrap_iterations`
 
 For each round, append one line to `== Wrap-up ==` in the state file: `round <N>: <outcome>`.

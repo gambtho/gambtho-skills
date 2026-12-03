@@ -7,7 +7,7 @@ The skill reads `.pi/overnight-config.yaml` from the repo root. All fields are r
 ```yaml
 improve_skill: improve             # required — available Pi skill name to load each iteration
 max_iterations: 15                 # required — total iterations before PHASE 2 wrap-up fires
-max_wrap_iterations: 3             # required — max CodeRabbit autofix rounds in PHASE 2
+max_wrap_iterations: 3             # required — max PR review follow-up rounds in PHASE 2
 branch_prefix: overnight-improvements  # required — the loop creates branch `<prefix>-YYYY-MM-DD`
 
 gates:                             # required — ordered list of gates that must exit 0 to commit

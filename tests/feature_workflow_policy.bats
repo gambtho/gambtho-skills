@@ -107,6 +107,23 @@ PY
   [ "$status" -eq 0 ]
 }
 
+@test "overnight wrap-up keeps bounded GitHub review and gates follow-up fixes" {
+  local skill="$REPO_ROOT/skills/overnight-improve/SKILL.md"
+  local schema="$REPO_ROOT/skills/overnight-improve/references/config-schema.md"
+  run python3 - "$skill" "$schema" <<'PY'
+from pathlib import Path
+import sys
+text, schema = (Path(path).read_text() for path in sys.argv[1:])
+wrap = text.split("W4. ", 1)[1].split("W5. ", 1)[0]
+for clause in ("CodeRabbit GitHub app", "max_wrap_iterations", "review bodies and threads on GitHub",
+               "wait up to 15 minutes", "independent review fallback once",
+               "Re-run all gates", "do NOT push a broken commit"):
+    assert clause in wrap, clause
+assert "max PR review follow-up rounds" in text and "max PR review follow-up rounds" in schema
+PY
+  [ "$status" -eq 0 ]
+}
+
 @test "package guidance no longer invokes the Amp permissions command" {
   run grep -rnE '/permissions(`|[[:space:]])' "$REPO_ROOT/prompts" "$REPO_ROOT/skills" "$REPO_ROOT/references"
   [ "$status" -eq 1 ]

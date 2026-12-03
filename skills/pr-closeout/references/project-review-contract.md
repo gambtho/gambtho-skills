@@ -34,9 +34,9 @@ incomplete coverage. Do not silently drop a source or call incomplete coverage c
 
 For a lane prompt that selects bot-led PR review, the repository's current-head bot round is
 the one review phase. Verify the bot reviewed the final head, read its body and every thread,
-and record the bot identity and each disposition. Do not add a pre-PR or second local review;
-the prompt's named fallback applies only when the bot is unavailable at that head or names a
-special risk.
+and record the bot identity and each disposition. Do not add a pre-PR or second local review.
+Use the [independent fallback](../SKILL.md#independent-review-fallback) when the bot is verified
+unavailable at that head. The lane prompt may name a separate review for a special risk.
 
 For other work, use one fresh whole-change reviewer: correctness, silent failures, relevant
 language/type checks, plan rulings, the built-in maintainer lens and profiles. Resolve that

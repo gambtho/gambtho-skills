@@ -533,6 +533,7 @@ def folder_named(state, name):
 
 
 def is_human(login, kind=None):
+    # GitHub review apps such as CodeRabbit and Copilot can appear without a [bot] suffix.
     login = (login or "").lower()
     return bool(login) and kind != "Bot" and not (login.endswith("[bot]") or "coderabbit" in login or "copilot" in login)
 

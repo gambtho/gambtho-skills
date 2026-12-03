@@ -77,7 +77,7 @@ It reports local branch/head, PR metadata, unresolved review threads (bodies omi
 3. **Review threads.** Load [pr-text](../pr-text/SKILL.md) before drafting replies. Use thread-aware data (`reviewThreads`, `isResolved`, `isOutdated`, path/line). Cluster related threads into one fix. If the answer is an explanation, not code, reply (bots) or draft (humans) with evidence. Outdated-because-already-fixed: point at the commit. Conflicting or product/design-level comments: surface the tradeoff, don't guess.
 4. **CI failures.** Read the failing job's logs before editing; never infer from the check name. Smallest fix tied to the observed failure and this PR's diff.
    - **Possibly flaky or unrelated:** check whether the same test fails on the base branch's recent runs. If it isn't this PR's fault, say so with evidence; at most one rerun of that job, and only if authorized. Never raise timeouts or retries to make a check pass. If the suite is broadly flaky, report the failure rate rather than chasing it.
-   - **Bot review skipped** (rate limit, size): at most one re-trigger per head (e.g. `@coderabbitai review`), only where that bot is already installed. For a verified review rate limit or quota, use the standing-default [local fallback](#local-coderabbit-fallback) rather than asking a human to retry Copilot.
+   - **Bot review skipped or rate-limited:** at most one authorized re-trigger per head (e.g. `@coderabbitai review`), only where that bot is already installed. If the designated bot is verified unavailable at the current head, use the [independent fallback](#independent-review-fallback).
 5. **Verify locally** with the repository's own commands from `AGENTS.md`/`CONTRIBUTING.md` for the files changed (lint, tests, generators, workflow linters). State exactly what ran.
 6. **Commit and push** (when authorized): for lanes, run the shared workflow's lane prompt checkpoint before each outward step (including push, PR opening and replies/resolutions), so stale instructions do not ship; reread a changed prompt before acting. Review `git diff`/`git status`, follow the repo's commit convention, push the PR branch, take a fresh snapshot; don't assume checks attached to the new head.
 7. **Reply and resolve** per the guardrails: bots replied and resolved; human replies drafted unless posting was authorized. Re-query thread state after writes.
@@ -118,56 +118,35 @@ report head/start/remaining budget, not ready. Elapsed time is not completed rev
 Skip waiting only for verified absence of installed/required/active bots.
 Required/independent reviews and posting authority stay unchanged.
 
-### Local CodeRabbit fallback
+### Independent review fallback
 
-A bot-led lane uses this only when its repository bot is verified unavailable at the
-current head. Bots and profiles grant no publication, billing or auth permission.
+For a bot-led PR, use one independent review only when the designated bot is verified
+unavailable at the current head. The bot may report a skip or exhausted quota, or a
+rate limit may block an authorized re-trigger. Check review/status details, any re-trigger
+response, and issue comments as applicable. Record the evidence URL or response and its head.
+Silence, old comments, and green CI are not proof of unavailability. If the designated bot
+already reviewed this head, use that review. Preserve the opportunity for other bots and
+the final thread and review-body reads.
 
-1. **Qualify.** Use one authorized remote re-trigger within budget. Qualify on current-head
-   evidence: the request reports exhausted quota/rate limits, a `gh` API rate limit blocks
-   it, or the configured bot reports that it cannot review. Re-read
-   `gh api --paginate repos/OWNER/REPO/issues/N/comments`, request output and check/status
-   details as applicable. Record the observed output or evidence URL and its head association.
-   Old edited comments, green checks and completed current-head reviews do not qualify. Never
-   infer unavailability from silence; preserve other bots and final reads.
-2. **Reserve once.** One local fallback per PR across sessions/heads/resumption.
-   Check the private PR report, otherwise
-   `~/.pi/pr-closeout/OWNER/REPO/N/local-coderabbit.md`; record decision/head before starting.
-   Skipped prechecks consume it; unknown history means unknown coverage, no run.
-3. **Precheck.** Require installed, signed-in CLI and included reviews remaining:
-   `coderabbit auth status`, `coderabbit usage --agent`.
-   Require verified non-automatic billing for the active organization: `inactive` usage billing
-   or `Off`/`On demand` continuation. Unknown or `Automatic` billing means skip even with
-   quota; also skip if usage lookup fails. Allowance is a snapshot, not a reservation;
-   local/PR quota may be shared. Omitting `--use-credits` protects only `On demand`,
-   not `Automatic` ([billing](https://docs.coderabbit.ai/management/usage-based-addon),
-   [consent](https://docs.coderabbit.ai/cli#usage-based-reviews-and-consent)).
-   Never opt into paid credits, install, sign in/out or switch organizations.
-4. **Run once.** Clean PR-head checkout; fetch actual base, record base/head and
-   `git merge-base HEAD <fetched-pr-base-ref>`. Run
-   `coderabbit review --agent --committed --base-commit <merge-base-sha> --fresh`.
-   Save stdout/stderr/exit privately beside the attempt record; background long runs,
-   maximum 15 minutes. Pending/interrupted means unknown coverage. Use default local
-   policy, not `--deep` full PR policy. Never post local output. Do not stall for human
-   Copilot or billing/auth setup when this fallback qualifies. Record
-   `review round: local CodeRabbit CLI (reason)` in the report and PR body.
-5. **Fallback.** If local prechecks fail, or the CLI cannot complete because auth,
-   included quota or safe billing is unavailable, it hits the 15-minute limit, or a
-   transport error/interruption occurs, run the [review-model routing contract](../../references/review-model-routing.md).
-   Prefer `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`; otherwise apply the same
-   ordered table and Pi-role fallback. Run one independent review by a different family
-   and report the actually used model plus `model_observed`. Say why local
-   CodeRabbit could not run; record `review round: independent review by a different
-   model family (reason)` in the report and PR body. This is not a second local run.
-6. **Verify.** Require exit 0 and completed outcome, not just `review_completed`/findings.
-   `reused: true`, failed/partial/no-change or positive `unreviewedFileCount` means unknown
-   coverage. Compare `reviewedFiles` to `git diff --name-only <merge-base-sha> <head-sha>`;
-   filtered/missing paths (including unreported deletions) leave full coverage unknown.
-   Recheck local/PR head/base; movement invalidates coverage. Verify findings like bot
-   findings; fix only verified changed-code findings and record evidence and dispositions
-   privately (no thread). There is no automatic rerun after fixes; distinguish reviewed
-   head from later head with unknown coverage. Local coverage never satisfies mandatory
-   PR review; missing mandatory review blocks. Report optional unknowns normally.
+Reserve one fallback per PR across heads and sessions before dispatch. In the private PR
+state directory (`~/.pi/pr-closeout/OWNER/REPO/N/`), create `independent-review/` with
+`mkdir` (not `mkdir -p` for the reservation itself). Only the session that creates it may
+record the base, head, and reason and dispatch the review. Keep the reservation after
+completion or interruption. If it already exists, reuse only valid completed evidence;
+if the reservation or prior history cannot be verified, report incomplete coverage and do
+not start another review. Closeout and overnight wrap-up use the same reservation.
+
+Use the [review-model routing contract](../../references/review-model-routing.md) to review
+the whole change with a different model family. Use the installed helper when executable;
+otherwise follow the contract's ordered routes and Pi-role fallback. Do not install tools,
+ask for a sign-in, or enable paid credits for this review. If no eligible route completes,
+report incomplete coverage. Keep raw output private.
+
+Record the bot-unavailable reason, reviewed base and head, route, model and `model_observed`,
+coverage, and finding dispositions in the report. When authorized, record `review round:
+independent review by a different model family (reason)` in the PR body for a completed review.
+Recheck the PR base and head after the review. Verify findings against the reviewed diff
+and distinguish the reviewed head from any later head. There is no automatic rerun after fixes. This fallback does not replace mandatory PR review.
 
 ## Readiness record
 
@@ -190,7 +169,7 @@ merge authority; refresh on head change.
 - Size (product / test / docs), and any split recommendation.
 - Conflicts resolved; CI checks inspected and final status (including external/pending blockers and flake evidence).
 - Threads: bots replied/resolved; human threads with **drafted replies** (verbatim, one line each where possible) or posted ones if authorized; anything left open and why.
-- Bot opportunity: head, ready-for-review/new-head observation time, bot identity and completed/no-round-observed/skipped/rate-limited status, final thread-read time, bot review-body findings with dispositions, and mandatory blockers. Include `review round: ...` for local CodeRabbit or the independent different-family fallback. For local CodeRabbit, distinguish local from PR coverage: permission/skip evidence, reviewed head/base, command, completion/file coverage, findings/dispositions, attempt record and later-head unknowns.
+- Bot opportunity: head, ready-for-review/new-head observation time, bot identity and completed/no-round-observed/skipped/rate-limited status, final thread-read time, bot review-body findings with dispositions, and mandatory blockers. Record any [independent fallback](#independent-review-fallback) separately from PR bot coverage.
 - Local verification commands run; review step (`$autoreview`/polish) run or why not.
 - Loaded profile paths and review evidence reused/run; feedback candidates and pending coordinator maintenance.
 - Each independent P1's disposition/verification and posted-record URL, or the human's exact draft and pending posting action.
