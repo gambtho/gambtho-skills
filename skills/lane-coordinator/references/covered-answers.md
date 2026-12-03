@@ -1,43 +1,24 @@
 # Covered answers
 
-To stop a lane waiting on the human for an answer already given, the coordinator may
-answer a lane's question card itself when an existing decision or standing rule already
-covers the answer. This applies a recorded answer; it grants nothing new and is never a
-`tom-decision`.
+Close a pending lane question only if the prompt's grant or a recorded decision covers
+it in full. Common cases are publishing within the repository's PR rules, continuing
+within approved scope, fixing in-scope review findings and routine sandbox approvals.
+Check [the lane rules](lane-rules.md#reviews-delivery-and-reports) for exclusions. A
+mixed or unclear question goes to the human. A covered answer grants nothing new and
+is never a `tom-decision` or a reply to a tool dialog.
 
-The gate must also list the coordinator: answer only a card whose gate names the
-coordinator's ID under `approvers` in the project's lane `config.json`. An unlisted gate
-is owner only and goes to the human. Always pass `--by`; never answer as the owner.
-A remote answer is recorded as the owner's, relayed by that name: relay only what the
-owner already decided.
+- **Instruction:** Send an owner instruction with `lane instruct` naming the question
+  and citing the grant or decision with its source. The citation closes the lane's wait;
+  the instruction is not a gate approval or a card answer.
+- **Card answer:** Answer only if the gate lists your ID under `approvers` in the
+  project's lane `config.json`. An unlisted gate is owner only. Always pass `--by`;
+  never answer as the owner. If a remote reply is recorded as relayed for the owner,
+  relay only what the owner already decided.
 
-Covered, when the cited rule or decision says so:
+For a card answer, read status immediately before answering and pass that row's card
+hash. If the card changed since you matched it to the rule, read it again.
+Use `lane answer <task> "<answer citing the grant or decision and its source>" --by <coordinator-id> --expected-hash <card-sha256>`.
+If delivery is uncertain, inspect it before acting; never resend or switch channels.
+If the CLI refuses the answer or a flag, stop and tell the human; don't retry without it.
 
-- publish within the repository's PR rules, where the project's authority table lets lanes publish;
-- continue within approved scope;
-- fix in-scope review findings;
-- routine sandbox approvals inside the project's grant.
-
-For each covered answer:
-
-1. Cite the rule or decision, with its source, in the answer note:
-   `lane answer <task> <key> --by <coordinator-id> --expected-hash <card sha256> --note "<rule, source>"`.
-   If `lane` refuses the answer or a flag, stop and tell the human; do not retry without it.
-2. Log the card, answer and cited rule in STATE.
-3. Tell the human in one line.
-
-The human always answers:
-
-- design approvals;
-- merges, deploys and live cloud changes;
-- deletions beyond the cleanup rule;
-- text addressed to people;
-- scope or cost changes;
-- credentials and sign-ins.
-
-Anything unclear goes to the human: no publication grant, a rule that only nearly fits, an inferred decision,
-or a card that mixes a covered part with one of the items above. Tool-permission, trust
-and sign-in dialogs are not question cards; nobody answers them through the lane API.
-
-Read status immediately before answering and pass that row's card hash. If the card
-changed since you matched it to the rule, stop and read it again.
+Record the question, action and citation in STATE. Tell the human in one line.
