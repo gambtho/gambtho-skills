@@ -65,8 +65,12 @@ for clause in ("one independent review", "verified unavailable at the current he
                "whole change with a different model family", "incomplete coverage",
                "Do not install tools, ask for a sign-in, or enable paid credits",
                "reviewed base and head", "model_observed", "finding dispositions",
-               "does not replace mandatory PR review"):
+               "does not replace mandatory PR review", "per PR across heads and sessions",
+               "Only the session that creates it", "Keep the reservation after completion or interruption",
+               "prior history cannot be verified", "do not start another review",
+               "Closeout and overnight wrap-up use the same reservation"):
     assert clause in fallback, clause
+assert fallback.index("before dispatch") < fallback.index("review-model-routing.md")
 assert "Bot threads** (CodeRabbit," in text and "@coderabbitai review" in text
 PY
   [ "$status" -eq 0 ]

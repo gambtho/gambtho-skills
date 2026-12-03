@@ -128,6 +128,14 @@ Silence, old comments, and green CI are not proof of unavailability. If the desi
 already reviewed this head, use that review. Preserve the opportunity for other bots and
 the final thread and review-body reads.
 
+Reserve one fallback per PR across heads and sessions before dispatch. In the private PR
+state directory (`~/.pi/pr-closeout/OWNER/REPO/N/`), create `independent-review/` with
+`mkdir` (not `mkdir -p` for the reservation itself). Only the session that creates it may
+record the base, head, and reason and dispatch the review. Keep the reservation after
+completion or interruption. If it already exists, reuse only valid completed evidence;
+if the reservation or prior history cannot be verified, report incomplete coverage and do
+not start another review. Closeout and overnight wrap-up use the same reservation.
+
 Use the [review-model routing contract](../../references/review-model-routing.md) to review
 the whole change with a different model family. Use the installed helper when executable;
 otherwise follow the contract's ordered routes and Pi-role fallback. Do not install tools,
