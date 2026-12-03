@@ -55,15 +55,13 @@ the package. Outside Pi, read `references/harness-notes.md` and each skill's `..
 
 ### Review at the PR head
 
-The repo's PR review bot (Copilot where configured) is the one review round and satisfies
-`pr-closeout`'s review phase. Fix or answer every thread at the final head. No pre-PR independent review,
-local CodeRabbit/Codex review or review subagents unless the bot is unavailable at the head or the
-prompt names a special risk. In that case run one local review with the reason recorded; it is
-never a question for the human. Never pass `--use-credits` or any flag that bills the human.
-Record `review round: local CodeRabbit CLI (reason)`
-for the local CodeRabbit route, or record the bot-unavailable fallback reason.
+The repo's PR review bot is the one review round and satisfies `pr-closeout`'s review phase.
+Fix or answer every thread at the final head. No pre-PR independent review or review subagents
+unless the bot is unavailable at the head or the prompt names a special risk. If the designated
+bot is verified unavailable, follow [pr-closeout's independent review fallback](../../pr-closeout/SKILL.md#independent-review-fallback)
+with the reason recorded. Do not ask the human to retry the bot or enable paid credits.
 
-When a local fallback is needed, follow `pr-closeout`'s ordered no-billing route. Ask the reviewer
+When an independent review is needed, ask the reviewer
 to use the whole change, not the author's claims, and walk the cases that usually break: another
 OS, running as root, symlinks, concurrency, interrupts, retries and upgrades. A fix round is
 reviewed against the whole change, not only the delta.

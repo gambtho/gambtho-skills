@@ -52,12 +52,11 @@ for phrase in (
     "red required check is `blocked`", "Candidate learnings", "up to 5 one-line",
     "source URL", "or `none`", "final message repeats it as plain text"):
     assert phrase in common, phrase
-assert "Local CodeRabbit is the standing default" not in common
-assert "local CodeRabbit" in common
-closeout = " ".join((skill.parent / "pr-closeout/SKILL.md").read_text().split())
-for phrase in ("coderabbit review --agent", "Never post local output", "billing",
-               "One local fallback per PR"):
-    assert phrase in closeout, phrase
+assert "#independent-review-fallback" in common
+assert "local CodeRabbit" not in common
+coordinator = (skill.parent / "pr-closeout/references/coordinator-check.md").read_text()
+assert "../SKILL.md#independent-review-fallback" in coordinator
+assert "Missing mandatory PR review still blocks" in " ".join(coordinator.split())
 PY
   [ "$status" -eq 0 ]
 }
@@ -1106,7 +1105,7 @@ for phrase in ("Stop for the human", "Only the coordinator writes STATE", "pre-a
     assert phrase in base, phrase
 rules = flat(refs / "lane-rules.md")
 for phrase in ("sends this file **as it is**", "never copies or rewrites it", "### On a lane worker",
-               "numbered report path", "Never pass `--use-credits`", "never a question for the human",
+               "numbered report path", "Do not ask the human to retry the bot or enable paid credits",
                "`Observed:` line", "flaky test", "**Setup burden:**", "Progress over edge cases",
                "Obstacles inside the approved scope", "On an open PR, fix only findings",
                "another OS, running as root, symlinks, concurrency", 'says "I"',

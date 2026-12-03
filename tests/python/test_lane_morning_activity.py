@@ -151,7 +151,8 @@ class StateParsingTests(unittest.TestCase):
         self.assertTrue(morning.folder_named("see w502-work.", "w502-work"))
 
     def test_bot_and_check_classification(self):
-        for login in ["dependabot[bot]", "coderabbitai", "copilot-pull-request-reviewer", "Copilot"]:
+        for login in ["dependabot[bot]", "coderabbitai[bot]", "coderabbitai",
+                      "copilot-pull-request-reviewer", "Copilot"]:
             self.assertFalse(morning.is_human(login))
         self.assertTrue(morning.is_human("merger-user"))
         self.assertFalse(morning.is_human("chatgpt-codex-connector", "Bot"))

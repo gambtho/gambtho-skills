@@ -3,6 +3,14 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.7] - 2026-12-03
+
+### Changed
+
+- PR closeout uses the existing independent review routes when the PR review bot is
+  unavailable. Workers no longer need a local CodeRabbit CLI or sign-in. The CodeRabbit
+  GitHub app still provides PR feedback, including in overnight wrap-up.
+
 ## [0.3.6] - 2026-12-01
 
 ### Added

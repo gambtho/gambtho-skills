@@ -50,45 +50,32 @@ PY
   [ "$status" -eq 0 ]
 }
 
-@test "closeout uses local CodeRabbit only when the PR bot is unavailable" {
+@test "verified bot unavailability leads straight to independent review of the current head" {
   run python3 - "$SKILL_DIR/SKILL.md" <<'PY'
 from pathlib import Path
 import sys
 text = Path(sys.argv[1]).read_text()
-assert "[local fallback](#local-coderabbit-fallback)" in text
-local = " ".join(text.split("### Local CodeRabbit fallback\n", 1)[1].split("## Readiness record", 1)[0].split())
-for clause in ("A bot-led lane", "only when its repository bot", "current head",
-               "exhausted quota", "`gh` API rate limit", "configured bot", "evidence URL",
-               "One local fallback per PR", "across sessions", "before starting",
-               "coderabbit auth status", "coderabbit usage --agent", "remaining",
-               "git merge-base", "--agent --committed --base-commit <merge-base-sha> --fresh",
-               "reviewedFiles", "git diff --name-only", "exit", "reused", "unreviewedFileCount",
-               "unknown coverage", "--use-credits", "Never post local output",
-               "no automatic rerun", "later head", "mandatory", "Pending",
-               "different model family", "review round: local CodeRabbit CLI", "PR body",
-               "15-minute limit", "transport error"):
-    assert clause in local, clause
-assert "Default on for every lane" not in local
-report = " ".join(text.split("## Final report\n", 1)[1].split())
-for clause in ("local CodeRabbit", "reviewed head", "dispositions", "review round:"):
-    assert clause in report, clause
+assert "[independent fallback](#independent-review-fallback)" in text
+fallback = " ".join(text.split("### Independent review fallback\n", 1)[1].split("## Readiness record", 1)[0].split())
+for clause in ("one independent review", "verified unavailable at the current head",
+               "exhausted quota", "rate limit may block an authorized re-trigger",
+               "evidence URL or response and its head",
+               "Silence, old comments, and green CI are not proof",
+               "final thread and review-body reads", "review-model-routing.md",
+               "whole change with a different model family", "incomplete coverage",
+               "Do not install tools, ask for a sign-in, or enable paid credits",
+               "reviewed base and head", "model_observed", "finding dispositions",
+               "does not replace mandatory PR review"):
+    assert clause in fallback, clause
+assert "Bot threads** (CodeRabbit," in text and "@coderabbitai review" in text
 PY
   [ "$status" -eq 0 ]
 }
 
-@test "local CodeRabbit requires verified non-automatic billing even with included quota" {
-  run python3 - "$SKILL_DIR/SKILL.md" <<'PY'
-from pathlib import Path
-import sys
-text = " ".join(Path(sys.argv[1]).read_text().split())
-for clause in ("Require verified non-automatic billing", "`inactive` usage billing",
-               "`On demand` continuation", "Unknown or `Automatic` billing means skip",
-               "usage lookup fails", "snapshot, not a reservation",
-               "Never opt into paid credits"):
-    assert clause in text, clause
-assert "the single attempt may proceed without" not in text
-PY
-  [ "$status" -eq 0 ]
+@test "packaged review guidance does not invoke the CodeRabbit CLI or autofix skill" {
+  run grep -riE 'local[ -]coderabbit|coderabbit (auth|usage|review)|coderabbit:autofix' \
+    "$REPO_ROOT/skills" "$REPO_ROOT/prompts" "$REPO_ROOT/references"
+  [ "$status" -eq 1 ]
 }
 
 # Stub gh for a PR whose head is the test checkout's HEAD. Tests set CHECKS (gh pr checks

@@ -33,11 +33,10 @@ invalidates the recommendation.
 
 Require the lane's bot opportunity and final thread and review-body read from
 [bounded waiting](../SKILL.md#bounded-waiting); do not make the human relay or babysit
-that wait. For a bot-led lane, use the [local fallback](../SKILL.md#local-coderabbit-fallback)
-only when the configured bot is verified unavailable at the current head, with the observed
-response or URL. The lane never stalls for a human request; without safe local auth, included
-quota or billing, require one independent review by a different model family instead and
-record `review round: local CodeRabbit CLI` or the fallback reason in the report and PR body.
+that wait. For a bot-led lane whose designated bot is verified unavailable at the
+current head, check the response or URL and the [independent review fallback](../SKILL.md#independent-review-fallback).
+Require the lane to record the reason and coverage separately from bot coverage. Missing
+mandatory PR review still blocks.
 
 Confirm scope and the approved outcome against the human's current workflow: say what the
 change gives the human and why existing mechanisms do not already cover it. State
