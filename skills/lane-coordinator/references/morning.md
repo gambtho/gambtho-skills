@@ -21,6 +21,10 @@ this checker's sweep, which advances `.morning-last-run`; `eod` and `weekly` run
 folder without `coordination.json` shows the checker as not checked. A failed `lane brief`
 or checker run is unknown and makes the exit code 1.
 
+`eod` also reports how many coordinator-folder commits are ahead of the current branch's
+local upstream ref, or `no upstream`. It does not fetch, commit or push. A missing local
+upstream ref or failed Git read is unknown and makes the exit code 1.
+
 `audit` is the weekly drift check. Each row names `file:line`, the check and the owning
 coordinator (folder name with `-local` → `-coord`): `pointer` and `copy` (the overlay points
 at `base-rules.md` and `lane-rules.md` and holds no copied base sentence), `stale-fact`

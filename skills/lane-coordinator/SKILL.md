@@ -144,7 +144,9 @@ run it unasked); mark stale outcome rows by hand; then give the status reply.
 **End of day:** drift check and fix STATE; disk check per [morning.md](references/morning.md);
 the step-back paragraph; stop/resume lines for overnight lanes; tomorrow's first actions on
 top; then bring STATE within its word budget (drift check `Budgets`) while applying the bundled
-closure procedure where it applies; stamp `Last end of day: <date time>`.
+closure procedure where it applies; stamp `Last end of day: <date time>`. If the folder is
+a Git repo, commit STATE and the other coordination changes, then push only to a remote
+whose push destinations are confirmed private; otherwise skip the push and say why.
 
 **Weekly:** re-try each outcome row or leave it stale with a reason; list decisions deferred
 more than two weeks ago and ask whether each still holds; disk check; check STATE trimming,
