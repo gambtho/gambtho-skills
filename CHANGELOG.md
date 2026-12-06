@@ -3,6 +3,11 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.9] - 2026-12-06
+
+- A reply the owner types into a lane's pane answers its question card without a receipt,
+  decision-log entry, hash or reconfirmation. Coordinator answer limits are unchanged.
+
 ## [0.3.8] - 2026-12-03
 
 - Lanes proceed without asking for steps their prompt already authorizes and accept the
