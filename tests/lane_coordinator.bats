@@ -233,17 +233,18 @@ PY
   }
 }
 
-@test "ready reply template starts with the action and its owner, not a verdict" {
+@test "report reply leads with one verified owner ask or the outcome or coordinator's next step" {
   run python3 - "$SKILL_DIR/SKILL.md" <<'PY'
 from pathlib import Path
 import sys
 
 text = Path(sys.argv[1]).read_text()
 reports = text.split("## Handling a report\n", 1)[1].split("\n## ", 1)[0]
-reply = reports.split("**Reply**", 1)[1].split("\n4.", 1)[0]
-assert "action and owner first" in reply
-assert "re-observed now" in " ".join(reply.split())
-assert "one batched instruction" in " ".join(reply.split())
+reply = " ".join(reports.split("**Reply.**", 1)[1].split("\n4.", 1)[0].split())
+for phrase in ("one verified action or decision, who owns it and where to take it",
+               "outcome or the coordinator's next step, with no owner ask",
+               "re-observed now", "keep any choice keys", "one batched instruction"):
+    assert phrase in reply, phrase
 PY
   [ "$status" -eq 0 ]
 }
@@ -882,7 +883,7 @@ assert "--note" not in command
 assert "held instructions are delivered through `lane instruct`" in common
 assert "read only notes its prompt names" not in common
 
-reply = main.split("3. **Reply**")[1].split("4. Use")[0]
+reply = main.split("3. **Reply.**")[1].split("4. Use")[0]
 assert "evidence re-observed now" in reply
 assert "re-observed now, not copied from an earlier message" in main
 PY
