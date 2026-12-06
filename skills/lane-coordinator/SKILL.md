@@ -99,10 +99,11 @@ question cards, task closure and archive order. Add the project's policy here:
    Record the pending try, owner and next try date separately from the allowed status values.
 2. Apply [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)
    for tested head, CI revision, size, overlaps and merge order.
-3. **Reply** with the action and owner first, then evidence re-observed now, not copied
-   from an earlier message, one recommendation and one batched instruction. Push a new
-   human action once per lane state change through the [harness tool](references/harness-notes.md)
-   and record it in STATE.
+3. **Reply.** For an owner gate, lead with the one verified action or decision, who owns it
+   and where to take it. Otherwise lead with the outcome or the coordinator's next step, with no owner ask.
+   Give evidence re-observed now, not copied from an earlier message. For a gate, keep any choice keys,
+   one recommendation and one batched instruction. Push a new human action once per lane state change
+   through the [harness tool](references/harness-notes.md) and record it in STATE.
 4. Use [covered answers](references/covered-answers.md) to cite existing authority, not grant
    new approval. Anything unclear goes to the human. Read report
    `Candidate learnings`, record accepted ones, commit and push the private store, and note the

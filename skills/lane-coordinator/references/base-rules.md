@@ -50,6 +50,8 @@ in [lane-rules.md](lane-rules.md).
   threads—check that you have write permission there.
 - Before a setup command, a UI step or a limit you state as fact, check it (code, docs or a
   run on the target). Otherwise say it's a guess.
+- When the owner must do actions in order, give one numbered action per step. Leave single answers,
+  option sets, card choices and evidence in their existing shape.
 
 ## Writing prompts and starting lanes
 

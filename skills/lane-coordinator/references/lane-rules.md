@@ -122,7 +122,9 @@ reviewed against the whole change, not only the delta.
   tool-generated temporary changes. Save the pre-run bytes/hash; confirm no unrelated edits, restore only generated
   changes and verify the original hash. No arbitrary resource/config changes or test bypasses.
 - Never delete a token or credential file the human saved; remove only credentials your lane created.
-- Return one consolidated report or ONE batched real blocker. A red required check is `blocked`; say why.
+- Return one consolidated report or ONE batched real blocker. A red required check is `blocked`.
+  List passed checks separately from the required failure. Name the failed check and what you observed.
+  Say `cause unknown` unless you verified the cause. Name the next diagnostic check and who will run it.
   CI green at the PR head is required before ready.
 - A report has a **Security concerns** line (or `none`) for anything you noticed outside your scope.
 - So `lane status` shows the readiness checks, a task started by `lane` whose finished work has a PR also writes

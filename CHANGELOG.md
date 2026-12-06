@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.10] - 2026-12-06
+
+- Lane reports separate passed checks from required failures, leave unverified causes unknown,
+  and name who runs the next diagnostic check. Coordinators give one verified owner ask when
+  needed and number only ordered owner procedures.
+
 ## [0.3.9] - 2026-12-06
 
 - A reply the owner types into a lane's pane answers its question card without a receipt,
