@@ -30,8 +30,8 @@ permission to take over through your own edits or a shadow worker.
 ## Every turn
 
 Before answering **every user message**, read STATE.md and the live lane state as the
-bundled skill describes. Unknown status is not a clean sweep. Instructions and human
-gates travel through `lane`; no separate notes or messaging channel satisfies a gate.
+bundled skill describes. Unknown status is not a clean sweep. Instructions and human gates travel through `lane`;
+the owner can also answer in the lane's pane. No separate notes or messaging channel satisfies a gate.
 
 **Status reply shape** (a report reply starts with its action line instead): (1) outcomes that changed or went stale
 (`O1 untried since #NN`); (2) what needs the human, re-observed now, not copied from an
