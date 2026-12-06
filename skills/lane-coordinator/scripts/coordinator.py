@@ -1092,6 +1092,36 @@ def friction_lines(root: pathlib.Path, today: dt.date) -> list[str]:
     return out or ['none open']
 
 
+def coordinator_git_line(root: pathlib.Path) -> tuple[str, bool]:
+    """Count commits against the local upstream without fetching or changing refs."""
+    env = {**git_environment(), 'GIT_NO_LAZY_FETCH': '1'}
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        # Only inspect this folder's Git metadata, not an enclosing repository.
+        return subprocess.run(['git', '--git-dir=.git', *args], cwd=root,
+                              capture_output=True, text=True, errors='replace', timeout=TIMEOUT,
+                              stdin=subprocess.DEVNULL, env=env, check=False)
+
+    try:
+        try:
+            (root / '.git').lstat()
+        except FileNotFoundError:
+            return 'not checked: coordinator folder is not a Git worktree', True
+        branches = git('for-each-ref', '--format=%(HEAD) %(upstream)', 'refs/heads/')
+        if branches.returncode != 0:
+            return 'unknown: could not read the coordinator Git branches', False
+        upstream = next((line[2:] for line in branches.stdout.splitlines() if line.startswith('* ')), '')
+        if not upstream:
+            return 'no upstream', True
+        count = git('rev-list', '--count', '@{upstream}..HEAD', '--')
+        ahead = count.stdout.strip()
+        if count.returncode == 0 and ahead.isdecimal():
+            return f'{ahead} unpushed commit{"" if ahead == "1" else "s"} (against local upstream)', True
+        return 'unknown: could not count commits against the local upstream', False
+    except (OSError, subprocess.TimeoutExpired):
+        return 'unknown: could not read coordinator Git history', False
+
+
 def routine(args, mode: str) -> int:
     root = args.root
     if not root.is_dir():
@@ -1112,6 +1142,11 @@ def routine(args, mode: str) -> int:
     text, confirmed = run_checker(root, mode)
     out.append(text)
     ok = ok and confirmed
+    if mode == 'eod':
+        out.append('\n## Coordinator Git')
+        line, confirmed = coordinator_git_line(root)
+        out.append(line)
+        ok = ok and confirmed
     out.append('\n## Disk')
     out.append(fleet['error'] or disk_line(root, fleet))
     out.append('\n## Open asks in STATE (re-checked live)')
@@ -1178,8 +1213,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument('--previous', type=pathlib.Path, help="last week's --json-out, to mark repeat rows")
 
     for name, text in (('morning', 'lane brief, morning.py sweep, disk, open asks'),
-                       ('eod', 'as morning, with morning.py --check --no-save'),
-                       ('weekly', 'as eod, plus audit and friction lines')):
+                       ('eod', 'morning.py --check --no-save, plus coordinator Git status'),
+                       ('weekly', 'morning.py --check --no-save, plus audit and friction lines')):
         p = sub.add_parser(name, help=text)
         common(p)
         p.add_argument('--project', action='append', help='lane project for `lane brief` (repeatable)')

@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.11] - 2026-12-06
+
+- End of day commits coordination changes and pushes only to a confirmed private
+  remote. `coordinator.py eod` reports unpushed commits against the local upstream
+  without fetching or pushing.
+
 ## [0.3.10] - 2026-12-06
 
 - Lane reports separate passed checks from required failures, leave unverified causes unknown,

@@ -422,6 +422,38 @@ class RoutineTests(Base):
         self.assertIn('- example: unknown (lane brief failed', result.stdout)
         self.assertIn('no floor', result.stdout)
 
+    def test_eod_reports_unpushed_commits_from_local_upstream(self):
+        root = self.dir / 'clean-local'
+
+        def git(*args):
+            return subprocess.check_output(['git', '-c', 'commit.gpgsign=false', '-c',
+                                            'core.hooksPath=/dev/null', *args], cwd=root,
+                                           env=GIT_ENV, text=True).strip()
+
+        git('init', '-q', '-b', 'main')
+        git('commit', '-q', '--allow-empty', '-m', 'upstream tip')
+        git('commit', '-q', '--allow-empty', '-m', 'local change 1')
+        git('commit', '-q', '--allow-empty', '-m', 'local change 2')
+        args = ('eod', '--root', 'clean-local')
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('no upstream', result.stdout)
+
+        git('remote', 'add', 'origin', str(self.tmp / 'unreachable.git'))
+        upstream = 'refs/remotes/origin/main'
+        git('update-ref', upstream, 'HEAD~2')
+        git('branch', '--set-upstream-to=origin/main')
+        before = git('show-ref')
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('2 unpushed commits', result.stdout)
+        self.assertEqual(git('show-ref'), before)
+
+        git('update-ref', '-d', upstream)
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('unknown: could not count commits against the local upstream', result.stdout)
+
     def test_unreachable_machine_is_reported(self):
         self.respond({'lane brief example': self.brief(exit_code=1, uncertain=True, unreachable=['worker-b'])})
         result = self.run_script('morning', '--root', 'clean-local', '--project', 'example')
