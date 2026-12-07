@@ -134,10 +134,10 @@ budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [share
 grant no authority, and a failed check is **unknown**, never clean.
 
 **Coordinate:** keep `scripts/coordinator.py watch --by <coordinator-id>` running as the
-base rule requires. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING;
-if **Plans in flight** is missing, create it and recover open plans from approved sources.
-Run the pick-up test and repair STATE if it fails. If the drift report is missing, older
-than the last STATE commit or about 18 hours old, run the drift check. Run the morning
+base rule requires. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.
+Create **Plans in flight** if missing; add any missing rows for approved, unfinished plans
+from their approved sources. Run the pick-up test and repair STATE if it fails. If the drift report
+is missing, older than the last STATE commit or about 18 hours old, run the drift check. Run the morning
 sweep; flag `weekly <project>` if `Last weekly pass:` is missing or over 7 days old (don't
 run it unasked); mark stale outcome rows by hand; then give the status reply.
 

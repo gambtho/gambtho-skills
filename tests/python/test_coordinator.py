@@ -89,14 +89,23 @@ class AuditTests(Base):
         code, doc = self.audit('clean-local')
         self.assertEqual((code, doc['rows']), (0, []))
 
-    def test_audit_flags_plans_mentioned_without_a_section(self):
+    def test_audit_requires_the_plans_section_heading(self):
         state = self.dir / 'clean-local/STATE.md'
-        state.write_text(state.read_text().replace('## Plans in flight (required)', 'Plans in flight'))
+        original = state.read_text()
+        for replacement in ('Plans in flight', '## Plans in flight archive'):
+            with self.subTest(replacement=replacement):
+                state.write_text(original.replace('## Plans in flight (required)', replacement))
+                code, doc = self.audit('clean-local')
+                self.assertEqual(code, 1)
+                [row] = doc['rows']
+                self.assertEqual(row['check'], 'state-shape')
+                self.assertEqual(row['detail'], 'missing sections: Plans in flight')
+
+    def test_audit_accepts_plans_heading_without_required_label(self):
+        state = self.dir / 'clean-local/STATE.md'
+        state.write_text(state.read_text().replace('## Plans in flight (required)', '## Plans in flight'))
         code, doc = self.audit('clean-local')
-        self.assertEqual(code, 1)
-        [row] = doc['rows']
-        self.assertEqual(row['check'], 'state-shape')
-        self.assertEqual(row['detail'], 'missing sections: Plans in flight')
+        self.assertEqual((code, doc['rows']), (0, []))
 
     def test_audit_reads_canonical_legacy_and_mixed_archive_history(self):
         root = self.dir / 'clean-local'
