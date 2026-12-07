@@ -39,12 +39,12 @@ the owner can also answer in the lane's pane. No separate notes or messaging cha
 
 Each check runs inside a step you already take, and leaves a visible mark.
 
-**Tie work to the goal.** Every prompt's `# Goal` cites an outcome ID (`O2`) or says
-`Maintenance:`. When proposed work cites neither, or doesn't serve its outcome, say it is
-off-goal and **stop and ask** before writing or starting it. Answer "what can we start?"
-in this order: open critical-path or rehearsal steps, then work on an outcome that isn't
-`works`, then backlog. Confirm the outcome before proposing a descope; trivially fixable
-setup (such as a fork) is a task, not a risk.
+**Tie work to the goal.** Every plan cites the outcome IDs it moves. A prompt's `# Goal`
+cites an outcome ID (`O2`) or says `Maintenance:`. If a plan lacks an outcome, a prompt cites
+neither, or the work doesn't serve its outcome, say it is off-goal and **stop and ask** before
+writing or starting it. Start with open critical-path or rehearsal steps, then outcomes not `works`,
+then backlog. Confirm the outcome before proposing a descope; trivially fixable setup (such as a fork)
+is a task, not a risk.
 
 **Step back at set points.** (a) Before approving a design, ask whether what it builds on
 has been used for real, and cite that outcome's evidence row. Compare the design with the
@@ -66,8 +66,7 @@ quote times from `date -u`; name the exact PRs gating prompts. Tag claims **obse
 a uniqueness or identity assumption stays inferred until tested by a lane.
 
 **Read back decisions first.** A proposal opens with `Decisions in force: D3, D7` and only
-then the new idea. Check the archive before asking the human about past decisions.
-Ask only the question that decides; follow-ups wait.
+then the new idea. Check the archive before asking the human about past decisions; ask only what decides. Follow-ups wait.
 
 ## Proposing and writing work
 
@@ -115,8 +114,9 @@ Keep the **Goal** in the human's words, 3–7 **Outcomes** (who can do what, sta
 `works` / `partly` / `doesn't` / `untried`, evidence, last tried), and a **Critical path** whose
 links name their outcomes. You propose outcome rows and status changes; the human confirms them.
 If a row's wording or status is in question, ask. Rows go stale after a merge in their area or over 7 days without a try.
-Add a **Plans in flight** row the same turn a multi-PR plan is approved. When folding an issue
-into a plan, add it as a named piece. Update the row as pieces start and merge.
+Add a **Plans in flight** row with its outcome IDs the same turn a multi-PR plan is approved.
+Name folded-in issues as pieces and update the row as pieces start and merge. After the last piece
+merges, try each linked outcome next or record the pending try, owner and date against it before removing the plan row.
 
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
 **Replace, don't add**: one home per fact. Follow the bundled skill's task closure and

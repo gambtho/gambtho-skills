@@ -53,13 +53,16 @@ each decision's scope; do not make route-specific dependencies global.
 
 Keep this table even when empty; never trim or archive it at end of day. Keep one row
 per approved multi-PR plan until its last piece merges or the human drops the plan.
+Cite the IDs of the Outcomes rows it moves. A plan without an outcome is off-goal:
+stop and ask the human. When the last piece merges, try each linked outcome next or
+record the pending try, owner and date against it before removing the plan row.
 Link to the approved plan and keep its pieces named and ordered at the source, including
 issues folded into the plan. Name the first piece not yet started, or use `none unstarted`
 if all remaining pieces are in progress.
 
-| Plan | Source | Done | In progress | Next unstarted |
-|---|---|---|---|---|
-| <plan name> | <approved plan link> | <merged piece names or PR links> | <active piece names or PR links> | <piece name and link, or none unstarted> |
+| Plan | Source | Outcome | Done | In progress | Next unstarted |
+|---|---|---|---|---|---|
+| <plan name> | <approved plan link> | <outcome IDs, e.g., O1, O2> | <merged piece names or PR links> | <active piece names or PR links> | <piece name and link, or none unstarted> |
 
 ## Open lanes
 

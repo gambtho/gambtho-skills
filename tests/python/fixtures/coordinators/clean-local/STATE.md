@@ -16,8 +16,8 @@ Last updated: 2026-11-28. Last lane number used: **W12**.
 
 ## Plans in flight (required)
 
-| Plan | Source | Done | In progress | Next unstarted |
-|---|---|---|---|---|
+| Plan | Source | Outcome | Done | In progress | Next unstarted |
+|---|---|---|---|---|---|
 
 ## Open lanes
 
