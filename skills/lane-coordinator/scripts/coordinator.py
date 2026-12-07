@@ -38,6 +38,7 @@ LAUNCH = re.compile(r'\blane\s+(?:--host\s+\S+\s+)?start\s')
 PROMPT_NAME = re.compile(r'^(?:[A-Za-z]+(?:-[a-z]+)?-?\d+|\d+)(?:[-.].*)?\.md$')
 PROMPT_HEADINGS = ('# Goal', '# Scope', '# Done when', '# Report location')
 STATE_SECTIONS = ('Goal', 'Outcomes', 'Critical path', 'Open lanes', 'Needs the human', 'Decisions in force')
+PLANS_HEADINGS = {'## Plans in flight', '## Plans in flight (required)'}
 OVERLAY_FILES = ('AGENTS.md', 'COORDINATION.md', 'lanes/COMMON-RULES.md')
 SIMILAR = 0.85
 MIN_WORDS = 8
@@ -370,6 +371,8 @@ class Audit:
             headings = [line for line in state.splitlines() if re.match(r'^#{1,3}\s', line) or line.startswith('**Goal')]
             missing = [name for name in STATE_SECTIONS
                        if not any(name.lower() in heading.lower() for heading in headings)]
+            if PLANS_HEADINGS.isdisjoint(heading.rstrip() for heading in headings):
+                missing.append('Plans in flight')
             if missing:
                 self.add(rel(state_path), 1, 'state-shape', owner, 'missing sections: ' + ', '.join(missing),
                          key=','.join(missing))

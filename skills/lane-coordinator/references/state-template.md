@@ -18,9 +18,10 @@ bundled coordinator's task closure, `STATE-archive.md` and cleanup procedure; ex
 `CLOSED-*.md` files are read-only legacy history and are never new destinations. Task
 closure does not accept an outcome: record untried outcomes separately with their owner and
 next try. Keep STATE within its word budget (1,600 words unless the overlay sets less; the
-drift check counts it): open lanes, outcomes, decisions in force, needs and next steps.
-A decision still in force never moves to the archive. Propose an exact deletion list with
-sizes for bulky outputs and require approval of that list before deletion. Unknown safety or
+drift check counts it): open lanes, outcomes, plans in flight, decisions in force, needs
+and next steps. Never trim Plans in flight. A decision still in force never moves to the archive.
+Propose an exact deletion list with sizes for bulky outputs and require approval of that list
+before deletion. Unknown safety or
 size is not deletion-ready. The bundled skill owns cleanup order; applying a cleanup plan can
 remove a worktree, so the project's deletion authority still applies. Pick-up test: a fresh
 session can state the goal, each outcome's status and the human's next
@@ -47,6 +48,21 @@ each decision's scope; do not make route-specific dependencies global.
 1. <step link> — O<n> — <owner lane or person> — <state>
 2. <step link> — O<n> — **unowned** — <state> ← raise this first
 3. <step link> — O<n> — rehearsal — <owner> — <state>
+
+## Plans in flight (required)
+
+Keep this table even when empty; never trim or archive it at end of day. Keep one row
+per approved multi-PR plan until its last piece merges or the human drops the plan.
+Cite the IDs of the Outcomes rows it moves. A plan without an outcome is off-goal:
+stop and ask the human. When the last piece merges, try each linked outcome next or
+record the pending try, owner and date against it before removing the plan row.
+Link to the approved plan and keep its pieces named and ordered at the source, including
+issues folded into the plan. Name the first piece not yet started, or use `none unstarted`
+if all remaining pieces are in progress.
+
+| Plan | Source | Outcome | Done | In progress | Next unstarted |
+|---|---|---|---|---|---|
+| <plan name> | <approved plan link> | <outcome IDs, e.g., O1, O2> | <merged piece names or PR links> | <active piece names or PR links> | <piece name and link, or none unstarted> |
 
 ## Open lanes
 
