@@ -37,7 +37,8 @@ UNTIL = re.compile(r'\buntil\s+(?:(\d{4})-)?(\d{1,2})-(\d{1,2})\b', re.I)
 LAUNCH = re.compile(r'\blane\s+(?:--host\s+\S+\s+)?start\s')
 PROMPT_NAME = re.compile(r'^(?:[A-Za-z]+(?:-[a-z]+)?-?\d+|\d+)(?:[-.].*)?\.md$')
 PROMPT_HEADINGS = ('# Goal', '# Scope', '# Done when', '# Report location')
-STATE_SECTIONS = ('Goal', 'Outcomes', 'Critical path', 'Open lanes', 'Needs the human', 'Decisions in force')
+STATE_SECTIONS = ('Goal', 'Outcomes', 'Critical path', 'Plans in flight', 'Open lanes',
+                  'Needs the human', 'Decisions in force')
 OVERLAY_FILES = ('AGENTS.md', 'COORDINATION.md', 'lanes/COMMON-RULES.md')
 SIMILAR = 0.85
 MIN_WORDS = 8

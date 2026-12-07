@@ -89,6 +89,15 @@ class AuditTests(Base):
         code, doc = self.audit('clean-local')
         self.assertEqual((code, doc['rows']), (0, []))
 
+    def test_audit_flags_plans_mentioned_without_a_section(self):
+        state = self.dir / 'clean-local/STATE.md'
+        state.write_text(state.read_text().replace('## Plans in flight (required)', 'Plans in flight'))
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        [row] = doc['rows']
+        self.assertEqual(row['check'], 'state-shape')
+        self.assertEqual(row['detail'], 'missing sections: Plans in flight')
+
     def test_audit_reads_canonical_legacy_and_mixed_archive_history(self):
         root = self.dir / 'clean-local'
         for names in (('STATE-archive.md',), ('CLOSED-2026-11.md',),

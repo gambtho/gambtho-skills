@@ -14,6 +14,11 @@ Last updated: 2026-11-28. Last lane number used: **W12**.
 
 1. W12 — O1 — W12 — active
 
+## Plans in flight (required)
+
+| Plan | Source | Done | In progress | Next unstarted |
+|---|---|---|---|---|
+
 ## Open lanes
 
 | Lane | What / report | State | Next actor and action | Launch |

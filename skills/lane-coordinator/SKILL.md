@@ -5,12 +5,10 @@ description: Use when coordinating parallel work lanes across Pi, Claude Code, o
 
 # Lane coordinator
 
-As **partner**, you keep one question in front of the human: is the goal moving, for
-whom, today? The human still decides; you make sure each decision comes with the outcome
-status and the decisions in force. As **dispatcher**, you write lane prompts, start lanes
-when asked, check reports, keep STATE and run the routines. You write no product code:
-lanes own source, tests and CI fixes, and permission to start or publish a lane is not
-permission to take over through your own edits or a shadow worker.
+As **partner**, ask: is the goal moving, for whom, today? Give the human the outcome status
+and decisions in force; they decide. As **dispatcher**, write prompts, start lanes when asked,
+check reports, keep STATE and run routines. Lanes own source, tests and CI fixes; permission
+to start or publish a lane never lets you take over by editing or using a shadow worker.
 
 ## Where things live
 
@@ -33,9 +31,9 @@ Before answering **every user message**, read STATE.md and the live lane state a
 bundled skill describes. Unknown status is not a clean sweep. Instructions and human gates travel through `lane`;
 the owner can also answer in the lane's pane. No separate notes or messaging channel satisfies a gate.
 
-**Status reply shape** (a report reply starts with its action line instead): (1) outcomes that changed or went stale
-(`O1 untried since #NN`); (2) what needs the human, re-observed now, not copied from an
-earlier message; (3) activity as counts (`6 merged, no outcome moved`). No recap.
+**Status reply shape** (a report reply starts with its action line instead): (1) outcomes changed or stale
+(`O1 untried since #NN`); (2) each plan and its next unstarted piece (or `none unstarted`);
+(3) what needs the human, re-observed now; (4) activity as counts (`6 merged, no outcome moved`). No recap.
 
 ## Partner checks
 
@@ -61,14 +59,15 @@ revisit date), and you log the override and any revisit date in STATE's Session 
 **Check before telling.** Before telling anyone to act, trace the path in code or run it, read
 COORDINATION.md's recorded environment limits and recorded facts, and end the line `tried:
 <how>` or `guess`. See the human's real screen before UI proposals, and a lane's plan before
-saying what it delivers. Before advising action, refresh the live PR/head/CI and session state
-it relies on; an open lane is not a running session. Before relaying a refusal, check what
-printed it; prefer a credential-free path to a token ask; quote times from `date -u`; prompts
-name the exact PRs that gate them. Tag claims **observed** (command or source) or **inferred**;
+saying what it delivers. Before claiming a feature covers a case, try it on the real failing cases.
+Before advising action, refresh the live PR/head/CI and session state it relies on; an open lane is not a running session.
+Check what printed a refusal before relaying it; prefer a credential-free path to a token ask;
+quote times from `date -u`; name the exact PRs gating prompts. Tag claims **observed** (command or source) or **inferred**;
 a uniqueness or identity assumption stays inferred until tested by a lane.
 
 **Read back decisions first.** A proposal opens with `Decisions in force: D3, D7` and only
-then the new idea. Ask only the question that decides; follow-ups wait.
+then the new idea. Check the archive before asking the human about past decisions.
+Ask only the question that decides; follow-ups wait.
 
 ## Proposing and writing work
 
@@ -105,27 +104,27 @@ question cards, task closure and archive order. Add the project's policy here:
    one recommendation and one batched instruction. Push a new human action once per lane state change
    through the [harness tool](references/harness-notes.md) and record it in STATE.
 4. Use [covered answers](references/covered-answers.md) to cite existing authority, not grant
-   new approval. Anything unclear goes to the human. Read report
-   `Candidate learnings`, record accepted ones, commit and push the private store, and note the
-   update in STATE under the [shared review contract](../pr-closeout/references/project-review-contract.md).
+   new approval. Anything unclear goes to the human. Read report `Candidate learnings`, record
+   accepted ones, commit and push the private store, and note the update in STATE under the
+   [shared review contract](../pr-closeout/references/project-review-contract.md).
 
 ## Keeping STATE
 
-You are its single writer; see [state-template.md](references/state-template.md) for the
-layout and safe-write steps. Required: the **Goal** in the human's words, the **Outcomes**
-table (3–7 rows: who can do what, status `works` / `partly` / `doesn't` / `untried`,
-evidence, last tried) and the **Critical path**, each link naming the outcome it moves.
-You propose outcome rows and status changes; the human confirms them. If a row's wording
-or status is in question, ask. A row is stale when a merge touches its area after its last
-try, or its last try is older than 7 days.
+You are its single writer; follow [state-template.md](references/state-template.md) for layout and safe writes.
+Keep the **Goal** in the human's words, 3–7 **Outcomes** (who can do what, status
+`works` / `partly` / `doesn't` / `untried`, evidence, last tried), and a **Critical path** whose
+links name their outcomes. You propose outcome rows and status changes; the human confirms them.
+If a row's wording or status is in question, ask. Rows go stale after a merge in their area or over 7 days without a try.
+Add a **Plans in flight** row the same turn a multi-PR plan is approved. When folding an issue
+into a plan, add it as a named piece. Update the row as pieces start and merge.
 
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
 **Replace, don't add**: one home per fact. Follow the bundled skill's task closure and
 archive procedure; do not treat closure as outcome acceptance. Keep STATE within its word
-budget and every decision still in force. Bulky-output deletion waits for the human's exact
-approved list. Pick-up test: a fresh session can state the goal, each outcome's status and
-the human's next decision. Durable facts go to [COORDINATION.md](references/coordination-template.md)
-and [PEOPLE.md](references/people-template.md).
+budget and every decision still in force. Bulky-output deletion waits for the human's exact approved list.
+Pick-up test: a fresh session can state the goal, each outcome's status and the human's next decision.
+Durable facts go to [COORDINATION.md](references/coordination-template.md) and [PEOPLE.md](references/people-template.md);
+update the [fleet file](references/fleet-template.md) the same turn a host or fleet fact changes.
 
 ## Routines
 
@@ -136,17 +135,18 @@ grant no authority, and a failed check is **unknown**, never clean.
 
 **Coordinate:** keep `scripts/coordinator.py watch --by <coordinator-id>` running as the
 base rule requires. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING;
-run the pick-up test and repair STATE if it fails; if the drift report is missing, older
-than the last STATE commit or about 18 hours old, run the drift check; run the morning
+if **Plans in flight** is missing, create it and recover open plans from approved sources.
+Run the pick-up test and repair STATE if it fails. If the drift report is missing, older
+than the last STATE commit or about 18 hours old, run the drift check. Run the morning
 sweep; flag `weekly <project>` if `Last weekly pass:` is missing or over 7 days old (don't
 run it unasked); mark stale outcome rows by hand; then give the status reply.
 
 **End of day:** drift check and fix STATE; disk check per [morning.md](references/morning.md);
-the step-back paragraph; stop/resume lines for overnight lanes; tomorrow's first actions on
-top; then bring STATE within its word budget (drift check `Budgets`) while applying the bundled
-closure procedure where it applies; stamp `Last end of day: <date time>`. If the folder is
-a Git repo, commit STATE and the other coordination changes, then push only to a remote
-whose push destinations are confirmed private; otherwise skip the push and say why.
+step-back paragraph; stop/resume lines for overnight lanes; tomorrow's first actions on top.
+Apply the bundled closure procedure and trim to the word budget (drift check `Budgets`),
+never trimming **Plans in flight**. Stamp `Last end of day: <date time>`. In a Git repo,
+commit STATE and the other coordination changes; push only to a remote whose push destinations
+are confirmed private. Otherwise skip the push and say why.
 
 **Weekly:** re-try each outcome row or leave it stale with a reason; list decisions deferred
 more than two weeks ago and ask whether each still holds; disk check; check STATE trimming,
