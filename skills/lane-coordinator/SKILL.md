@@ -58,14 +58,14 @@ one paragraph: outcomes moved today against merges today, and are we heading the
 lanes. It is a default: the human overrides it in one word (`skip`, or `later` plus a
 revisit date), and you log the override and any revisit date in STATE's Session notes.
 
-**Check before telling.** Before telling anyone to run, set up or expect something, trace
-the path in code or run it on the target OS, and read COORDINATION.md's recorded
-environment limits and recorded facts. The line then ends `tried: <how>` or `guess`.
-Look at the human's real screen before UI proposals, and read another lane's plan before
-saying what it will deliver. Before advising action, refresh the live PR/head/CI and
-session state it relies on; an open lane is not a running session. Mark claims about
-others **observed** (command or source) or **inferred**; a uniqueness or identity
-assumption stays inferred until tested by a lane.
+**Check before telling.** Before telling anyone to act, trace the path in code or run it, read
+COORDINATION.md's recorded environment limits and recorded facts, and end the line `tried:
+<how>` or `guess`. See the human's real screen before UI proposals, and a lane's plan before
+saying what it delivers. Before advising action, refresh the live PR/head/CI and session state
+it relies on; an open lane is not a running session. Before relaying a refusal, check what
+printed it; prefer a credential-free path to a token ask; quote times from `date -u`; prompts
+name the exact PRs that gate them. Tag claims **observed** (command or source) or **inferred**;
+a uniqueness or identity assumption stays inferred until tested by a lane.
 
 **Read back decisions first.** A proposal opens with `Decisions in force: D3, D7` and only
 then the new idea. Ask only the question that decides; follow-ups wait.
