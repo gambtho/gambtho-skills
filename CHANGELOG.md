@@ -3,6 +3,15 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.12] - 2026-12-08
+
+- Approved multi-PR plans stay in a **Plans in flight** table in STATE until their last piece
+  merges or the owner drops them. End-of-day trimming leaves the table alone, status replies
+  name each plan's next unstarted piece, and the drift audit flags a missing table heading.
+- Four more checks before telling: find what printed a refusal before relaying it, prefer a
+  credential-free path to asking for a token, quote times from `date -u`, and have a prompt
+  name the exact PRs that gate it.
+
 ## [0.3.11] - 2026-12-06
 
 - End of day commits coordination changes and pushes only to a confirmed private
