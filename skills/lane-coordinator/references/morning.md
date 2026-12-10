@@ -35,8 +35,8 @@ words against 1,600 or the overlay's lower `STATE budget:`), `prompt-shape` (lan
 inside a Git repository use their last commit date; a prompt with no commit is treated as
 current, while prompts outside a repository use mtime. Prompts in the last 7 days have `# Goal`, `# Scope`, `# Done when`, `# Report
 location` in order; `--prompt-days` widens this window), `launch-line`
-(`--creation-id`, `--label <prefix><n>`, `--by <project>-coord`; angle-bracket placeholders
-are templates and do not count as real values),
+(new starts require `--creation-id`, `--label <prefix><n>`, `--by <project>-coord`;
+angle-bracket placeholders are templates; `--lookup` and `--withdraw` are follow-ups),
 `friction-age` (open line older than 14 days), `friction-format`, `temp-rule` (an `until
 <date>` that has passed, also in the fleet file) and `lane-review` (with
 `--lane-review-repo`: a "lane review" PR open more than 7 days). Exit 1 means rows were

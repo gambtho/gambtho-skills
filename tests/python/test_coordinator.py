@@ -420,6 +420,21 @@ class AuditTests(Base):
         code, doc = self.audit('clean-local')
         self.assertEqual((code, doc['rows']), (0, []))
 
+    def test_launch_line_checks_starts_but_not_lookup_or_withdraw(self):
+        state = self.dir / 'clean-local/STATE.md'
+        text = state.read_text().rstrip()
+        state.write_text(text + '\n'
+                         'Lookup: `lane start --lookup example-12`\n'
+                         'Remote lookup: `lane --host worker-a start example-12 --lookup --json`\n'
+                         'Withdraw: `lane start example-12 --withdraw`\n'
+                         'Launch: `lane start example-12 --creation-id abc --by clean-coord`; '
+                         'verify with `lane start --lookup example-12`\n')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        [row] = doc['rows']
+        self.assertEqual((row['check'], row['line'], row['detail']),
+                         ('launch-line', len(text.splitlines()) + 4, 'no `--label`'))
+
     def test_temporary_rule_dates_roll_over_the_year(self):
         agents = self.dir / 'clean-local/AGENTS.md'
         agents.write_text(agents.read_text() + '- Lanes stay small until 12-20.\n')

@@ -320,16 +320,34 @@ def logical_lines(text: str):
         yield start, ' '.join(parts)
 
 
+def shell_words(text: str, start: int):
+    while token := SHELL_WORD.match(text, start):
+        word = token[1]
+        yield (word[1:-1] if word[0] in ('"', "'") and word[0] == word[-1] else word), token.end()
+        start = token.end()
+
+
 def shell_invocations(text: str):
     for match in LANE_TOKEN.finditer(text):
-        words = []
-        end = match.end()
-        while token := SHELL_WORD.match(text, end):
-            word = token[1]
-            words.append(word[1:-1] if word[0] in ('"', "'") and word[0] == word[-1] else word)
-            end = token.end()
+        words = [word for word, _ in shell_words(text, match.end())]
         if words:
             yield words
+
+
+def launch_arguments(line: str):
+    """Yield each new start's arguments, excluding follow-ups on existing launches."""
+    for start in LAUNCH.finditer(line):
+        end = start.end()
+        for word, end in shell_words(line, end):
+            if word == '--':
+                break
+            if word in ('--lookup', '--withdraw'):
+                break
+        else:
+            yield line[start.end():end]
+            continue
+        if word == '--':
+            yield line[start.end():end]
 
 
 def invocations(text: str, kind: str):
@@ -611,26 +629,27 @@ class Audit:
         prefix = lane_prefix(root)
         for name in ('STATE.md', 'COORDINATION.md', 'AGENTS.md'):
             text = scanned.get(name)
-            for number, line in enumerate((text or '').splitlines(), 1):
-                if not LAUNCH.search(line) or HISTORY.search(line):
+            for number, line in logical_lines(text or ''):
+                if HISTORY.search(line):
                     continue
-                problems = []
-                if '--creation-id' not in line:
-                    problems.append('no `--creation-id`')
-                label_value = re.search(r'--label[\s=]+"?([^"\s`]+)', line)
-                pattern = rf'{re.escape(prefix)}\d+' if prefix else r'[A-Za-z][A-Za-z-]*\d+'
-                if not label_value:
-                    problems.append('no `--label`')
-                elif not is_placeholder(label_value[1]) and not re.fullmatch(pattern, label_value[1]):
-                    problems.append(f'`--label {label_value[1]}` is not <prefix><n>' + (f' ({prefix}<n>)' if prefix else ''))
-                by = re.search(r'--by[\s=]+"?([^"\s`]+)', line)
-                if not by:
-                    problems.append('no `--by`')
-                elif not is_placeholder(by[1]) and by[1] != f'{project}-coord':
-                    problems.append(f'`--by {by[1]}` is not `{project}-coord`')
-                if problems:
-                    self.add(f'{label}/{name}', number, 'launch-line', owner, '; '.join(problems),
-                             key=normalize(line))
+                for launch in launch_arguments(line):
+                    problems = []
+                    if '--creation-id' not in launch:
+                        problems.append('no `--creation-id`')
+                    label_value = re.search(r'--label[\s=]+"?([^"\s`]+)', launch)
+                    pattern = rf'{re.escape(prefix)}\d+' if prefix else r'[A-Za-z][A-Za-z-]*\d+'
+                    if not label_value:
+                        problems.append('no `--label`')
+                    elif not is_placeholder(label_value[1]) and not re.fullmatch(pattern, label_value[1]):
+                        problems.append(f'`--label {label_value[1]}` is not <prefix><n>' + (f' ({prefix}<n>)' if prefix else ''))
+                    by = re.search(r'--by[\s=]+"?([^"\s`]+)', launch)
+                    if not by:
+                        problems.append('no `--by`')
+                    elif not is_placeholder(by[1]) and by[1] != f'{project}-coord':
+                        problems.append(f'`--by {by[1]}` is not `{project}-coord`')
+                    if problems:
+                        self.add(f'{label}/{name}', number, 'launch-line', owner, '; '.join(problems),
+                                 key=normalize(line))
         # Loop health.
         friction_path = root / 'reports' / 'SKILL-FRICTION.md'
         friction = read(friction_path)
