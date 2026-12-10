@@ -14,6 +14,7 @@ Exit codes: audit 0 = no rows, 1 = rows found; routines 0 = rendered (not health
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import difflib
 import hashlib
@@ -40,6 +41,14 @@ PROMPT_HEADINGS = ('# Goal', '# Scope', '# Done when', '# Report location')
 STATE_SECTIONS = ('Goal', 'Outcomes', 'Critical path', 'Open lanes', 'Needs the human', 'Decisions in force')
 PLANS_HEADINGS = {'## Plans in flight', '## Plans in flight (required)'}
 OVERLAY_FILES = ('AGENTS.md', 'COORDINATION.md', 'lanes/COMMON-RULES.md')
+LANE_TOKEN = re.compile(r'(?:^|[;|&(`]|\b(?:if|then|elif|while|until|do|exec|command)\s+)'
+                        r'\s*(?:[\w~./${}-]+/)?lane(?=\s)')
+SHELL_WORD = re.compile(r'''\s*((?:"[^"\n]*"|'[^'\n]*'|<[\w /.-]+>|[^\s`"'|;&()<>#])+)''')
+COMMAND_WORD = re.compile(r'[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*\Z')
+LONG_FLAG = re.compile(r'--[\w][\w-]*\Z')
+GLOBAL_VALUES = {'--home', '--host', '--harness'}
+SKILL_PATH = re.compile(r'(?<![\w./:~])(?:[~/]|\$HOME/|\$\{HOME\}/|\.{1,2}/)[\w./@+%-]*'
+                        r'(?<=/)lane-coordinator(?=/|[^\w.-]|$)')
 SIMILAR = 0.85
 MIN_WORDS = 8
 FRICTION_DAYS = 14
@@ -123,7 +132,7 @@ def year_date(year: str | None, month: str, day: str, today: dt.date) -> dt.date
 
 def fleet_info(path: pathlib.Path | None) -> dict:
     info = {'path': str(path) if path else None, 'retired': [], 'floor_gib': None, 'filesystem': None,
-            'writer': None, 'text': None, 'error': None}
+            'writer': None, 'text': None, 'error': None, 'skill_pin': None}
     if path is None:
         return info
     text = read(path)
@@ -138,7 +147,10 @@ def fleet_info(path: pathlib.Path | None) -> dict:
         if not names:
             bare = re.sub(r'^\s*-\s*', '', line).split(' (')[0].split(':')[0].strip()
             names = [bare] if bare else []
-        info['retired'] += [name for name in names if not name.startswith('<')]
+        info['retired'] += [' '.join(name.split()) for name in names if name.strip() and not name.startswith('<')]
+    pin = re.search(r'^\s*(?:-\s+)?Pinned skill:\s*`([^`\n]+)`', text, re.M)
+    if pin and not is_placeholder(pin[1]):
+        info['skill_pin'] = normalized_path(pin[1])
     floor = re.search(r'Disk floor:\s*(\d+(?:\.\d+)?)\s*GiB(?:\s+free)?(?:\s+on\s+`?([^`\s.]+)`?)?', text)
     if floor:
         info['floor_gib'] = float(floor[1])
@@ -277,19 +289,218 @@ def state_budget(root: pathlib.Path, default: int, override: int | None) -> int:
     return min(default, int(value.replace(',', ''))) if value else default
 
 
+def normalized_path(path: str) -> str:
+    path = re.sub(r'^\$(?:HOME|\{HOME\})(?=/)', '~', path)
+    return os.path.normpath(os.path.expanduser(path))
+
+
+def script_files(root: pathlib.Path, bundled: dict) -> list[pathlib.Path]:
+    paths = [root / name for name in bundled]
+    scripts = root / 'scripts'
+    if not scripts.is_symlink():
+        for directory, _, names in os.walk(scripts):
+            for name in names:
+                path = pathlib.Path(directory) / name
+                if name in bundled or path.suffix in ('.sh', '.py') or os.access(path, os.X_OK):
+                    paths.append(path)
+    return sorted(path for path in paths if not path.is_symlink() and path.is_file())
+
+
+def logical_lines(text: str):
+    start, parts = 1, []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not parts:
+            start = number
+        continued = line.rstrip().endswith('\\')
+        parts.append(line.rstrip()[:-1] if continued else line)
+        if not continued:
+            yield start, ' '.join(parts)
+            parts.clear()
+    if parts:
+        yield start, ' '.join(parts)
+
+
+def shell_invocations(text: str):
+    for match in LANE_TOKEN.finditer(text):
+        words = []
+        end = match.end()
+        while token := SHELL_WORD.match(text, end):
+            word = token[1]
+            words.append(word[1:-1] if word[0] in ('"', "'") and word[0] == word[-1] else word)
+            end = token.end()
+        if words:
+            yield words
+
+
+def invocations(text: str, kind: str):
+    """Recognize literal examples, shell calls and Python argv lists; never run them."""
+    if kind == 'python':
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and any(kw.arg == 'shell' and isinstance(kw.value, ast.Constant)
+                                                  and kw.value.value is True for kw in node.keywords):
+                if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                    for words in shell_invocations(node.args[0].value):
+                        yield node.args[0].lineno, words
+            if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+                words = [item.value if isinstance(item, ast.Constant) and isinstance(item.value, str)
+                         else '<dynamic>' for item in node.elts]
+                if pathlib.PurePath(words[0]).name == 'lane':
+                    yield node.lineno, words[1:]
+        return
+    fenced = False
+    for number, line in logical_lines(text):
+        stripped = line.lstrip()
+        if kind == 'doc' and stripped.startswith(('```', '~~~')):
+            fenced = not fenced
+            continue
+        if stripped.startswith('#') or (kind == 'doc' and not fenced and mentions_history(line)):
+            continue
+        snippets = [line] if kind == 'shell' or fenced else re.findall(r'`([^`]+)`', line)
+        if kind == 'doc':
+            bare = re.sub(r'^(?:[-*]\s+)?(?:\$\s+)?', '', stripped)
+            if not fenced and not bare.startswith('`') and LANE_TOKEN.match(bare):
+                snippets.append(bare)
+            elif fenced:
+                snippets = [bare]
+        for snippet in snippets:
+            for words in shell_invocations(snippet):
+                yield number, words
+
+
+def mentions_history(line: str) -> bool:
+    return bool(HISTORY.search(re.sub(r'`[^`]*`', '', line)))
+
+
+class LaneHelp:
+    def __init__(self):
+        self.executable = shutil.which('lane')
+        self.notes: set[str] = set()
+        self.cache: dict[tuple, tuple[str, set[str], set[str]]] = {}
+        if self.executable is None:
+            self.notes.add('lane command check skipped: lane is not installed (not on PATH)')
+
+    def help(self, command: tuple[str, ...]) -> tuple[str, set[str], set[str]]:
+        if command not in self.cache:
+            shown = ' '.join(command)
+            status, flags, children = 'unavailable', set(), set()
+            try:
+                result = subprocess.run([self.executable, *command, '--help'], capture_output=True,
+                                        text=True, errors='replace', stdin=subprocess.DEVNULL,
+                                        timeout=5, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            else:
+                usage = re.search(r'^usage:[^\n]*(?:\n[ \t]+[^\n]+)*', result.stdout, re.M | re.I)
+                if result.returncode == 0 and usage:
+                    status = 'ok'
+                    flags.update(re.findall(r'(?<![\w-])--[\w][\w-]*', usage[0]))
+                    for line in result.stdout.splitlines():
+                        option = re.match(r'^\s+(-[^\s].*?)(?:\s{2,}|$)', line)
+                        if option:
+                            flags.update(re.findall(r'(?<![\w-])--[\w][\w-]*', option[1]))
+                    choices = re.search(r'^positional arguments:\s*\n\s+\{([\w,-]+)\}', result.stdout, re.M)
+                    if choices:
+                        children.update(choices[1].split(','))
+                elif re.search(r'error:.*(?:expected a lane command|unknown command|invalid choice|'
+                               r'unrecognized command|no such command)', result.stderr, re.I):
+                    status = 'unknown'
+            if status == 'unavailable':
+                self.notes.add(f'lane command check incomplete: could not read `lane {shown} --help`')
+            self.cache[command] = status, flags, children
+        return self.cache[command]
+
+    def problems(self, words: list[str]):
+        if not self.executable:
+            return
+        # Do not forward host, registry, arguments or flags from a scanned file.
+        while words and words[0].partition('=')[0] in GLOBAL_VALUES:
+            words = words[1 if '=' in words[0] else 2:]
+        if not words or not COMMAND_WORD.fullmatch(words[0]) or re.search(r'-\d+$', words[0]):
+            return  # Dynamic commands and legacy project-number selectors are not subcommands.
+        command, args = (words[0],), words[1:]
+        while True:
+            status, flags, children = self.help(command)
+            shown = ' '.join(command)
+            if status == 'unknown':
+                yield f'unknown lane subcommand `{shown}`'
+            if status != 'ok':
+                return
+            if children and args and COMMAND_WORD.fullmatch(args[0]):
+                if args[0] not in children:
+                    yield f'unknown lane subcommand `{shown} {args[0]}`'
+                    return
+                command, args = (*command, args[0]), args[1:]
+            else:
+                break
+        before_separator = args[:args.index('--')] if '--' in args else args
+        for flag in dict.fromkeys(arg.partition('=')[0] for arg in before_separator):
+            if LONG_FLAG.fullmatch(flag) and flag not in flags:
+                yield f'`lane {shown}` no longer lists `{flag}`'
+
+
 class Audit:
     def __init__(self, today: dt.date, fleet: dict, stale: list[str], state_words: int | None,
                  prompt_days: int):
         self.today, self.fleet, self.state_words, self.prompt_days = today, fleet, state_words, prompt_days
-        self.stale = sorted(set([*fleet['retired'], *stale]))
+        self.stale = sorted({' '.join(term.split()) for term in [*fleet['retired'], *stale] if term.strip()})
+        self.stale_patterns = {term: re.compile(r'(?<![\w-])' + r'\s+'.join(map(re.escape, term.split()))
+                                                + r'(?![\w-])') for term in self.stale}
         self.base = base_sentences()
         self.default_state_words = load_morning().WORD_BUDGETS['STATE']
         self.rows: list[dict] = []
+        self.lane_help = LaneHelp()
+        self.cruft: dict[str, dict[str, None]] = {}
+        self.bundled = {path.name: path.read_bytes() for path in HERE.iterdir() if path.is_file()}
 
     def add(self, where: str, line: int | str, check: str, owner: str, detail: str, key: str = ''):
         digest = hashlib.sha256(f'{check}|{where}|{key or detail}'.encode()).hexdigest()[:12]
         self.rows.append({'id': digest, 'file': where, 'line': line, 'check': check, 'owner': owner,
                           'detail': detail, 'repeat': False})
+
+    def add_cruft(self, where: str, line: int, check: str, owner: str, detail: str, key: str = ''):
+        self.add(where, line, check, owner, detail, key)
+        self.cruft.setdefault(where, {})[detail] = None
+
+    def maintenance(self, root: pathlib.Path, owner: str, overlay: dict):
+        files = [(name, text or '', 'doc') for name, text in overlay.items()]
+        for path in script_files(root, self.bundled):
+            try:
+                contents = path.read_bytes()
+                text = contents.decode('utf-8')
+            except (OSError, UnicodeError):
+                continue
+            if '\x00' in text:
+                continue
+            name = path.relative_to(root).as_posix()
+            where = f'{root.name}/{name}'
+            files.append((name, text, 'python' if path.suffix == '.py' else 'shell'))
+            if path.name in self.stale:
+                self.add_cruft(where, 1, 'stale-fact', owner, f'retired script name `{path.name}`')
+            if path.name in self.bundled and contents != self.bundled[path.name]:
+                self.add_cruft(where, 1, 'forked-script', owner,
+                               f'differs from bundled `scripts/{path.name}`')
+        pin = self.fleet['skill_pin']
+        for name, text, kind in files:
+            where = f'{root.name}/{name}'
+            for number, line in logical_lines(text):
+                if kind == 'doc' and mentions_history(line):
+                    continue
+                for term, pattern in self.stale_patterns.items():
+                    if pattern.search(line):
+                        self.add_cruft(where, number, 'stale-fact', owner, f'names retired `{term}` as current',
+                                       key=f'{term}:{line.strip()}')
+                if pin:
+                    for path in dict.fromkeys(SKILL_PATH.findall(line)):
+                        if os.path.normpath(root.absolute() / normalized_path(path)) != pin:
+                            self.add_cruft(where, number, 'skill-path', owner,
+                                           f'`{path}` is not the fleet pin; point to the pinned skill')
+            for number, words in invocations(text, kind):
+                for detail in self.lane_help.problems(words):
+                    self.add_cruft(where, number, 'stale-command', owner, detail)
 
     def run_root(self, root: pathlib.Path, owner: str):
         label = root.name
@@ -320,8 +531,9 @@ class Audit:
             scanned['STATE.md'] = state
         if (root / 'PEOPLE.md').is_file():
             scanned['PEOPLE.md'] = read(root / 'PEOPLE.md')
-        for name, text in scanned.items():
-            for number, line in enumerate((text or '').splitlines(), 1):
+        self.maintenance(root, owner, overlay)
+        for name in ('STATE.md', 'PEOPLE.md'):
+            for number, line in enumerate((scanned.get(name) or '').splitlines(), 1):
                 if HISTORY.search(line):
                     continue
                 for term in self.stale:
@@ -529,8 +741,10 @@ def run_audit(roots: list[pathlib.Path], args, today: dt.date) -> tuple[Audit, l
     if note:
         notes.append(note)
     if not fleet['path']:
-        notes.append('no --fleet given: retired names limited to --stale')
-    return audit, notes
+        notes.append('no --fleet given: retired names and tools limited to --stale')
+    if not fleet['skill_pin']:
+        notes.append('skill path check skipped: no Pinned skill path in fleet file')
+    return audit, [*notes, *sorted(audit.lane_help.notes)]
 
 
 def write_json(path: pathlib.Path, document: dict):
@@ -1177,10 +1391,16 @@ def routine(args, mode: str) -> int:
             out.append(render_rows(store_rows))
         if args.json_out:
             all_rows = [*audit.rows, *store_rows]
-            write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows})
+            write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'notes': notes, 'rows': all_rows})
             out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
         out.append('\n## Friction lines (retire each: covered, mechanics, generic → the weekly skill PR, one-off)')
         out.extend(friction_lines(root, today))
+        out.append('\n## Delete or archive?')
+        if audit.cruft:
+            out.append('Review this list in one reply. For files still in use, remove or update only the stale lines. Nothing here was deleted.')
+            out.extend(f'- `{path}`: {"; ".join(reasons)}' for path, reasons in sorted(audit.cruft.items()))
+        else:
+            out.append('No candidates from completed checks; see Audit for any skipped checks.')
     print('\n'.join(out))
     return 0 if ok else 1
 
@@ -1202,7 +1422,7 @@ def main(argv: list[str] | None = None) -> int:
                            help='coordinator folder (repeat for several)')
         else:
             p.add_argument('--root', type=pathlib.Path, required=True, help='coordinator folder')
-        p.add_argument('--fleet', type=pathlib.Path, help='fleet file (machines, disk floor, retired names)')
+        p.add_argument('--fleet', type=pathlib.Path, help='fleet file (machines, disk floor, retired names/tools, pinned skill)')
         p.add_argument('--owner', help='owning coordinator (default: folder name with -local → -coord)')
         p.add_argument('--today', type=dt.date.fromisoformat, help='date to judge ages against (default: UTC today)')
 

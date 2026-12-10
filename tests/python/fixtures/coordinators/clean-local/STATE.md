@@ -34,3 +34,5 @@ Last updated: 2026-11-28. Last lane number used: **W12**.
 
 - D1 (2026-11-20): Rebase only. Full record: DECISIONS.md.
 - D2 (2026-11-27): herdr-lane is the current lane tool.
+
+Launch template: `lane --host worker-a start example --prompt lanes/W12-fix.md --creation-id <uuid> --label W<n> --by <project>-coord --json`.

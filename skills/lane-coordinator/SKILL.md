@@ -129,9 +129,9 @@ update the [fleet file](references/fleet-template.md) the same turn a host or fl
 ## Routines
 
 `coordinate <project>`, `end of day <project>`, `weekly <project>`; with only one project
-folder (`~/<project>-local/`) the name is optional, and with several, ask. Commands and
-budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [shared checker](references/morning.md)),
-grant no authority, and a failed check is **unknown**, never clean.
+folder the name is optional; with several, ask. Use the [standard routines](references/morning.md)
+(`scripts/coordinator.py`); COORDINATION.md's `Routines` lists only project-specific extras.
+Routines grant no authority, and a failed check is **unknown**, never clean.
 
 **Coordinate:** keep `scripts/coordinator.py watch --by <coordinator-id>` running as the
 base rule requires. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.
@@ -148,13 +148,13 @@ never trimming **Plans in flight**. Stamp `Last end of day: <date time>`. In a G
 commit STATE and the other coordination changes; push only to a remote whose push destinations
 are confirmed private. Otherwise skip the push and say why.
 
-**Weekly:** re-try each outcome row or leave it stale with a reason; list decisions deferred
-more than two weeks ago and ask whether each still holds; disk check; check STATE trimming,
-rule-file budgets and parked lanes without stop/resume lines; run `coordinator.py weekly`
-(audit rows, friction ages, lane-review PR, drift and private-store freshness; edits nothing),
-fix your rows (two failing weeks go to the human), tidy cards, apply bundled closure as eligible
-and merge or close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules since the last intent check;
-propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each `reports/SKILL-FRICTION.md` line (below); stamp `Last weekly pass: <date>`.
+**Weekly:** re-try each outcome row or leave it stale with a reason; ask about decisions deferred
+more than two weeks; disk check; check STATE trimming, rule-file budgets and parked lanes without
+stop/resume lines. Run `coordinator.py weekly`; ask for one reply to **Delete or archive?** before deleting.
+Fix other audit rows (two failing weeks go to the human), tidy cards, apply eligible closure and read,
+then merge or close the lane-review PR. List duplicate, conflicting, superseded or new rules since the
+last intent check; propose at most 3 notes from `reports/BACKLOG-NOTES.md`, retire each
+`reports/SKILL-FRICTION.md` line (below) and stamp `Last weekly pass: <date>`.
 
 **Human away more than two days:** re-plan the critical path so stalls show.
 

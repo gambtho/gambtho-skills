@@ -18,6 +18,8 @@ matches; with no such row, the lane runs locally, as the skill says.
 
 - Lanes run as: <harness> (until <YYYY-MM-DD>, then <harness>). `coordinator.py audit` flags
   the date once it has passed.
+- Pinned skill: `<path to the installed lane-coordinator skill directory>`
+  Use an absolute or `~/` path to the directory containing `SKILL.md`, not to a script.
 
 ## Disk
 
@@ -26,9 +28,11 @@ cleanup requests for shared machines; each project cleans up only its own folder
 
 ## Retired
 
-Names that must not appear as current facts in any overlay (machines, users, paths, tools).
-`coordinator.py audit` reads each backticked or bulleted name here; a line that itself says
-retired, deleted or history is skipped.
+Names and tools that must not appear as current facts in overlays or scripts. Put each
+name, tool or command in one backticked span. Overlay lines that mark a reference as
+retired or historical are skipped.
 
 - `<old-machine>`
 - `<old-path>`
+- `<old-wrapper.sh>`
+- `<lane command --removed-flag>`

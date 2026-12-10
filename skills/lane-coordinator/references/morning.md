@@ -3,7 +3,8 @@
 ## Routines through `coordinator.py`
 
 Coordinators run the routines through one wrapper, which adds `lane brief`, the fleet
-file's disk floor and a live re-check of STATE's asks around this checker:
+file's disk floor and a live re-check of STATE's asks around this checker. Keep these
+commands in the skill; list only project-specific extras in COORDINATION.md.
 
 ```sh
 python3 /path/to/lane-coordinator/scripts/coordinator.py morning --root ~/example-local --project example --fleet /path/to/FLEET.md
@@ -28,8 +29,8 @@ upstream ref or failed Git read is unknown and makes the exit code 1.
 `audit` is the weekly drift check. Each row names `file:line`, the check and the owning
 coordinator (folder name with `-local` → `-coord`): `pointer` and `copy` (the overlay points
 at `base-rules.md` and `lane-rules.md` and holds no copied base sentence), `stale-fact`
-(a name from the fleet file's `## Retired` list or `--stale`, on a line that
-doesn't say it is retired or history), `state-shape` and `state-budget` (template sections;
+(a name or tool from the fleet file's `## Retired` list or `--stale`),
+`state-shape` and `state-budget` (template sections;
 words against 1,600 or the overlay's lower `STATE budget:`), `prompt-shape` (lane prompts
 inside a Git repository use their last commit date; a prompt with no commit is treated as
 current, while prompts outside a repository use mtime. Prompts in the last 7 days have `# Goal`, `# Scope`, `# Done when`, `# Report
@@ -40,6 +41,21 @@ are templates and do not count as real values),
 <date>` that has passed, also in the fleet file) and `lane-review` (with
 `--lane-review-repo`: a "lane review" PR open more than 7 days). Exit 1 means rows were
 found. `--previous` marks rows that were also in last week's JSON; those go to the human.
+
+The audit reads `.sh`, `.py` and executable text under `scripts/` without following
+script symlinks. It checks retired script names and references, and checks literal `lane`
+commands in scripts and overlay examples against local `lane <subcommand> --help`.
+Unknown commands or long flags are `stale-command` rows. It understands shell continuations
+and literal Python argument lists, but does not expand variables or execute scanned code.
+If `lane` is absent or help can't be read, the audit notes the skipped coverage.
+
+A local script that shares a name with a bundled coordinator script but differs in content
+is a `forked-script` (checked under `scripts/` and at the overlay root). With a `Pinned skill:`
+path in the fleet file, a different explicit path to `lane-coordinator` in an overlay doc
+or script is a `skill-path` row. `weekly` groups these findings, stale commands and retired
+references by file at the end, under **Delete or archive?**. Ask the human to review the
+list in one reply; remove stale lines rather than whole files that are still in use.
+The routine deletes and archives nothing.
 
 `asks.py` prints, for each PR, its state, `mergeable`, merge state, merge queue, head, review
 states and full bodies, plus any unresolved review-thread comments since the last push (the
@@ -211,8 +227,8 @@ between competing writers. `--help` is offline and does not change files.
 
 ## Disk routine (end of day and weekly)
 
-Use the project's Routines disk check to report free disk, configured project sizes and
-budgets, and the five largest lane folders with sizes, in private reports only. The
+Use the wrapper's disk reading and any project-specific disk checks to report free disk,
+configured project sizes and budgets, and the five largest lane folders with sizes, in private reports only. The
 coordinator of the project that owns shared machines is the shared-resource lead: for an
 over-budget project it asks that project's coordinator for an exact cleanup list; it
 never cleans up another project. If no disk-check command exists, inspect only configured
