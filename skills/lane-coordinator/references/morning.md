@@ -32,15 +32,25 @@ at `base-rules.md` and `lane-rules.md` and holds no copied base sentence), `stal
 (a name or tool from the fleet file's `## Retired` list or `--stale`),
 `state-shape` and `state-budget` (template sections;
 words against 1,600 or the overlay's lower `STATE budget:`), `prompt-shape` (lane prompts
-inside a Git repository use their last commit date; a prompt with no commit is treated as
-current, while prompts outside a repository use mtime. Prompts in the last 7 days have `# Goal`, `# Scope`, `# Done when`, `# Report
-location` in order; `--prompt-days` widens this window), `launch-line`
+inside a Git repository use the last change on the current branch's first-parent history;
+a prompt with no commit is treated as current, while prompts outside a repository use mtime.
+Prompts in the last 7 days have `# Goal`, `# Scope`, `# Done when`, `# Report location` in
+order; `--prompt-days` widens this window), `launch-line`
 (new starts require `--creation-id`, `--label <prefix><n>`, `--by <project>-coord`;
 angle-bracket placeholders are templates; `--lookup` and `--withdraw` are follow-ups),
 `friction-age` (open line older than 14 days), `friction-format`, `temp-rule` (an `until
 <date>` that has passed, also in the fleet file) and `lane-review` (with
-`--lane-review-repo`: a "lane review" PR open more than 7 days). Exit 1 means rows were
-found. `--previous` marks rows that were also in last week's JSON; those go to the human.
+`--lane-review-repo`: a "lane review" PR open more than 7 days). `--previous` marks rows
+that were also in last week's JSON; those go to the human.
+
+The audit doesn't walk archived prompt subdirectories or ordinary reports. It reads
+Markdown prompts directly under `lanes/` once for both shape and legacy archive-write
+checks, and skips binary prompts. Top-level STATE archives are checked only for readability.
+The audit scan
+uses one 30-second budget across all roots (`--time-budget SECONDS` to override). If it
+runs out, the audit prints the rows it has and an incomplete-coverage note, including in
+JSON. Exit 1 means findings or an exhausted budget; 0 means a completed scan with no rows.
+In `weekly` this budget applies to the audit section, not the other checks.
 
 The audit reads `.sh`, `.py` and executable text under `scripts/` without following
 script symlinks. It checks retired script names and references, and checks literal `lane`

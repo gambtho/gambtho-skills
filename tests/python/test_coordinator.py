@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -27,7 +28,7 @@ def dated_git_env(date='2026-10-01T12:00:00Z'):
 
 # A fake `lane`/`gh`: answers from a JSON map of argv to {out, exit}; logs every call.
 FAKE = '''#!/usr/bin/env python3
-import json, os, pathlib, sys
+import json, os, pathlib, sys, time
 args = [pathlib.Path(sys.argv[0]).name, *sys.argv[1:]]
 with open(os.environ['FAKE_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\\n')
@@ -36,6 +37,7 @@ row = rows.get(' '.join(args[:3]))
 if row is None:
     sys.stderr.write('unexpected call')
     sys.exit(9)
+time.sleep(row.get('sleep', 0))
 sys.stdout.write(row['out'])
 sys.stderr.write(row.get('err', ''))
 sys.exit(row.get('exit', 0))
@@ -78,11 +80,11 @@ class Base(unittest.TestCase):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
-    def run_script(self, *args, env_extra=None):
+    def run_script(self, *args, env_extra=None, timeout=120):
         env = {**os.environ, 'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
                'FAKE_LOG': str(self.log), 'FAKE_RESPONSES': str(self.responses), **(env_extra or {})}
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
-                              env=env, cwd=self.dir, timeout=120, check=False)
+                              env=env, cwd=self.dir, timeout=timeout, check=False)
 
     def audit(self, *roots, extra=(), env_extra=None):
         args = ['audit', '--fleet', 'fleet.md', '--today', TODAY, '--json']
@@ -401,6 +403,68 @@ class AuditTests(Base):
         self.assertEqual(code, 1)
         self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
                          [('clean-local/lanes/W15-dangling.md', 'prompt-shape')])
+
+    def test_large_overlay_batches_git_and_skips_archived_and_binary_inputs(self):
+        root = self.dir / 'clean-local'
+        git = shutil.which('git')
+        for args in (['init', '-q'], ['add', '.'], ['commit', '-qm', 'initial overlay']):
+            subprocess.run([git, *args], cwd=root, env=dated_git_env(), check=True)
+        prompt = (root / 'lanes/W12-fix.md').read_text()
+        for n in range(2000):
+            (root / 'lanes' / f'W{100+n}-sample.md').write_text(prompt + '\n' + 'Fixture prose.\n' * 100)
+        for n in range(1000):
+            (root / 'reports' / f'{n}-REPORT.md').write_text('Append records to CLOSED-2026-11.md.\n')
+        archive = root / 'lanes/archive'
+        archive.mkdir()
+        (archive / 'W99-archived.md').write_text('Append records to CLOSED-2026-11.md.\n')
+        (root / 'lanes/W98-binary.md').write_bytes(b'\x00Append records to CLOSED-2026-11.md.\n')
+        (root / 'lanes/W96-binary.md').write_bytes(b'\xff\xd8\xff')
+        (root / 'lanes/W97-incomplete.md').write_text('# Goal\nAppend records to CLOSED-2026-11.md.\n')
+        for args in (['add', '.'], ['commit', '-qm', 'add prompt and report files']):
+            subprocess.run([git, *args], cwd=root, env=dated_git_env('2026-11-27T12:00:00Z'), check=True)
+        # Catch a per-file Git regression even on fast hardware.
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/usr/bin/env python3\n'
+                           'import os, sys\n'
+                           f'with open({str(self.tmp / "git-calls")!r}, "a") as log:\n'
+                           '    print(sys.argv[3], file=log)\n'
+                           f'os.execv({git!r}, [{git!r}, *sys.argv[1:]])\n')
+        wrapper.chmod(0o755)
+        result = self.run_script('audit', '--root', root.name, '--fleet', 'fleet.md',
+                                 '--today', TODAY, '--json', timeout=15)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual((self.tmp / 'git-calls').read_text().splitlines(), ['rev-parse', 'log'])
+        doc = json.loads(result.stdout)
+        self.assertEqual(doc['notes'], [])
+        self.assertEqual([(row['file'], row['check']) for row in doc['rows']], [
+            ('clean-local/lanes/W97-incomplete.md', 'archive-write'),
+            ('clean-local/lanes/W97-incomplete.md', 'prompt-shape'),
+        ])
+
+    def test_audit_budget_bounds_subprocess_and_preserves_partial_rows(self):
+        state = self.dir / 'clean-local/STATE.md'
+        state.write_text(state.read_text() + '\nStart with `lane start example-12`.\n')
+        self.respond({'gh pr list': {'out': '[]', 'sleep': 60}})
+        output = self.tmp / 'audit.json'
+        started = time.monotonic()
+        code, doc = self.audit('clean-local', extra=('--time-budget', '2', '--lane-review-repo',
+                                                      'example/project', '--json-out', str(output)))
+        self.assertLess(time.monotonic() - started, 8)
+        self.assertEqual(code, 1)
+        self.assertEqual([row['check'] for row in doc['rows']], ['launch-line'])
+        self.assertIn('2s time budget reached at open lane-review PRs; showing partial results', doc['notes'][0])
+        self.assertEqual(json.loads(output.read_text()), doc)
+        self.assertTrue(any(args[:3] == ['gh', 'pr', 'list'] for args in self.calls()))
+
+    def test_exhausted_audit_without_findings_is_not_a_clean_result(self):
+        result = self.run_script('audit', '--root', 'clean-local', '--time-budget', '0.000001')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('Audit incomplete', result.stdout)
+        for value in ('0', '-1', 'nan', 'inf'):
+            with self.subTest(value=value):
+                result = self.run_script('audit', '--root', 'clean-local', '--time-budget', value)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--time-budget must be a finite positive number', result.stderr)
 
     def test_large_prompt_window_is_a_usage_error(self):
         result = self.run_script('audit', '--root', 'clean-local', '--today', TODAY,
