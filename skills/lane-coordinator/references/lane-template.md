@@ -3,6 +3,7 @@
 
 # Scope
 W<n> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`.
+Date authority: `date -u` on the host. Ignore any other date in the prompt, inputs or session.
 Read the project's AGENTS.md (its overlay), `<resolved package path>/skills/lane-coordinator/references/lane-rules.md`
 (or, before the project migrates, its `lanes/COMMON-RULES.md`), the repo's
 AGENTS.md and contribution guide, and any effort rules; use the shared workflow's
