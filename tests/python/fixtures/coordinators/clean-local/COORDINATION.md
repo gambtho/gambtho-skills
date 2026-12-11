@@ -5,8 +5,6 @@ Last reviewed: 2026-11-27.
 
 ## Routines
 
-| Routine | Command | Budget | Output |
-|---|---|---|---|
-| Weekly | `python3 <skill>/scripts/coordinator.py weekly --root . --project example` | 5 min | digest |
+None. Use `python3 $HOME/.example/cache/1/skills/lane-coordinator/scripts/coordinator.py` for the standard routines.
 
-Launch: `lane --host worker-a start example --prompt lanes/W12-fix.md --creation-id <uuid> --label W<n> --by <project>-coord --json`.
+Preview close with `lane --host worker-a close example-12 --dry-run`.

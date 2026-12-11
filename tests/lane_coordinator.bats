@@ -479,9 +479,12 @@ weekly = " ".join(routines.split("**Weekly:**", 1)[1].split()[:60])
 for phrase in ("disk check", "rule-file budgets", "parked lanes without stop/resume lines"):
     assert phrase in weekly, phrase
 coordination = (skill / "references/coordination-template.md").read_text()
-for phrase in ("## Routines", "Drift check", "Morning sweep", "Budget", "report",
-               "Disk check (end of day + weekly)", "minimum free GiB", "explicit roots"):
-    assert phrase in coordination, phrase
+extras = coordination.split("## Routines\n", 1)[1].split("\n## ", 1)[0]
+for phrase in ("standard morning, end-of-day and weekly routines", "only project-specific extras",
+               "Budget", "private report", "explicit roots"):
+    assert phrase in extras, phrase
+assert "coordinator.py" not in extras, "Don't copy standard commands into overlays"
+assert "Delete or archive?" in routines
 for stamp in ("Last end of day: <date time>", "Last weekly pass: <date>"):
     assert stamp in routines and stamp in (skill / "references/state-template.md").read_text(), stamp
 PY
@@ -1141,9 +1144,9 @@ assert not (refs / "closed-template.md").exists()
 fleet = (refs / "fleet-template.md").read_text()
 for heading in ("## Machines", "## Harness", "## Disk", "## Retired"):
     assert heading + "\n" in fleet, heading
-assert "Disk floor:" in fleet and "Writer:" in fleet
+assert all(field in fleet for field in ("Disk floor:", "Writer:", "Pinned skill:"))
 coordination = flat(refs / "coordination-template.md")
-assert "Fleet file:" in coordination and "coordinator.py" in coordination
+assert "Fleet file:" in coordination and "only project-specific extras" in coordination
 for script in ("coordinator.py", "asks.py"):
     assert (skill / "scripts" / script).is_file(), script
 assert "coordinator.py weekly" in main and "`scripts/coordinator.py`" in main

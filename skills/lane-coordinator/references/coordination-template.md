@@ -47,19 +47,13 @@ lanes draft every public post.
 
 ## Routines
 
-Project-owned commands; replace placeholders with confirmed commands and limits.
-An unfilled command uses the skill's manual fallback; entries do not expand authority.
+The skill owns the [standard morning, end-of-day and weekly routines](morning.md).
+List only project-specific extras and their limits here, or write `None`.
+Entries do not expand authority.
 
 | Routine | Command (including working directory) | Budget | Output |
 |---|---|---|---|
-| Morning | `python3 <skill>/scripts/coordinator.py morning --root <this folder> --project <lane project> --fleet <fleet file>` | <time/query limit> | <brief, sweep, disk, notes, asks; unknowns> |
-| End of day | `… coordinator.py eod --root <this folder> …` (writes STATE-DRIFT receipts) | <limit> | <drift receipt; unpushed commits against local upstream or no upstream; unknowns> |
-| Weekly | `… coordinator.py weekly --root <this folder> … --json-out reports/AUDIT-<date>.json --previous <last week's JSON>` | <limit> | <audit table, friction, lane-review PR> |
-| Drift check | <project drift-check command, if other than the shared checker> | <time/query limit> | <local drift report path; observation time and unknowns> |
-| Morning sweep | <project sweep command, if other than the shared checker> | <time/query limit> | <current PR/lane observations and unknowns> |
-| Disk check (end of day + weekly) | <filesystem free-space command; five largest lane folders with sizes; explicit roots> | <time limit; minimum free GiB, e.g. 100> | <private report path; observation time; below minimum: Needs the human; failures: unknown> |
-
-For the shared checker command/config, see [morning.md](morning.md); adopting it is project-owned.
+| <extra routine> | <confirmed command and explicit roots> | <time/query limit> | <private report path, observation time, unknowns> |
 
 Record failed checks or exhausted budgets as unknown, not clean results.
 

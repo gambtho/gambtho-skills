@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -27,7 +28,7 @@ def dated_git_env(date='2026-10-01T12:00:00Z'):
 
 # A fake `lane`/`gh`: answers from a JSON map of argv to {out, exit}; logs every call.
 FAKE = '''#!/usr/bin/env python3
-import json, os, pathlib, sys
+import json, os, pathlib, sys, time
 args = [pathlib.Path(sys.argv[0]).name, *sys.argv[1:]]
 with open(os.environ['FAKE_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\\n')
@@ -36,9 +37,19 @@ row = rows.get(' '.join(args[:3]))
 if row is None:
     sys.stderr.write('unexpected call')
     sys.exit(9)
+time.sleep(row.get('sleep', 0))
 sys.stdout.write(row['out'])
+sys.stderr.write(row.get('err', ''))
 sys.exit(row.get('exit', 0))
 '''
+
+
+HELP = {
+    'lane close --help': {'out': 'usage: lane close [--dry-run]\n\noptions:\n  --dry-run  Preview\n'
+                                '\nExample: lane close --removed-option (old syntax)\n'},
+    'lane cleanup --help': {'out': 'usage: lane cleanup\n\noptions:\n  --json  JSON output\n'},
+    'lane obsolete-command --help': {'out': '', 'err': 'lane: error: Expected a lane command', 'exit': 2},
+}
 
 
 def load_real_asks():
@@ -64,16 +75,16 @@ class Base(unittest.TestCase):
         self.respond({})
 
     def respond(self, rows):
-        self.responses.write_text(json.dumps(rows))
+        self.responses.write_text(json.dumps({**HELP, **rows}))
 
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
-    def run_script(self, *args, env_extra=None):
+    def run_script(self, *args, env_extra=None, timeout=120):
         env = {**os.environ, 'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
                'FAKE_LOG': str(self.log), 'FAKE_RESPONSES': str(self.responses), **(env_extra or {})}
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
-                              env=env, cwd=self.dir, timeout=120, check=False)
+                              env=env, cwd=self.dir, timeout=timeout, check=False)
 
     def audit(self, *roots, extra=(), env_extra=None):
         args = ['audit', '--fleet', 'fleet.md', '--today', TODAY, '--json']
@@ -86,8 +97,64 @@ class Base(unittest.TestCase):
 
 class AuditTests(Base):
     def test_clean_folder_has_no_rows(self):
+        shutil.copyfile(SCRIPT.parent / 'morning.py', self.dir / 'clean-local/morning.py')
+        self.assertEqual(self.audit('clean-local'), (0, {'version': 1, 'date': TODAY,
+                                                        'notes': [], 'rows': []}))
+        self.assertEqual(self.calls(), [['lane', 'close', '--help']])
+
+    def test_stale_tool_in_nested_executable_text_but_not_in_binary_or_symlink(self):
+        scripts = self.dir / 'clean-local/scripts'
+        nested = scripts / 'helpers'
+        nested.mkdir(parents=True)
+        wrapper = nested / 'wrapper'
+        wrapper.write_text('#!/bin/sh\nexec old-start.sh\n')
+        wrapper.chmod(0o755)
+        binary = scripts / 'binary'
+        binary.write_bytes(b'old-user\x00')
+        binary.chmod(0o755)
+        (scripts / 'link.sh').symlink_to(wrapper)
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        [row] = doc['rows']
+        self.assertEqual((row['file'], row['line'], row['check']),
+                         ('clean-local/scripts/helpers/wrapper', 2, 'stale-fact'))
+        self.assertIn('old-start.sh', row['detail'])
+
+    def test_lane_not_installed_skips_only_command_check(self):
+        code, doc = self.audit('drifted-local', env_extra={'PATH': str(self.tmp / 'empty-path')})
+        self.assertEqual(code, 1)
+        self.assertIn('lane command check skipped: lane is not installed (not on PATH)', doc['notes'])
+        self.assertNotIn('stale-command', {row['check'] for row in doc['rows']})
+        self.assertIn('forked-script', {row['check'] for row in doc['rows']})
+        self.assertEqual(self.calls(), [])
+
+    def test_failed_help_does_not_make_a_command_stale(self):
+        self.respond({'lane close --help': {'out': '', 'err': 'failed to read help', 'exit': 1}})
         code, doc = self.audit('clean-local')
         self.assertEqual((code, doc['rows']), (0, []))
+        self.assertEqual(doc['notes'], ['lane command check incomplete: could not read `lane close --help`'])
+
+    def test_nested_help_and_literal_flags_only(self):
+        self.respond({
+            'lane machine --help': {'out': 'usage: lane machine {list,add}\n\n'
+                                          'positional arguments:\n  {list,add}\n'},
+            'lane machine list': {'out': 'usage: lane machine list [--json]\n\noptions:\n  --json  JSON\n'},
+        })
+        overlay = self.dir / 'clean-local/lanes/COMMON-RULES.md'
+        overlay.write_text('```sh\n$ lane machine list --json --removed=1 --removed=2\n'
+                           'lane machine retired-command --removed\n'
+                           'lane close "argument with --not-a-flag" -- --positional\n```\n'
+                           'The `lane close --old` command is historical.\n'
+                           '`lane close --removed-option`\n')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        self.assertEqual([(row['line'], row['detail']) for row in doc['rows']], [
+            (2, '`lane machine list` no longer lists `--removed`'),
+            (3, 'unknown lane subcommand `machine retired-command`'),
+            (7, '`lane close` no longer lists `--removed-option`'),
+        ])
+        self.assertEqual(self.calls(), [['lane', 'close', '--help'], ['lane', 'machine', '--help'],
+                                        ['lane', 'machine', 'list', '--help']])
 
     def test_audit_requires_the_plans_section_heading(self):
         state = self.dir / 'clean-local/STATE.md'
@@ -181,6 +248,14 @@ class AuditTests(Base):
         self.assertEqual(rows, {
             ('pointer', 'drifted-local/AGENTS.md:1'),
             ('copy', 'drifted-local/AGENTS.md:5'),
+            ('skill-path', 'drifted-local/COORDINATION.md:3'),
+            ('stale-command', 'drifted-local/COORDINATION.md:4'),
+            ('forked-script', 'drifted-local/scripts/morning.py:1'),
+            ('stale-command', 'drifted-local/scripts/morning.py:3'),
+            ('stale-fact', 'drifted-local/scripts/old-start.sh:1'),
+            ('stale-fact', 'drifted-local/scripts/old-start.sh:2'),
+            ('stale-command', 'drifted-local/scripts/old-start.sh:2'),
+            ('stale-fact', 'drifted-local/scripts/old-start.sh:4'),
             ('temp-rule', 'drifted-local/AGENTS.md:6'),
             ('stale-fact', 'drifted-local/STATE.md:15'),
             ('state-shape', 'drifted-local/STATE.md:1'),
@@ -194,7 +269,15 @@ class AuditTests(Base):
         launch = next(row for row in doc['rows'] if row['check'] == 'launch-line')['detail']
         for problem in ('no `--creation-id`', '`--label docs`', '`--by other-coord` is not `drifted-coord`'):
             self.assertIn(problem, launch)
-        self.assertEqual(self.calls(), [], 'audit without --lane-review-repo makes no network calls')
+        self.assertEqual({row['detail'] for row in doc['rows'] if row['check'] == 'stale-command'}, {
+            'unknown lane subcommand `obsolete-command`',
+            '`lane close` no longer lists `--removed-option`',
+            '`lane cleanup` no longer lists `--unverified`',
+            '`lane cleanup` no longer lists `--close-question`',
+            '`lane cleanup` no longer lists `--pane-open`',
+        })
+        self.assertEqual(self.calls(), [['lane', 'close', '--help'], ['lane', 'obsolete-command', '--help'],
+                                        ['lane', 'cleanup', '--help']])
 
     def test_text_table_names_file_line_and_owner(self):
         result = self.run_script('audit', '--root', 'drifted-local', '--fleet', 'fleet.md', '--today', TODAY)
@@ -202,9 +285,9 @@ class AuditTests(Base):
         self.assertIn('| `drifted-local/STATE.md:15` | stale-fact | drifted-coord |', result.stdout)
 
     def test_well_formed_launch_for_the_wrong_project(self):
-        coordination = self.dir / 'clean-local/COORDINATION.md'
-        coordination.write_text(coordination.read_text().replace('--by <project>-coord', '--by drifted-coord')
-                                .replace('--label W<n>', '--label F12'))
+        state = self.dir / 'clean-local/STATE.md'
+        state.write_text(state.read_text().replace('--by <project>-coord', '--by drifted-coord')
+                         .replace('--label W<n>', '--label F12'))
         code, doc = self.audit('clean-local')
         self.assertEqual(code, 1)
         [row] = doc['rows']
@@ -321,6 +404,68 @@ class AuditTests(Base):
         self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
                          [('clean-local/lanes/W15-dangling.md', 'prompt-shape')])
 
+    def test_large_overlay_batches_git_and_skips_archived_and_binary_inputs(self):
+        root = self.dir / 'clean-local'
+        git = shutil.which('git')
+        for args in (['init', '-q'], ['add', '.'], ['commit', '-qm', 'initial overlay']):
+            subprocess.run([git, *args], cwd=root, env=dated_git_env(), check=True)
+        prompt = (root / 'lanes/W12-fix.md').read_text()
+        for n in range(2000):
+            (root / 'lanes' / f'W{100+n}-sample.md').write_text(prompt + '\n' + 'Fixture prose.\n' * 100)
+        for n in range(1000):
+            (root / 'reports' / f'{n}-REPORT.md').write_text('Append records to CLOSED-2026-11.md.\n')
+        archive = root / 'lanes/archive'
+        archive.mkdir()
+        (archive / 'W99-archived.md').write_text('Append records to CLOSED-2026-11.md.\n')
+        (root / 'lanes/W98-binary.md').write_bytes(b'\x00Append records to CLOSED-2026-11.md.\n')
+        (root / 'lanes/W96-binary.md').write_bytes(b'\xff\xd8\xff')
+        (root / 'lanes/W97-incomplete.md').write_text('# Goal\nAppend records to CLOSED-2026-11.md.\n')
+        for args in (['add', '.'], ['commit', '-qm', 'add prompt and report files']):
+            subprocess.run([git, *args], cwd=root, env=dated_git_env('2026-11-27T12:00:00Z'), check=True)
+        # Catch a per-file Git regression even on fast hardware.
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/usr/bin/env python3\n'
+                           'import os, sys\n'
+                           f'with open({str(self.tmp / "git-calls")!r}, "a") as log:\n'
+                           '    print(sys.argv[3], file=log)\n'
+                           f'os.execv({git!r}, [{git!r}, *sys.argv[1:]])\n')
+        wrapper.chmod(0o755)
+        result = self.run_script('audit', '--root', root.name, '--fleet', 'fleet.md',
+                                 '--today', TODAY, '--json', timeout=15)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual((self.tmp / 'git-calls').read_text().splitlines(), ['rev-parse', 'log'])
+        doc = json.loads(result.stdout)
+        self.assertEqual(doc['notes'], [])
+        self.assertEqual([(row['file'], row['check']) for row in doc['rows']], [
+            ('clean-local/lanes/W97-incomplete.md', 'archive-write'),
+            ('clean-local/lanes/W97-incomplete.md', 'prompt-shape'),
+        ])
+
+    def test_audit_budget_bounds_subprocess_and_preserves_partial_rows(self):
+        state = self.dir / 'clean-local/STATE.md'
+        state.write_text(state.read_text() + '\nStart with `lane start example-12`.\n')
+        self.respond({'gh pr list': {'out': '[]', 'sleep': 60}})
+        output = self.tmp / 'audit.json'
+        started = time.monotonic()
+        code, doc = self.audit('clean-local', extra=('--time-budget', '2', '--lane-review-repo',
+                                                      'example/project', '--json-out', str(output)))
+        self.assertLess(time.monotonic() - started, 8)
+        self.assertEqual(code, 1)
+        self.assertEqual([row['check'] for row in doc['rows']], ['launch-line'])
+        self.assertIn('2s time budget reached at open lane-review PRs; showing partial results', doc['notes'][0])
+        self.assertEqual(json.loads(output.read_text()), doc)
+        self.assertTrue(any(args[:3] == ['gh', 'pr', 'list'] for args in self.calls()))
+
+    def test_exhausted_audit_without_findings_is_not_a_clean_result(self):
+        result = self.run_script('audit', '--root', 'clean-local', '--time-budget', '0.000001')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('Audit incomplete', result.stdout)
+        for value in ('0', '-1', 'nan', 'inf'):
+            with self.subTest(value=value):
+                result = self.run_script('audit', '--root', 'clean-local', '--time-budget', value)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--time-budget must be a finite positive number', result.stderr)
+
     def test_large_prompt_window_is_a_usage_error(self):
         result = self.run_script('audit', '--root', 'clean-local', '--today', TODAY,
                                  '--prompt-days', '999999999', '--json')
@@ -338,6 +483,21 @@ class AuditTests(Base):
     def test_launch_line_ignores_angle_bracket_placeholders(self):
         code, doc = self.audit('clean-local')
         self.assertEqual((code, doc['rows']), (0, []))
+
+    def test_launch_line_checks_starts_but_not_lookup_or_withdraw(self):
+        state = self.dir / 'clean-local/STATE.md'
+        text = state.read_text().rstrip()
+        state.write_text(text + '\n'
+                         'Lookup: `lane start --lookup example-12`\n'
+                         'Remote lookup: `lane --host worker-a start example-12 --lookup --json`\n'
+                         'Withdraw: `lane start example-12 --withdraw`\n'
+                         'Launch: `lane start example-12 --creation-id abc --by clean-coord`; '
+                         'verify with `lane start --lookup example-12`\n')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        [row] = doc['rows']
+        self.assertEqual((row['check'], row['line'], row['detail']),
+                         ('launch-line', len(text.splitlines()) + 4, 'no `--label`'))
 
     def test_temporary_rule_dates_roll_over_the_year(self):
         agents = self.dir / 'clean-local/AGENTS.md'
@@ -512,6 +672,8 @@ class RoutineTests(Base):
 
     def test_weekly_digest_and_json_out(self):
         out = self.tmp / 'AUDIT.json'
+        root = self.dir / 'drifted-local'
+        before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
         result = self.run_script('weekly', '--root', 'drifted-local', '--fleet', 'fleet.md', '--today', TODAY,
                                  '--json-out', str(out))
         self.assertIn('## Audit', result.stdout)
@@ -521,6 +683,24 @@ class RoutineTests(Base):
         self.assertNotIn('Archive candidates', result.stdout)
         self.assertNotIn('STATE.md:16: W11', result.stdout)
         self.assertEqual(json.loads(out.read_text())['date'], TODAY)
+        _, deletion_list = result.stdout.split('## Delete or archive?\n')
+        self.assertIn('Review this list in one reply.', deletion_list)
+        lines = deletion_list.splitlines()
+        self.assertEqual([line.split('`')[1] for line in lines[1:]], [
+            'drifted-local/COORDINATION.md',
+            'drifted-local/scripts/morning.py',
+            'drifted-local/scripts/old-start.sh',
+        ])
+        self.assertIn('not the fleet pin', lines[1])
+        self.assertIn('differs from bundled', lines[2])
+        self.assertIn('no longer lists `--unverified`', lines[3])
+        self.assertEqual({path: path.read_bytes() for path in root.rglob('*') if path.is_file()}, before)
+
+    def test_weekly_ends_with_no_candidates_on_clean_folder(self):
+        result = self.run_script('weekly', '--root', 'clean-local', '--fleet', 'fleet.md', '--today', TODAY)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(result.stdout.endswith('## Delete or archive?\n'
+                                              'No candidates from completed checks; see Audit for any skipped checks.\n'))
 
     def configure_review_store(self, path):
         root = self.dir / 'clean-local'
@@ -623,7 +803,7 @@ class RoutineTests(Base):
         coordination.write_text(coordination.read_text().replace('example/project', '../outside'))
         result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
         self.assertIn('no repositories in COORDINATION.md or coordination.json', result.stdout)
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.calls(), [['lane', 'close', '--help']])
 
     def test_weekly_preserves_markdown_link_labels_in_repository_table(self):
         store = self.tmp / 'linked-store'
