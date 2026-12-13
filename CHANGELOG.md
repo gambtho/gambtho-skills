@@ -3,6 +3,14 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.14] - 2026-12-13
+
+- When a session runs the `lane-coordinator` skill, the plugin starts a Claude Code monitor
+  that runs `lane wait --attention --follow`. Each attention item arrives as a notification and
+  wakes an idle session. The monitor exits quietly without a coordinator profile, or when the
+  installed `lane` has no `--follow` yet. The harness notes say to skip the separate background
+  wait while it runs.
+
 ## [0.3.13] - 2026-12-13
 
 - Task branches and pull requests are published with `lane publish`. Each project keeps a
