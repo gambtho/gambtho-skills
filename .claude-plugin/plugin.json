@@ -8,5 +8,15 @@
   "homepage": "https://github.com/gambtho/gambtho-skills",
   "repository": "https://github.com/gambtho/gambtho-skills",
   "license": "MIT",
-  "keywords": ["code-review", "pull-requests", "planning", "skills"]
+  "keywords": ["code-review", "pull-requests", "planning", "skills"],
+  "experimental": {
+    "monitors": [
+      {
+        "name": "lane-attention",
+        "description": "Notify the coordinator when a lane needs attention",
+        "when": "on-skill-invoke:lane-coordinator",
+        "command": "if [ -n \"$LANES_COORDINATOR_PROFILE\" ] && command -v lane >/dev/null 2>&1 && lane wait --help 2>/dev/null | grep -Eq '^[[:space:]]+--follow([[:space:],=]|$)'; then exec lane wait --attention --follow; fi"
+      }
+    ]
+  }
 }
