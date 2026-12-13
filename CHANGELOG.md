@@ -3,6 +3,18 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.13] - 2026-12-13
+
+- Task branches and pull requests are published with `lane publish`. Each project keeps a
+  non-empty `private_words` list in its controller config, never in the repo, and the
+  coordination template records where it lives and who approves changes.
+- Lane reports take the launch base from `lane launch-base` as recorded, without claiming it is
+  current. The coordinator delivers refreshed bases; lanes don't fetch or merge on their own.
+- Lanes treat the host's `date -u` as today's date; dates in the prompt stay task data.
+- Coordinator notes explain attention wakes per harness (Pi's wake extension, one background
+  wait in Claude Code, a pending check elsewhere), and treat a wake summary as a prompt to
+  reopen the PR or report, not as current status.
+
 ## [0.3.12] - 2026-12-08
 
 - Approved multi-PR plans stay in a **Plans in flight** table in STATE until their last piece
