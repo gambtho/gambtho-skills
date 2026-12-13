@@ -16,7 +16,7 @@ in [lane-rules.md](lane-rules.md).
 - Cleanup after a merged lane is pre-approved only where the overlay's authority table
   records that grant with its source. Before cleanup, keep evidence named by open, parked or
   planned lanes (captures, measurements, reports), with an owner and a recheck condition.
-  Archive untracked files too (`git stash -u` or a tar), not only `git diff`.
+  Archive untracked and ignored files too; `git diff` does not capture them.
 - A finished lane active after its report may still be answering the human in its pane.
   Ask before any cleanup that would close it; the wake is not noise.
 - A step only the human can run (from a plain shell, not an agent pane) goes to them as a
