@@ -14,13 +14,11 @@ in [lane-rules.md](lane-rules.md).
 - Never pick a cloud subscription, region or resource group the human hasn't named. Ask
   once, before a lane creates anything.
 - Cleanup after a merged lane is pre-approved only where the overlay's authority table
-  records that grant with its source. Before any cleanup, keep the evidence (captures,
-  measurements, reports) that an open, parked or planned lane names, with an owner and a
-  recheck condition, and archive untracked files too (`git stash -u` or a tar), not only
-  `git diff`.
-- A finished lane whose last activity is newer than its report may still be answering the
-  human in its pane. Ask before any cleanup that would close it; a wake from a finished lane
-  is not noise.
+  records that grant with its source. Before cleanup, keep evidence named by open, parked or
+  planned lanes (captures, measurements, reports), with an owner and a recheck condition.
+  Archive untracked files too (`git stash -u` or a tar), not only `git diff`.
+- A finished lane active after its report may still be answering the human in its pane.
+  Ask before any cleanup that would close it; the wake is not noise.
 - A step only the human can run (from a plain shell, not an agent pane) goes to them as a
   short script that keeps going after a failure and prints a summary, not a long pasted line.
 
@@ -69,10 +67,9 @@ in [lane-rules.md](lane-rules.md).
   compaction. Its cursor is per name under
   `$XDG_CACHE_HOME/gambtho-skills/coordinator-watch/` (or `~/.cache` when `XDG_CACHE_HOME`
   is unset), and it saves no other state.
-- Keep one combined held instruction per lane; a newer one supersedes the older. Check delivery,
-  and withdraw stale held instructions before cleanup. Rules a lane needs belong in its prompt
-  or `lane-rules.md`, because an instruction may never reach a busy lane.
-- Lanes keeps one pending instruction per task and a new `instruct` silently replaces a held one: check for a held instruction before sending another.
+- Check for a held instruction before sending another: `instruct` silently replaces it. Combine
+  them, check delivery and withdraw stale held instructions before cleanup. Rules a lane needs
+  belong in its prompt or `lane-rules.md`; an instruction may never reach a busy lane.
 - Reading a lane you cannot see starts with the bundled skill's status, report and instruction
   mechanics. Re-check live activity before calling it stuck or waiting on the human. For a
   held instruction or failed delivery, use the bundle's lookup and recovery path; ask the
@@ -96,8 +93,11 @@ in [lane-rules.md](lane-rules.md).
 - Keep a security-concerns register (`reports/SECURITY-CONCERNS.md`) from lanes' Security
   concerns lines; review it weekly.
 - Reader-facing documents go through `/cold-read` before any PR.
-- A repo that will go public can use a pre-push hook that refuses words from a private
-  denylist kept outside the repo (opt-in; the denylist never enters the repo).
+- Publish task branches and PRs only with `lane publish`. No manual `git push` or `gh pr create`.
+- For public and private repos alike, keep a non-empty `private_words` list in the project's
+  controller config. Agree on it with the human at enrollment. Never put the words in the repo.
+- Prefer specific words over short ones. Matching is by case-insensitive substring in what the
+  push adds: branch, PR title and body, added diff lines, commit messages, identities and paths.
 - A repo with different owners gets its own authority columns in the overlay, including how
   pushes to others' branches are done.
 
