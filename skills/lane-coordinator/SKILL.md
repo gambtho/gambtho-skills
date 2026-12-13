@@ -56,10 +56,10 @@ one paragraph: outcomes moved today against merges today, and are we heading the
 lanes. It is a default: the human overrides it in one word (`skip`, or `later` plus a
 revisit date), and you log the override and any revisit date in STATE's Session notes.
 
-**Check before telling.** Before telling anyone to act, trace the path in code or run it, read
-COORDINATION.md's recorded environment limits and recorded facts, and end the line `tried:
-<how>` or `guess`. See the human's real screen before UI proposals, and a lane's plan before
-saying what it delivers. Before claiming a feature covers a case, try it on the real failing cases.
+**Check before telling.** Trace or run the path, read COORDINATION.md's recorded environment limits
+and recorded facts, and end the line `tried: <how>` or `guess`. See the real screen before UI
+proposals and the lane's plan before describing its deliverable. Test coverage claims on real
+failing cases. A wake summary isn't live state: re-read the PR or report before telling the owner its state.
 Before advising action, refresh the live PR/head/CI and session state it relies on; an open lane is not a running session.
 Check what printed a refusal before relaying it; prefer a credential-free path to a token ask;
 quote times from `date -u`; name the exact PRs gating prompts. Tag claims **observed** (command or source) or **inferred**;
