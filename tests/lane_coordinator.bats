@@ -1111,7 +1111,11 @@ for phrase in ("Stop for the human", "Only the coordinator writes STATE", "pre-a
                "installed bundled coordinator's start, recovery and input contract",
                "never invent a second launch recipe", "exact title over a plain list", "At most about three areas", "disposable",
                "restriction ships with a check", "Learnings live with their subject", "`/cold-read`",
-               "append-only", "pre-push hook", "security-concerns register", "one at a time",
+               "append-only", "only with `lane publish`", "No manual `git push` or `gh pr create`",
+               "For public and private repos alike", "non-empty `private_words` list", "controller config.",
+               "with the human at enrollment", "Never put the words in the repo", "case-insensitive substring",
+               "branch, PR title and body, added diff lines, commit messages, identities and paths",
+               "security-concerns register", "one at a time",
                "- YYYY-MM-DD: what happened · what the human wanted · generic? (y/n)", "one skill PR a week",
                "citing the merged commit", "Fleet file: <path>", "Reading a lane you cannot see",
                "bundled skill's status, report and instruction mechanics", "never to paste a prompt"):
@@ -1144,6 +1148,9 @@ for heading in ("## Machines", "## Harness", "## Disk", "## Retired"):
 assert "Disk floor:" in fleet and "Writer:" in fleet
 coordination = flat(refs / "coordination-template.md")
 assert "Fleet file:" in coordination and "coordinator.py" in coordination
+for phrase in ("`private_words`", "<controller project config location>",
+               "changes approved by <human approver>", "never the words themselves"):
+    assert phrase in coordination, phrase
 for script in ("coordinator.py", "asks.py"):
     assert (skill / "scripts" / script).is_file(), script
 assert "coordinator.py weekly" in main and "`scripts/coordinator.py`" in main

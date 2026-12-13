@@ -72,6 +72,9 @@ host or OS, what fails, how it was observed and the date.
 
 ## Project facts
 
+Private-word list (`private_words`): <controller project config location>; changes approved by <human approver>.
+Record the location and approver only, never the words themselves.
+
 <Only stable facts not already owned by AGENTS.md or repo instructions. Name the
 source for confirmed rules; don't promote a lane's own plan into human intent.>
 
