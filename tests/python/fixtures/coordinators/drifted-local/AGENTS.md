@@ -2,5 +2,5 @@
 
 Coordination for `example/other`.
 
-- Work in your own fresh worktree from a freshly fetched base. Never edit another lane's worktree.
+- The coordinator delivers new bases to open lanes through `lane`.
 - Lanes run as Claude Code until 11-01; after that, any harness.

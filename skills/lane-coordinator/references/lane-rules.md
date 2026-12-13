@@ -83,14 +83,14 @@ reviewed against the whole change, not only the delta.
 
 ### Worktrees and pull requests
 
-- Work in your own fresh worktree from a freshly fetched base. Never edit another lane's worktree.
-- You own your PR end to end: keep it current under the repository's merge policy, answer its review threads, and keep CI green.
-  Lanes detect or record merge-queue status from project or repository policy; do not assume it. With a
-  merge queue, remain queue-ready (green PR-head checks, no conflicts, threads answered) and merge
-  the base only for a real conflict. Without a merge queue, a later overlapping PR merges the base
-  and passes CI on the combined head before merge.
-- Small PRs, one theme each. Follow `pr-closeout` for scoped review/finalization, preserving publication approval
-  and reusing valid review evidence.
+- Never edit another lane's worktree. In your report's top lines, use `lane launch-base <lane> --json` for
+  `base.ref`, `base.commit` and `base.source`. Say `cached` or `missing` as shown. It reads the launch record
+  without fetching or checking upstream. Don't claim the base is current. Never fetch or merge to refresh it.
+  The coordinator delivers new bases to open lanes through `lane`.
+- Lanes detect or record merge-queue status from policy; do not assume it. With a merge queue, stay queue-ready
+  (green PR-head CI, no conflicts, threads answered); merge a delivered base only for a real conflict. Without a
+  queue, a later overlapping PR merges the delivered base and passes CI on the combined head before merge.
+- Keep PRs small. Use `pr-closeout`; keep approval gates and reuse valid review evidence.
 - On an open PR, fix only findings that show the change going the wrong way on something it claims, or a regression it
   causes anywhere; put the rest in a follow-up issue or your Notes for later. Report each push as a size change (files, lines added and removed).
 - Before pushing, run tests for the modules you changed, plus the repo's type check, lint and
@@ -100,8 +100,7 @@ reviewed against the whole change, not only the delta.
 - PR publication, replies and other public text follow the authority table in COORDINATION.md. Without permission
   there, draft exact text for the human. Production/provider approvals are unchanged.
 - Follow the repo's changelog mechanism; never edit a shared file that every PR touches.
-- Prefer sequential PRs over stacks: open the next PR only after the previous one merges, from a freshly fetched
-  default branch. Never push branches to someone else's repo to make stacking work.
+- Open the next PR only after the previous one merges. Never push to someone else's repo to stack PRs.
 - Resolve Git policy from project AGENTS.md, the COORDINATION.md repo row and repo rules; ask on conflict.
   A method grants no push authority. Never force-push anyone else's branch.
   Without project or repo Git policy, never push to a default branch or merge a PR, never rewrite someone else's branch,
