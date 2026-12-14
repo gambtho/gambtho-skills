@@ -153,7 +153,7 @@ more than two weeks ago and ask whether each still holds; disk check; check STAT
 rule-file budgets and parked lanes without stop/resume lines; run `coordinator.py weekly`
 (audit rows, friction ages, lane-review PR, drift and private-store freshness; edits nothing),
 fix your rows (two failing weeks go to the human), tidy cards, apply bundled closure as eligible
-and merge or close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules since the last intent check;
+and merge or close the read lane-review PR; list duplicate, contradictory or superseded rules and new rules since the last intent check; check the overlay's command examples with `lane help` on the host that runs them, and compare local script copies with the installed skill and their callers, then give the human one list (`file:line`, evidence, proposed edit or removal);
 propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire each `reports/SKILL-FRICTION.md` line (below); stamp `Last weekly pass: <date>`.
 
 **Human away more than two days:** re-plan the critical path so stalls show.
