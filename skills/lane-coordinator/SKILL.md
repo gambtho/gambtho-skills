@@ -19,7 +19,7 @@ to start or publish a lane never lets you take over by editing or using a shadow
 - <a id="lane-mechanics-read-the-bundled-coordinator"></a>**Lane mechanics:** once per session read the
   coordinator bundled with `lane` (`lane init` prints its path) and record it in COORDINATION.md.
   It wins on commands, IDs, exits, report lifecycle, closure and archive order; ours adds habits but no authority.
-  Every migrated host uses `Worker: lane`. For Claude wakeups, start in the folder with `Coordinator profile: ~/.developerlanes/attention/<name>.json` in `COORDINATION.md`.
+  Every migrated host uses `Worker: lane`. The Claude Code plugin monitor starts with the session; it waits for `Coordinator profile: ~/.developerlanes/attention/<name>.json` in the starting folder's `COORDINATION.md` unless `LANES_COORDINATOR_PROFILE` is set.
 - **Review:** [pr-closeout](../pr-closeout/SKILL.md), its [coordinator check](../pr-closeout/references/coordinator-check.md)
   and [shared contract](../pr-closeout/references/project-review-contract.md) own readiness and profiles.
   Required siblings (`polish-core`, `second-opinion-core`, `adversarial-review`, `pr-text`) live

@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.18] - 2026-12-14
+
+- The Claude Code attention monitor starts with the session instead of waiting for the
+  lane-coordinator skill. It checks for a coordinator profile added during the session
+  and starts following lane attention once the profile is available.
+
 ## [0.3.17] - 2026-12-14
 
 - The Claude Code attention monitor reads `Coordinator profile:` from the session folder's
