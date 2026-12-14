@@ -5,7 +5,7 @@ description: Use when asked for an adversarial code review of a PR or diff, to t
 
 # Adversarial Review — Independent Pi Attackers
 
-Try to break the change: falsify its behavioral claims and challenge whether it needs all its code. Zero findings is valid.
+Judge fit first, then try to break the change. Zero findings is valid.
 Standalone and explicitly requested only; return a report and stop.
 
 **Input:** `[PR URL | OWNER/REPO#N | diff-path | design-path] [--focus text] [--model provider/model] [--design-red-team]`.
@@ -77,11 +77,16 @@ the user explicitly supplied `--model`, every nonzero result is terminal. Dispat
 self-contained prompts and 3–5 word descriptions. Record IDs; collect with
 `get_subagent_result` without tight polling.
 A covers whole-change behavioral claims and seams. B independently attacks the highest-risk boundary you name before dispatch; it is not another full maintainability pass.
-Give both the pinned repository/content, instructions, approved scope, focus, budget and mandate below. Do not send author verdicts, prior findings or sibling conclusions during their initial search.
+Give both the pinned repository/content, instructions, approved scope, focus, budget and mandate
+below. Read the shared framing linked in the mandate and include its text in both prompts so
+neither reviewer needs to locate the installed package. Give the context it calls for and ask
+about fit before listing attack areas as “also consider”. Do not send author verdicts, prior
+findings or sibling conclusions during their initial search.
 
 ## Reviewer mandate
 
-- Read code/callers/formats and write initial invariants/hypotheses before author reports or prior reviews. Then compare PR/documentation claims and approved decisions; try to make each important promise false.
+- Lead with the [shared review framing](../../references/review-framing.md). If the verdict is `RETHINK`, return the fit paragraph without running the attacks below.
+- If fit holds, read code/callers/formats and write initial invariants/hypotheses before author reports or prior reviews. Then compare PR/documentation claims and approved decisions; try to make each important promise false.
 - Trace input → authority/state transition → observable effect, including unchanged consumers and alternate entries. Attack cancellation/commit windows, retry/restart/uncertain outcomes, competing actors with barriers, supported upgrades/old writers and valid workflows repeated/reordered/misused by a user or agent.
 - For a foundation, exercise its current API and a concrete planned consumer sequence. Missing later integration is not a defect; storage consuming verified identities need not authenticate them.
 - Use minimal local reproductions, focused failing tests, fault injection, properties/models or differential comparisons where useful. Compare only promised-equivalent behavior. Assert exact state and forbidden-effect counts, not merely an error; verify test selectors selected real tests.
@@ -94,10 +99,13 @@ Give both the pinned repository/content, instructions, approved scope, focus, bu
 
 The lead verifies/reproduces candidates against pinned content, challenges false positives and deduplicates; model agreement is not proof. Retain reviewer disagreements and explain dispositions. For a design red-team, tag each deduplicated candidate `CONSENSUS`, `A-ONLY` or `B-ONLY`; agreement is a reporting fact, not evidence by itself. Do not silently rewrite an independent finding as if the reviewer agreed.
 Recheck PR head and relevant content/profile identities at handoff. If they changed, report the reviewed revision and stale/affected scope; do not claim readiness for new bytes.
-Return this report; no automatic fix loop or publication:
+If the lead verifies a fit failure, return `RETHINK` and the fit paragraph rather than the
+attack ledger. Keep reviewed identities and any reviewer disagreement. Otherwise return
+this report. Neither form starts a fix loop or publication.
 
 ```text
 VERDICT: COUNTEREXAMPLE FOUND | NO CONFIRMED COUNTEREXAMPLE | INCOMPLETE
+FIT: answers to the shared framing questions
 SUMMARY: <=5 lines: target/base/head/content, actual reviewer models, impact/recommendation, limits
 FINDINGS: ranked; violated claim, preconditions, file:line, evidence/result, severity/confidence
 ATTACKS: attempted | disproved | not run; method, evidence, scope limits (no invented entries)
@@ -106,5 +114,5 @@ VERIFICATION: exact commands/results, identity/profile provenance, skipped scope
 NEXT: one batched owner instruction, or none
 ```
 
-INCOMPLETE takes precedence when required independence or material coverage is missing; still list any confirmed findings.
+INCOMPLETE takes precedence when required independence or material coverage is missing; still list any confirmed findings. Skipping attacks because fit failed does not by itself make coverage incomplete.
 NO CONFIRMED COUNTEREXAMPLE means none in the exercised scope, not safe-to-merge or end-to-end qualification.

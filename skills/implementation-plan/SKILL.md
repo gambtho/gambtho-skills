@@ -1,13 +1,14 @@
 ---
 name: implementation-plan
-description: Inspect the repository and produce a concise, evidence-based implementation plan that leads with the highest-review-risk decisions (behavior, architecture, interfaces, compatibility, data, security) and keeps mechanical edits brief. Use when the user explicitly asks for an implementation plan, a design proposal, or a plan before substantial work. Does not implement unless explicitly asked.
+description: Inspect the repository and produce a concise, evidence-based implementation plan that judges fit before details and keeps mechanical edits brief. Use when the user explicitly asks for an implementation plan, a design proposal, or a plan before substantial work. Does not implement unless explicitly asked.
 ---
 
 # Implementation plan
 
 Deliberate, evidence-based planning run **before** substantial implementation.
-Inspect the repository first; base the plan on what the code actually shows, not
-on generic convention. Do not start implementing unless the user asks.
+Use the [shared review framing](../../references/review-framing.md) before drafting
+steps. Inspect the repository to answer its fit questions. If the result is `RETHINK`,
+return the fit paragraph, not a plan. Do not start implementing unless the user asks.
 
 ## Planning and handoff contract
 
@@ -22,14 +23,14 @@ For lane coordination, name repo/worktree ownership, dependencies, plan task IDs
 1. **Inspect** the relevant source, tests, docs, config, interfaces, data
    models, dependencies, and analogous implementations. Reuse the design's
    [ground-truth ledger](../blindspot-pass/SKILL.md#ground-truth-ledger). If no ledger exists, create one from the inspected assumptions before planning. If an existing ledger is stale, rerun its cited checks.
-2. **Draft the plan** using the structure below, leading with the decisions most
-   likely to need review and keeping routine edits last. After review, include the
+2. **Draft the plan** using the structure below. Give the reviewer the context and
+   open question from the shared framing. After review, include the
    [second-opinion synthesis](../second-opinion-core/SKILL.md#post-review-synthesis)
    rather than creating another home for the “Simpler design?” checkpoint.
 
 ## Output structure
 
-- **Intended outcome** — the observable end state.
+- **Outcome and fit** — the observable end state and the answers to the shared framing questions.
 - **Evidence and constraints** — what the repository shows, each tied to a
   file/test/doc. Flag conflicts between sources rather than silently resolving.
 - **Decisions for review** — ordered by review risk:

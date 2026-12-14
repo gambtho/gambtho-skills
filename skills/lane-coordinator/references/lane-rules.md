@@ -19,8 +19,9 @@ unknown until confirmed; a local edit or template change is not delivery, and ne
 start to deliver an amendment. Once two lanes PR into one repo, fix files every PR edits
 (changelog, generated maps, counts) before they collide.>
 
-**Finding the package.** Paths below are relative to this skill's folder
-(`skills/lane-coordinator/` in the `gambtho-skills` package). Inside Pi or Claude Code, use
+**Finding the package.** Resolve links from this file's original location in the
+package. Other relative paths start at this skill's folder (`skills/lane-coordinator/`
+in the `gambtho-skills` package). Inside Pi or Claude Code, use
 the loaded skill's directory; elsewhere, the `gambtho-skills` path that `pi list` prints on
 your host. If the package isn't on your host, say so in your report and stop; don't guess a path.
 
@@ -59,10 +60,10 @@ unless the bot is unavailable at the head or the prompt names a special risk. If
 bot is verified unavailable, follow [pr-closeout's independent review fallback](../../pr-closeout/SKILL.md#independent-review-fallback)
 with the reason recorded. Do not ask the human to retry the bot or enable paid credits.
 
-When an independent review is needed, ask the reviewer
-to use the whole change, not the author's claims, and walk the cases that usually break: another
-OS, running as root, symlinks, concurrency, interrupts, retries and upgrades. A fix round is
-reviewed against the whole change, not only the delta.
+When an independent review is needed, lead with the [shared review framing](../../../references/review-framing.md).
+Ask the reviewer to use the whole change, not the author's claims. After fit, also consider
+relevant cases such as another OS, running as root, symlinks, concurrency, interrupts, retries
+and upgrades. A fix round is reviewed against the whole change, not only the delta.
 
 ### Design, then plan
 
@@ -71,7 +72,9 @@ reviewed against the whole change, not only the delta.
 - **Setup burden:** a design lists each step a person must do on each machine (once, and after a reboot), and flags
   any that needs a desktop login, admin rights, a GUI, a browser, or repeating. Each flagged step needs a way to avoid
   it, or a reason it can't be avoided.
-- Run `/second-opinion` on the design alone, revise, and stop for the human's approval. Then write the plan and run
+- Start both review rounds with the [shared review framing](../../../references/review-framing.md):
+  give the context it calls for and ask about fit before the details. Run `/second-opinion` on the
+  design alone, revise, and stop for the human's approval. Then write the plan and run
   `/second-opinion --with-spec` on the plan with its design. A plan reviewed without its design doesn't count.
 - Before reporting a PR ready, use the repo's PR review bot as `pr-closeout`'s one review phase;
   add no specialist unless the prompt names a special risk. Complete the bounded bot opportunity
