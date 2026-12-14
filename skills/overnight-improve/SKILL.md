@@ -28,8 +28,8 @@ Run all checks in `references/preflight-checklist.md`. If any check fails, log t
 The preflight covers:
 - Verifies permission-system YOLO is temporarily enabled and explicit denies remain active
 - Runs a representative gate and treats any prompt timeout or permission deny as blocked
-- Verifies the base branch is clean and up to date
-- Creates a linked worktree and overnight branch
+- Verifies the starting checkout is clean and fetches the remote base
+- Creates a linked worktree and overnight branch from `origin/main`
 - Seeds `.pi/overnight-run-state.md`
 - Runs each gate from `.pi/overnight-config.yaml` against baseline; any failure aborts
 
@@ -81,7 +81,7 @@ The loop stops when any of:
 
 When the loop ends, open `/permission-system`, disable YOLO, verify the status reports YOLO off, and tell the user where to find:
 - `.pi/overnight-run-state.md` — the per-iteration log
-- `git log --oneline main..HEAD` — what got committed
+- `git log --oneline origin/main..HEAD` — what got committed
 - `gh pr view` — the PR if one was opened
 
 ---
@@ -96,8 +96,8 @@ You are running one iteration of an autonomous overnight improvement loop. The s
 == OPERATING RULES (pre-authorized for this loop only) ==
 
 - You are working on branch `{{branch_prefix}}-<today>`. Verify with `git branch --show-current` first. If you are on any other branch, output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` immediately — DO NOT switch branches autonomously.
-- You MAY `git reset --hard HEAD` to discard uncommitted changes on this branch to roll back a failed attempt. This overrides the "never reset without asking" rule for THIS branch only.
-- You may NOT: force-push, switch/merge/delete branches, run `git clean -fd`, run any `--no-verify` variant, touch any other branch.
+- For rollback only, you MAY run `git reset --hard HEAD && git clean -fd` from the root of the verified, dedicated overnight worktree. This discards tracked changes and non-ignored untracked files. Leave ignored run state and config intact; never use `git clean -x`.
+- You may NOT: force-push, switch/merge/delete branches, run any `--no-verify` variant, touch any other branch.
 - During PHASE 2 (wrap-up) ONLY, you MAY `git push -u origin HEAD`, run `gh pr create`, and run additional `git push` commands for follow-up commits. These permissions do NOT apply during normal iteration work — only inside the wrap-up phase below.
 - You may run any read-only command (tests, lint, typecheck, build).
 - Commits must use a clear subject `improve: <finding title>`. Do not hand-write a `Co-Authored-By` trailer.
@@ -137,7 +137,7 @@ The frontmatter `iteration` counter tracks how many times this prompt has fired.
 
 3. Log as in-progress in the state file: `- <file:line> [<category>] <title> — status: in-progress (iteration <N>)`.
 
-4. Implement the fix. Respect the project's `AGENTS.md` (or `CLAUDE.md` fallback) and the do-nots listed at the bottom of this prompt. Stay inside the scope of the finding — do not rename, restructure, or add features beyond what the finding names. If during implementation you realize the finding genuinely requires a design decision you cannot make alone, mark it `skipped-design` in the state file, `git reset --hard HEAD`, and return to step 2 to pick the next finding.
+4. Implement the fix. Respect the project's `AGENTS.md` (or `CLAUDE.md` fallback) and the do-nots listed at the bottom of this prompt. Stay inside the scope of the finding — do not rename, restructure, or add features beyond what the finding names. If during implementation you realize the finding genuinely requires a design decision you cannot make alone, mark it `skipped-design` in the state file, run the rollback command above, and return to step 2 to pick the next finding.
 
 5. Run verification gates. All must exit 0. Capture the exit code of each:
 
@@ -145,9 +145,9 @@ The frontmatter `iteration` counter tracks how many times this prompt has fired.
 
 6. Commit or roll back.
    - All gates pass: `git add` the files you modified (do NOT use `git add -A` — avoid staging unrelated artifacts) → `git commit` with subject `improve: <finding title>` and body containing: the category, severity, and effort of the finding, and a 2-3 line description of what was changed and why. Update state file entry to `succeeded: <short SHA>`.
-   - Any gate fails: `git reset --hard HEAD`. If this was the first attempt at this finding, update state entry to `failed-once: <gate that failed>, <brief error>`. If this was the second attempt, update to `failed-twice`. Do NOT output the completion promise just because a fix failed — let the loop try the next finding.
+   - Any gate fails: run the rollback command above. If this was the first attempt at this finding, update state entry to `failed-once: <gate that failed>, <brief error>`. If this was the second attempt, update to `failed-twice`. Do NOT output the completion promise just because a fix failed — let the loop try the next finding.
 
-7. Sanity check before ending the iteration. Run `git status` — working tree must be clean. If it is not clean, you have a bug; `git reset --hard HEAD` and log the anomaly in the state file.
+7. Sanity check before ending the iteration. Run `git status` — working tree must be clean. If it is not clean, run the rollback command above and log the anomaly in the state file.
 
 8. Wrap-up trigger. If `N == max_iterations` (this was the last fire), jump to PHASE 2 below before ending the iteration. Otherwise end the iteration normally and call `ralph_done` so pi-ralph-wiggum starts the next one.
 
@@ -161,7 +161,7 @@ Skip wrap-up entirely (and emit the completion promise immediately) if the wrong
 
 Permissions for this phase only: `git push -u origin HEAD`, `gh pr create`, and follow-up `git push` are allowed. Force-push, branch switching, merging, and `--no-verify` remain forbidden.
 
-W1. Verify there is something to push. Run `git log --oneline main..HEAD` — if zero commits, log `no commits, nothing to PR` under `== Wrap-up ==` in the state file, output the completion promise, and stop.
+W1. Verify there is something to push. Run `git log --oneline origin/main..HEAD` — if zero commits, log `no commits, nothing to PR` under `== Wrap-up ==` in the state file, output the completion promise, and stop.
 
 W2. Push the branch:
 
@@ -173,7 +173,7 @@ W3. Open or find the PR (target `main`, ready for review — not draft):
 
 gh pr create --base main --head "$(git branch --show-current)" \
   --title "improve: overnight loop $(date +%Y-%m-%d)" \
-  --body "Autonomous overnight improvement loop on $(date +%Y-%m-%d). Per-finding log: \`.pi/overnight-run-state.md\`. Commits: $(git log --oneline main..HEAD). All commits passed the configured gates."
+  --body "Autonomous overnight improvement loop on $(date +%Y-%m-%d). Per-finding log: \`.pi/overnight-run-state.md\`. Commits: $(git log --oneline origin/main..HEAD). All commits passed the configured gates."
 
 If `gh pr create` fails because a PR already exists, fall back to `gh pr view --json number -q .number` to get the existing PR number. Capture the PR number — call it `PR`. Log `pr: #<PR>` under `== Wrap-up ==`.
 
@@ -182,7 +182,7 @@ W4. Address GitHub PR review findings. Use the repository's configured review bo
 Verify findings against the diff and fix actionable findings inline. If a finding needs manual handling, log `manual: <finding reference> deferred` rather than silently dropping it. After changes:
 - Re-run all gates (the same ones from step 5)
 - If gates pass, commit with subject `improve: address PR review (round <N>)` and push
-- If a gate fails, `git reset --hard HEAD` and log `review fix broke <gate>, rolled back` — break the loop, do NOT push a broken commit
+- If a gate fails, run the rollback command above and log `review fix broke <gate>, rolled back` — break the loop, do NOT push a broken commit
 
 Stop conditions for the wrap loop (any breaks):
 - No actionable fixes remain

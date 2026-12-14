@@ -12,13 +12,13 @@ Run these before kicking off the loop. If any check fails, fix it or abort.
 
 Before every early exit after YOLO is enabled—including any preflight failure or abort below—return to `/permission-system`, disable YOLO, and verify the status reports YOLO off. Do the same when the loop ends normally.
 
-## 1. Verify the base branch
+## 1. Refresh the remote base
 
 From the primary checkout:
 
 ```bash
 git status                                    # must be clean
-git fetch origin && git log HEAD..origin/main # must be empty
+git fetch origin                              # must succeed
 ```
 
 ## 2. Create a linked worktree and overnight branch
@@ -29,12 +29,14 @@ Load and follow the `using-git-worktrees` skill. Read the configured prefix and 
 BRANCH_PREFIX=$(awk '/^branch_prefix:/ {print $2}' .pi/overnight-config.yaml)
 BRANCH="${BRANCH_PREFIX}-$(date +%Y-%m-%d)"
 # Choose the worktree path according to the using-git-worktrees skill.
-git worktree add -b "$BRANCH" <worktree-path> main
+git worktree add -b "$BRANCH" <worktree-path> origin/main
 ```
 
 Continue all remaining steps from `<worktree-path>`. Copy or create `.pi/overnight-config.yaml` there if it is intentionally untracked.
 
 ## 3. Seed the state file
+
+Verify `.pi/overnight-run-state.md` is untracked and ignored in the new worktree before writing it. If not, stop: rollback must leave the state intact. The same applies to any untracked config or logs the loop needs to keep.
 
 ```bash
 mkdir -p .pi

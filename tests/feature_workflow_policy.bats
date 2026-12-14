@@ -107,6 +107,19 @@ PY
   [ "$status" -eq 0 ]
 }
 
+@test "overnight uses the remote base and cleans untracked files on rollback" {
+  local skill="$REPO_ROOT/skills/overnight-improve/SKILL.md"
+  local preflight="$REPO_ROOT/skills/overnight-improve/references/preflight-checklist.md"
+  run grep -F 'git worktree add -b "$BRANCH" <worktree-path> origin/main' "$preflight"
+  [ "$status" -eq 0 ]
+  run grep -F 'git log --oneline main..HEAD' "$skill"
+  [ "$status" -eq 1 ]
+  run grep -Fc 'git log --oneline origin/main..HEAD' "$skill"
+  [ "$output" -eq 3 ]
+  run grep -F 'git reset --hard HEAD && git clean -fd' "$skill"
+  [ "$status" -eq 0 ]
+}
+
 @test "overnight wrap-up keeps bounded GitHub review and gates follow-up fixes" {
   local skill="$REPO_ROOT/skills/overnight-improve/SKILL.md"
   local schema="$REPO_ROOT/skills/overnight-improve/references/config-schema.md"

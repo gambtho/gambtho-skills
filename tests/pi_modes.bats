@@ -22,6 +22,23 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
+@test "PR discovery checks review and conversation authors before excluding candidates" {
+  run python3 - "$REPO_ROOT/prompts/review-prs.md" <<'PY'
+from pathlib import Path
+import sys
+
+phase = Path(sys.argv[1]).read_text().split("### 4a:", 1)[1].split("### 4c:", 1)[0]
+graphql, rest = phase.split("**Fallback**:", 1)
+assert "capped at 50" in graphql and "All {N} open PRs" not in graphql
+assert graphql.count("nodes { author { __typename } }") == 2
+assert "totalCount" not in graphql
+assert "hasNextPage: true" in graphql
+assert "/pulls/$pr/reviews" in rest and "/issues/$pr/comments" in rest
+assert rest.count('.user.type != null and .user.type != "Bot"') == 2
+PY
+  [ "$status" -eq 0 ]
+}
+
 @test "Pi workflows contain no Amp batch or mode contract" {
   run rg -n 'tasks:|one `subagent` tool call|mode `(rush|smart|deep|review)`|one parallel call' \
     "$REPO_ROOT/skills/second-opinion-core/SKILL.md" \
