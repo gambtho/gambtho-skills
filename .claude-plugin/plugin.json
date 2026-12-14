@@ -1,6 +1,6 @@
 {
   "name": "gambtho-skills",
-  "version": "0.3.16",
+  "version": "0.3.17",
   "description": "Review, planning, PR and lane-coordination skills",
   "author": {
     "name": "gambtho"
@@ -14,8 +14,8 @@
       {
         "name": "lane-attention",
         "description": "Notify the coordinator when a lane needs attention",
-        "when": "on-skill-invoke:lane-coordinator",
-        "command": "if [ -n \"$LANES_COORDINATOR_PROFILE\" ] && command -v lane >/dev/null 2>&1 && lane wait --help 2>/dev/null | grep -Eq '^[[:space:]]+--follow([[:space:],=]|$)'; then exec lane wait --attention --follow; fi"
+        "when": "on-skill-invoke:gambtho-skills:lane-coordinator",
+        "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/lane-coordinator/scripts/lane-attention.sh\""
       }
     ]
   }

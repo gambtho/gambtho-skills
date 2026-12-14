@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.17] - 2026-12-14
+
+- The Claude Code attention monitor reads `Coordinator profile:` from the session folder's
+  `COORDINATION.md` when no environment override is set. Start Claude in that folder so
+  the monitor can use the existing profile without a per-machine environment setting.
+
 ## [0.3.16] - 2026-12-14
 
 - The shared review framing asks what users can newly do, which existing path was considered
