@@ -129,11 +129,11 @@ Walk the detection table against the repo root. Assemble the final checklist as 
 
 ### 4a: List and Filter Candidates
 
-1. List all open PRs:
+1. List up to 50 open PRs:
    ```
    gh pr list --state open --limit 50 --json number,title,author,createdAt,labels,body,headRefName,changedFiles,additions,deletions,isDraft,headRefOid
    ```
-   Note: `headRefOid` is the HEAD SHA — needed for re-review detection.
+   Note: `headRefOid` is the HEAD SHA — needed for re-review detection. If the command returns 50 rows, say the list was capped at 50 before filtering.
 
 2. **Immediately filter out** from the candidate list:
    - Draft PRs
@@ -141,7 +141,7 @@ Walk the detection table against the repo root. Assemble the final checklist as 
 
 3. If 0 candidates remain after filtering (all PRs are drafts, already reviewed, or already have human comments), print a summary and **STOP** cleanly:
    ```
-   No PRs to review. All {N} open PRs are either drafts, previously reviewed, or already have human comments.
+   No PRs to review among the {N} open PRs checked.
    {M} PRs were updated since last review — consider re-reviewing: #X, #Y, #Z
    ```
 
@@ -153,27 +153,34 @@ For the remaining candidates, check for human review activity. Use a **single Gr
 gh api graphql -f query='
   query {
     repository(owner: "{OWNER}", name: "{REPO}") {
-      pr1: pullRequest(number: {n1}) { number reviews(first: 1, states: [COMMENTED, CHANGES_REQUESTED, APPROVED]) { totalCount } comments(first: 1) { totalCount } }
-      pr2: pullRequest(number: {n2}) { number reviews(first: 1, states: [COMMENTED, CHANGES_REQUESTED, APPROVED]) { totalCount } comments(first: 1) { totalCount } }
-      ...
+      pr1: pullRequest(number: {n1}) {
+        number
+        reviews(first: 30, states: [COMMENTED, CHANGES_REQUESTED, APPROVED, DISMISSED]) {
+          nodes { author { __typename } }
+          pageInfo { hasNextPage }
+        }
+        comments(first: 30) {
+          nodes { author { __typename } }
+          pageInfo { hasNextPage }
+        }
+      }
+      # Repeat the same fields under a distinct alias for each candidate.
     }
   }
 '
 ```
 
-This checks BOTH formal reviews AND PR comments (inline/general) in a single request. A PR has human review activity if `reviews.totalCount > 0` OR `comments.totalCount > 0`.
+Check for a non-null author whose `__typename` is not `Bot` in either connection. Inline comments are part of submitted reviews; `comments` here means conversation comments. If neither first page contains human activity but either connection has `hasNextPage: true`, use the REST fallback for that PR before deciding.
 
 **Important**: GraphQL queries have a node limit. If there are more than 30 candidate PRs, split into batches of 30.
 
-**Fallback** if GraphQL fails: use the REST approach with parallel checks (batch with `&` and `wait`):
+**Fallback**: If GraphQL fails or needs more pages, run these REST checks per affected PR (independent PRs can be checked in parallel):
 ```
-for pr in {numbers}; do
-  echo "$pr $(gh api repos/{OWNER}/{REPO}/pulls/$pr/reviews --jq '[.[] | select(.user.type == "Bot" | not)] | length') $(gh api repos/{OWNER}/{REPO}/pulls/$pr/comments --jq 'length')" &
-done
-wait
+gh api --paginate repos/{OWNER}/{REPO}/pulls/$pr/reviews --jq 'any(.[]; (.state == "COMMENTED" or .state == "CHANGES_REQUESTED" or .state == "APPROVED" or .state == "DISMISSED") and (.user.type != null and .user.type != "Bot"))'
+gh api --paginate repos/{OWNER}/{REPO}/issues/$pr/comments --jq 'any(.[]; .user.type != null and .user.type != "Bot")'
 ```
 
-Filter to PRs where BOTH review count AND comment count are 0.
+Each REST page reports `true` if it contains human activity. Keep the PR as a candidate only if both checks succeed and no page reports `true`. Treat a failed check as unknown, not empty.
 
 ### 4c: Select and Categorize
 

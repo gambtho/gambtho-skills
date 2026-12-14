@@ -466,16 +466,26 @@ def closed_lane_owners(state, archive):
         if label:
             closed.update(re.findall(rf"(?:^|[,;]\s*)({pattern})\b", line[label.end():]))
     findings, in_closed = [], False
+    actor_column = 3  # Third cell in legacy tables without a header.
     for number, line in enumerate(state.splitlines(), 1):
+        if not line.lstrip().startswith("|"):
+            actor_column = 3
         if line.startswith("## "):
             in_closed = bool(re.search(r"\b(closed|completed|stopped)\b", line, re.IGNORECASE))
         if in_closed or re.match(r"\*\*(Stopped|Closed|Completed)", line, re.IGNORECASE):
             continue
-        # A table's third column is next actor; prose needs explicit ownership language.
         columns = line.split("|")
-        actor = columns[3] if len(columns) >= 5 else line
+        if line.lstrip().startswith("|") and columns[1].strip().lower() == "lane":
+            header = next((i for i, cell in enumerate(columns)
+                           if cell.strip().lower().startswith("next actor")), None)
+            if header is not None:
+                actor_column = header
+                continue
+        # Prose needs explicit ownership language.
+        is_table_row = len(columns) >= max(5, actor_column + 1)
+        actor = columns[actor_column] if is_table_row else line
         for lane in sorted(set(re.findall(rf"\b{pattern}\b", actor)) & closed):
-            if len(columns) >= 5 or re.search(
+            if is_table_row or re.search(
                 rf"(?:owner|actor|by|→|nudge|ask|after|until)\s*[:—-]?\s*{lane}\b"
                 rf"|\b{lane}\s*(?::|owns\b|to\s+\w+|finishes\b)", actor, re.IGNORECASE
             ):

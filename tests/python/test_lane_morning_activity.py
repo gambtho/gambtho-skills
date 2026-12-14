@@ -106,6 +106,16 @@ class StateParsingTests(unittest.TestCase):
         self.assertEqual([item[1] for item in morning.closed_lane_owners(state_only, "")],
                          ["W99", "W98"])
 
+    def test_closed_owners_use_the_packaged_table_header(self):
+        template = pathlib.Path(morning.__file__).resolve().parents[1] / "references/state-template.md"
+        header = next(line for line in template.read_text().splitlines() if line.startswith("| Lane |"))
+        state = (f"## Open lanes\n{header}\n"
+                 "| W20 | fix | Waiting on W98 | W99: fix CI | Manual |\n\n"
+                 "| W21 | ready | W98: resume | report |\n")
+        archive = "| W98 | done |\n| W99 | done |\n"
+        self.assertEqual([(line, lane) for line, lane, _ in morning.closed_lane_owners(state, archive)],
+                         [(3, "W99"), (5, "W98")])
+
     def test_word_budgets(self):
         docs = {"AGENTS": "word " * 901, "COORDINATION": "word " * 1500,
                 "PEOPLE": "word\n" * 701, "STATE": "word " * 1601}
