@@ -4,6 +4,14 @@ Only a coordinator loads this reference, when a lane reports a PR ready. The lan
 closeout; this checks its claims against current evidence. It adds no merge or posting
 authority. Profiles follow the [private maintenance reference](coordinator-maintenance.md).
 
+## Fit first
+
+Use the [shared review framing](../../../references/review-framing.md) against the
+approved outcome and the actual change. Lead the recommendation with fit. State
+infrastructure-only delivery and unverified outcomes plainly; a merge is not a try.
+On `RETHINK`, explain why and stop before the readiness checks. This doesn't replace
+any required review or check for work that proceeds.
+
 ## Summary and evidence
 
 - Require a decision summary of at most ten lines at the top of the report: PR/head and
@@ -37,10 +45,6 @@ that wait. For a bot-led lane whose designated bot is verified unavailable at th
 current head, check the response or URL and the [independent review fallback](../SKILL.md#independent-review-fallback).
 Require the lane to record the reason and coverage separately from bot coverage. Missing
 mandatory PR review still blocks.
-
-Confirm scope and the approved outcome against the human's current workflow: say what the
-change gives the human and why existing mechanisms do not already cover it. State
-infrastructure-only delivery and unverified outcomes plainly; a merge is not a try.
 
 ## Size
 

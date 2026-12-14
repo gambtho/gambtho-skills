@@ -276,11 +276,15 @@ skill = Path(sys.argv[1])
 coordinator = " ".join((skill / "SKILL.md").read_text().split())
 lane = " ".join((skill / "references/lane-template.md").read_text().split())
 closeout = " ".join((skill.parent / "pr-closeout/SKILL.md").read_text().split())
-check = " ".join((skill.parent / "pr-closeout/references/coordinator-check.md").read_text().split())
-for text in (check, lane):
-    for phrase in ("human's current workflow", "infrastructure-only", "unverified",
-                   "what the change gives the human", "why existing mechanisms do not already cover it"):
+check = (skill.parent / "pr-closeout/references/coordinator-check.md").read_text()
+fit, _, _ = check.partition("## Verify before calling ready")
+assert "../../../references/review-framing.md" in fit
+for text in (fit, lane):
+    for phrase in ("infrastructure-only", "unverified"):
         assert phrase in text, phrase
+for phrase in ("human's current workflow", "what the change gives the human",
+               "why existing mechanisms do not already cover it"):
+    assert phrase in lane, phrase
 common = " ".join((skill / "references/lane-rules.md").read_text().split())
 for text in (coordinator, lane, closeout, common):
     for phrase in ("COORDINATION.md", "repo rules", "ask on conflict", "method", "authority"):

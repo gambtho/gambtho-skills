@@ -70,20 +70,26 @@ and verify its model record. Missing-executable (`127`) advances to the next rou
 nonzero route result stops. Otherwise, when the next eligible route is a Pi role, issue one foreground `subagent` call with a
 self-contained `prompt`, a 3–5 word `description` such as `Review implementation plan`, and
 the selected `subagent_type`; pass an explicit `model` only when `--model` was supplied.
-Give it the repository root, selected document paths, repository instructions, and this role:
+For every route, give the reviewer the repository root, selected document paths and repository
+instructions. Read the shared [review framing](../../references/review-framing.md) and include
+its text in the dispatched prompt so the reviewer needn't locate the installed package.
+Provide the context it calls for and ask its open fit questions before the checks below.
 
 - Act only as a reviewer; do not modify files.
-- Read the documents and repository code needed to verify claims.
-- For a spec, check requirements, architecture, ownership, data lifecycle, compatibility, security, failure modes, observability, and contradictions with existing code.
+- Read the documents and repository code needed to verify claims. Lead with fit under the shared framing; on `RETHINK`, stop there.
+- If fit holds, also consider the checks below. For a spec, check requirements, architecture, ownership, data lifecycle, compatibility, security, failure modes, observability, and contradictions with existing code.
 - For a plan, check ordering, hidden dependencies, intermediate breakage, concrete verification, claimed existing paths/symbols, missing migration or cleanup steps, and blast radius.
 - For a paired review, additionally map uncovered requirements, unsupported scope, and contradictions between spec and plan.
 - Do not report proposed-to-be-created files as missing.
 - Prefer a few evidence-backed findings over speculation and cite `file:line` for claims about existing code.
 
-Require this output:
+On `RETHINK`, give the verdict and one paragraph on fit, with no detailed findings.
+Otherwise require this output:
 
 ```text
-VERDICT: SHIP | REVISE | RETHINK
+VERDICT: SHIP | REVISE
+
+FIT: answers to the shared framing questions
 
 FINDINGS:
 - [Blocking|HIGH] document:section — finding
@@ -107,7 +113,7 @@ separate from the author family; B is separate from A. Sol and Astra are the sam
 MAI routes; verify the resolved receipts and fail closed if either family is
 unknown or the pair is not independent. Findings are tagged `CONSENSUS`, `A-ONLY`
 or `B-ONLY` and retain their source evidence. Map the branch report into the
-automatic workflow without relabeling it: `COUNTEREXAMPLE FOUND` follows the pause
+automatic workflow without relabeling it: `RETHINK` and `COUNTEREXAMPLE FOUND` follow the pause
 rules for `REVISE`/`RETHINK`, preserving each finding and disposition; `NO
 CONFIRMED COUNTEREXAMPLE` permits synthesis as a no-blocking-finding review only
 within the exercised scope. `INCOMPLETE takes precedence` over either result and
