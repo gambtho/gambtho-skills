@@ -96,7 +96,8 @@ You are running one iteration of an autonomous overnight improvement loop. The s
 == OPERATING RULES (pre-authorized for this loop only) ==
 
 - You are working on branch `{{branch_prefix}}-<today>`. Verify with `git branch --show-current` first. If you are on any other branch, output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` immediately — DO NOT switch branches autonomously.
-- For rollback only, you MAY run `git reset --hard HEAD && git clean -fd` from the root of the verified, dedicated overnight worktree. This discards tracked changes and non-ignored untracked files. Leave ignored run state and config intact; never use `git clean -x`.
+- For rollback only, you MAY run `git reset --hard HEAD && git clean -fd -e '/.pi/overnight-run-state.md' -e '/.pi/overnight-config.yaml'` from the root of the verified, dedicated overnight worktree. The explicit exclusions protect untracked run state and config even if the ignore rules changed. Never use `git clean -x`.
+- Never stage the run state or an untracked overnight config. Before committing in either phase, use `git check-ignore` on each of those untracked files separately. If either is no longer ignored, treat it as a failed gate and roll back.
 - You may NOT: force-push, switch/merge/delete branches, run any `--no-verify` variant, touch any other branch.
 - During PHASE 2 (wrap-up) ONLY, you MAY `git push -u origin HEAD`, run `gh pr create`, and run additional `git push` commands for follow-up commits. These permissions do NOT apply during normal iteration work — only inside the wrap-up phase below.
 - You may run any read-only command (tests, lint, typecheck, build).

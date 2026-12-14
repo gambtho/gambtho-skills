@@ -34,6 +34,7 @@ assert graphql.count("nodes { author { __typename } }") == 2
 assert "totalCount" not in graphql
 assert "hasNextPage: true" in graphql
 assert "/pulls/$pr/reviews" in rest and "/issues/$pr/comments" in rest
+assert "APPROVED, DISMISSED]" in graphql and '.state == "DISMISSED"' in rest
 assert rest.count('.user.type != null and .user.type != "Bot"') == 2
 PY
   [ "$status" -eq 0 ]

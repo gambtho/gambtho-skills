@@ -116,8 +116,29 @@ PY
   [ "$status" -eq 1 ]
   run grep -Fc 'git log --oneline origin/main..HEAD' "$skill"
   [ "$output" -eq 3 ]
-  run grep -F 'git reset --hard HEAD && git clean -fd' "$skill"
+  local rollback
+  rollback=$(awk -F '`' '/^- For rollback only/ {print $2}' "$skill")
+  [ -n "$rollback" ]
+  cd "$BATS_TEST_TMPDIR"
+  git init -q --template=
+  git config core.excludesFile /dev/null
+  git config core.hooksPath /dev/null
+  printf '/.pi/\n' > .gitignore
+  git add .gitignore
+  git -c user.name=Test -c user.email=test@example.test commit -qm baseline --no-gpg-sign
+  mkdir .pi
+  echo state > .pi/overnight-run-state.md
+  echo config > .pi/overnight-config.yaml
+  : > .gitignore
+  git -c user.name=Test -c user.email=test@example.test commit -qam 'change ignore rules' --no-gpg-sign
+  echo stray > .pi/generated
+  touch overnight-run-state.md
+  run bash -c "$rollback"
   [ "$status" -eq 0 ]
+  [ "$(<.pi/overnight-run-state.md)" = state ]
+  [ "$(<.pi/overnight-config.yaml)" = config ]
+  [ ! -e .pi/generated ]
+  [ ! -e overnight-run-state.md ]
 }
 
 @test "overnight wrap-up keeps bounded GitHub review and gates follow-up fixes" {

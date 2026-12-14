@@ -155,7 +155,7 @@ gh api graphql -f query='
     repository(owner: "{OWNER}", name: "{REPO}") {
       pr1: pullRequest(number: {n1}) {
         number
-        reviews(first: 30, states: [COMMENTED, CHANGES_REQUESTED, APPROVED]) {
+        reviews(first: 30, states: [COMMENTED, CHANGES_REQUESTED, APPROVED, DISMISSED]) {
           nodes { author { __typename } }
           pageInfo { hasNextPage }
         }
@@ -176,7 +176,7 @@ Check for a non-null author whose `__typename` is not `Bot` in either connection
 
 **Fallback**: If GraphQL fails or needs more pages, run these REST checks per affected PR (independent PRs can be checked in parallel):
 ```
-gh api --paginate repos/{OWNER}/{REPO}/pulls/$pr/reviews --jq 'any(.[]; (.state == "COMMENTED" or .state == "CHANGES_REQUESTED" or .state == "APPROVED") and (.user.type != null and .user.type != "Bot"))'
+gh api --paginate repos/{OWNER}/{REPO}/pulls/$pr/reviews --jq 'any(.[]; (.state == "COMMENTED" or .state == "CHANGES_REQUESTED" or .state == "APPROVED" or .state == "DISMISSED") and (.user.type != null and .user.type != "Bot"))'
 gh api --paginate repos/{OWNER}/{REPO}/issues/$pr/comments --jq 'any(.[]; .user.type != null and .user.type != "Bot")'
 ```
 
