@@ -3,6 +3,13 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.16] - 2026-12-14
+
+- The shared review framing asks what users can newly do, which existing path was considered
+  and why it wasn't used, and what a change replaces or lets us delete. For feature work it
+  also asks for each affected backend or platform to be assessed before the first PR, the
+  smallest usable end-to-end path to ship first, and an end date for compatibility code.
+
 ## [0.3.15] - 2026-12-14
 
 - Reviews and design passes now judge fit before details. A new shared reference,
