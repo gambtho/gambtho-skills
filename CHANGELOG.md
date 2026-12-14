@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.18] - 2026-12-14
+
+- The morning sweep finds closed lanes named as the next actor in the packaged STATE table.
+- `review-prs` keeps PRs with only bot activity eligible for review and reports when its open-PR list is capped.
+- `overnight-improve` branches from the fetched `origin/main`, leaving unpushed local commits behind, and removes new untracked files when it rolls back a failed attempt.
+
 ## [0.3.17] - 2026-12-14
 
 - The Claude Code attention monitor reads `Coordinator profile:` from the session folder's
