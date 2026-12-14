@@ -1,6 +1,6 @@
 {
   "name": "gambtho-skills",
-  "version": "0.3.18",
+  "version": "0.3.19",
   "description": "Review, planning, PR and lane-coordination skills",
   "author": {
     "name": "gambtho"
@@ -14,7 +14,7 @@
       {
         "name": "lane-attention",
         "description": "Notify the coordinator when a lane needs attention",
-        "when": "on-skill-invoke:gambtho-skills:lane-coordinator",
+        "when": "always",
         "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/lane-coordinator/scripts/lane-attention.sh\""
       }
     ]
