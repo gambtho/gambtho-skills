@@ -16,6 +16,8 @@ else
 fi'
   command=$(jq -r '.experimental.monitors[] | select(.name == "lane-attention") | .command' "$REPO_ROOT/.claude-plugin/plugin.json")
   export CLAUDE_PLUGIN_ROOT="$REPO_ROOT"
+  # End each monitor after its first follower run unless the test expects retries.
+  stub_command sleep 'exit 1'
 }
 
 @test "monitor starts with the session without a skill invocation" {
@@ -68,6 +70,55 @@ printf "# Coordination\n" >COORDINATION.md'
   assert_file_absent lane-calls
 }
 
+@test "monitor restarts after follower exits and caps and resets backoff" {
+  export LANES_COORDINATOR_PROFILE="$HOME/override.json"
+  stub_command lane '
+case "$*" in
+  "wait --help") printf "%s\n" "$FOLLOW_HELP" ;;
+  "wait --attention --follow") printf "%s\n" "$LANES_COORDINATOR_PROFILE"; exit 75 ;;
+  *) exit 2 ;;
+esac'
+  stub_command date '
+count=1
+[[ ! -f ticks ]] || count=$(( $(<ticks) + 1 ))
+printf "%s\n" "$count" > ticks
+# The ninth follower run lasts 601 seconds. All others exit immediately.
+if (( count >= 18 )); then printf "601\n"; else printf "0\n"; fi'
+  stub_command sleep '
+printf "%s\n" "$*" >> delays
+[[ $(wc -l < delays) -lt 10 ]]'
+  run sh -c "$command"
+  [ "$status" -eq 0 ]
+  [ "$(<delays)" = $'5\n10\n20\n40\n80\n160\n300\n300\n5\n10' ]
+  [ "${#lines[@]}" -eq 10 ]
+  for line in "${lines[@]}"; do
+    [ "$line" = "$LANES_COORDINATOR_PROFILE" ]
+  done
+}
+
+@test "monitor retries when lane is unavailable during an upgrade" {
+  export LANES_COORDINATOR_PROFILE="$HOME/override.json"
+  stub_command lane '
+if [[ "$*" == "wait --help" ]]; then
+  [[ ! -e upgrading ]] || exit 127
+  printf "%s\n" "$FOLLOW_HELP"
+else
+  [[ ! -e ran ]] || { printf "restarted\n"; exit 0; }
+  : >ran
+  : >upgrading
+  exit 75
+fi'
+  stub_command sleep '
+case "$*" in
+  5) [[ -e upgrading ]] ;;
+  10) rm upgrading ;;
+  *) exit 1 ;;
+esac'
+  run sh -c "$command"
+  [ "$status" -eq 0 ]
+  [ "$output" = restarted ]
+}
+
 @test "monitor stays quiet without the follow option" {
   touch local.json
   printf 'Coordinator profile: local.json\n' >COORDINATION.md
@@ -75,6 +126,7 @@ printf "# Coordination\n" >COORDINATION.md'
   run sh -c "$command"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+  [ "$(<lane-calls)" = 'wait --help' ]
 }
 
 @test "monitor stays quiet when lane is not installed" {
