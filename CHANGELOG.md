@@ -3,6 +3,16 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.15] - 2026-12-14
+
+- Reviews and design passes now judge fit before details. A new shared reference,
+  `references/review-framing.md`, asks first whether a change should exist, whether it's the
+  simplest way, whether it fits the people and rules in force, and what it's working around.
+  It also says to give reviewers context before checklists, and to take work back to whoever
+  approved it when it runs well past its estimate. second-opinion-core, adversarial-review,
+  implementation-plan, pr-closeout's coordinator check and the lane-coordinator lane rules
+  point to it.
+
 ## [0.3.14] - 2026-12-13
 
 - When a session runs the `lane-coordinator` skill, the plugin starts a Claude Code monitor
