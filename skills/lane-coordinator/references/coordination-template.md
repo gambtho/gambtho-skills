@@ -5,6 +5,7 @@ Lane prompts: `lanes/W<n>-<slug>.md`. People: `PEOPLE.md` (or an existing people
 here). Project-wide lane rules live in `AGENTS.md`; refer to them rather than copying.
 Shared process: the skill's `references/base-rules.md` and `references/lane-rules.md` (pointers, not copies).
 Fleet file: <path to the fleet file; machines live there, not here>.
+Coordinator profile: ~/.developerlanes/attention/<name>.json
 Lane prefix: <W, F, …>. STATE budget: <words, if lower than 1,600>.
 Last reviewed: <date>.
 
