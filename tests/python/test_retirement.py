@@ -1,7 +1,6 @@
 """Retirement is advisory, with conservative pins and no partial approval list."""
 import hashlib
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -72,6 +71,25 @@ class RetirementTest(unittest.TestCase):
             self.assertIn(f"held by '{pointer}'", out.stdout)
         self.assertIn('No candidates.', out.stdout)
 
+    def test_configured_prefix_pins_numbered_reports_and_override_wins(self):
+        self.artifact('8-REPORT.md', 60_000_000)
+        self.state.write_text('# State\n## Open lanes\n| X8 | work | Active | owner: next | Manual |\n'
+                              '| Z8 | other work | Active | owner: next | Manual |\n')
+        sidecar = self.root / 'coordination.json'
+        sidecar.write_text('{"lane_prefix": "X"}')
+        for markdown, override, key, row in (
+            ('# Coordination\n', (), 'X8', 3),
+            ('Lane prefix: Y\n', (), 'X8', 3),
+            ('Lane prefix: Y\n', ('--lane-prefix', 'Z'), 'Z8', 4),
+        ):
+            with self.subTest(markdown=markdown, override=override):
+                self.config.write_text(markdown)
+                out = self.audit('--references-reviewed', *override)
+                self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertIn(f"held by 'STATE.md:{row}'", out.stdout)
+                self.assertIn(f"'{key}': 60000000 bytes", out.stdout)
+                self.assertNotIn('stat-sha256=', out.stdout)
+
     def test_unknown_never_prints_checklist(self):
         self.artifact('group/clip', 60_000_000)
         out = self.audit()
@@ -99,11 +117,17 @@ class RetirementTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1, out.stdout)
             self.assertNotIn('60000000', out.stdout)
         nested.unlink()
-        cmd = ('import coordinator, retirement; retirement.MAX_ENTRIES = 1; '
-               'raise SystemExit(coordinator.main())')
-        out = subprocess.run([sys.executable, '-c', cmd, 'retirement-audit', '--root', str(self.root),
-                              '--references-reviewed'], cwd=SCRIPT.parent, capture_output=True, text=True,
-                             env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}, timeout=20)
-        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
-        self.assertIn('traversal limit', out.stdout)
-        self.assertNotIn('Exact-list approval checklist', out.stdout)
+        for patch, reason in (
+            ('retirement.MAX_ENTRIES = 1', 'traversal limit'),
+            ('from pathlib import Path\nsidecar = Path(sys.argv[3]) / "coordination.json"\n'
+             'sidecar.write_text(\'{"lane_prefix":"X"}\')\n'
+             'def changed(*args):\n    sidecar.write_text(\'{"lane_prefix":"Y"}\')\n    return {}\n'
+             'retirement.reports = changed', 'reference inputs changed'),
+        ):
+            cmd = f'import coordinator, retirement, sys\n{patch}\nraise SystemExit(coordinator.main())'
+            out = subprocess.run([sys.executable, '-B', '-c', cmd, 'retirement-audit', '--root', str(self.root),
+                                  '--references-reviewed'], cwd=SCRIPT.parent, capture_output=True, text=True,
+                                 timeout=20)
+            self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+            self.assertIn(reason, out.stdout)
+            self.assertNotIn('Exact-list approval checklist', out.stdout)

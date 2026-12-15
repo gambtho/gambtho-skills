@@ -155,18 +155,27 @@ def blockers(keys, references):
     return [source for source, text in references if pattern.search(text)]
 
 
-def audit(args, today):
+def audit(args, today, lane_prefix):
     root_path = args.root.expanduser()
     try:
         with root_directory(root_path) as root:
             before = stamp(os.fstat(root))
-            names = ('STATE.md', 'COORDINATION.md', 'OPEN-ITEMS.json')
-            inputs = [document(root, name, name == names[2]) for name in names]
+            def snapshot(fd):
+                return [document(fd, name, optional) for name, optional in (
+                    ('STATE.md', False), ('COORDINATION.md', False),
+                    ('OPEN-ITEMS.json', True), ('coordination.json', True))]
+
+            inputs = snapshot(root)
             state, config = (raw.decode('utf-8') for raw in inputs[:2])
             if not state.strip() or not config.strip():
                 raise ValueError('empty STATE.md or COORDINATION.md')
-            prefix = re.search(r'\bLane prefix:[ \t]*`?([A-Za-z][A-Za-z-]*)', config)
-            prefix = args.lane_prefix or (prefix[1] if prefix else 'W')
+            try:
+                settings = {} if inputs[3] is None else json.loads(inputs[3], object_pairs_hook=open_items.unique_keys)
+                if not isinstance(settings, dict) or not isinstance(settings.get('lane_prefix', ''), (str, type(None))):
+                    raise ValueError('expected an object with a string lane prefix when set')
+            except ValueError as exc:
+                raise ValueError(f'coordination.json: {exc}') from exc
+            prefix = args.lane_prefix if args.lane_prefix is not None else lane_prefix(settings, config) or 'W'
             open_items.text(prefix, 'lane prefix', r'[A-Za-z][A-Za-z-]*')
             closed, refs = state_rows(state, prefix)
             if any(count > 1 for count in Counter(key.casefold() for key, _, _ in closed).values()):
@@ -183,8 +192,7 @@ def audit(args, today):
                         for key, source in args.pin)
             groups = reports(root, prefix)
             with root_directory(root_path) as current:
-                if stamp(os.fstat(current)) != before or inputs != [
-                        document(current, name, name == names[2]) for name in names]:
+                if stamp(os.fstat(current)) != before or inputs != snapshot(current):
                     raise ValueError('root or reference inputs changed during scan')
     except (OSError, ValueError, RecursionError) as exc:
         print(f'Unknown: {str(exc)!r}. No nominations or approval list.')
