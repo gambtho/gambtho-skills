@@ -22,6 +22,8 @@ QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$ow
     timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],last:1){nodes{... on HeadRefForcePushedEvent{createdAt}}}
     reviewThreads(first:100){nodes{isResolved comments(last:100){nodes{author{login} body createdAt}
       pageInfo{hasPreviousPage}}} pageInfo{hasNextPage}}}}}'''
+LIVE_QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
+  pullRequest(number:$number){state headRefOid isInMergeQueue}}}'''
 TIMEOUT = 30
 REF = re.compile(r'(?:https://github\.com/)?([\w.-]+)/([\w.-]+)(?:#|/pull/)(\d+)/?')
 BARE = re.compile(r'#(\d+)')
@@ -31,19 +33,37 @@ class ReadError(Exception):
     """A read failed; the PR's state is unknown."""
 
 
-def gh(args: list[str]) -> object:
+def gh(args: list[str], *, timeout: float = TIMEOUT) -> object:
     try:
-        result = subprocess.run(['gh', *args], capture_output=True, text=True, timeout=TIMEOUT,
+        result = subprocess.run(['gh', *args], capture_output=True, text=True, timeout=timeout,
                                 stdin=subprocess.DEVNULL, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
         raise ReadError(f'gh failed: {error.__class__.__name__}') from error
     if result.returncode != 0:
         first = (result.stderr.strip().splitlines() or ['no output'])[0][:200]
         raise ReadError(f'gh exited {result.returncode}: {first}')
     try:
         return json.loads(result.stdout)
-    except json.JSONDecodeError as error:
+    except (json.JSONDecodeError, RecursionError) as error:
         raise ReadError('gh returned malformed JSON') from error
+
+
+def live_pr(repo: str, number: int, *, timeout: float = TIMEOUT) -> dict:
+    """Queue monitoring only; use check() for reviews before an actionable ask."""
+    owner, name = repo.split('/', 1)
+    data = gh(['api', 'graphql', '-f', f'query={LIVE_QUERY}', '-f', f'owner={owner}',
+               '-f', f'name={name}', '-F', f'number={number}'], timeout=timeout)
+    try:
+        if data.get('errors'):
+            raise ValueError
+        pr = data['data']['repository']['pullRequest']
+        if (pr['state'] not in ('OPEN', 'CLOSED', 'MERGED')
+                or not re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', pr['headRefOid'])
+                or type(pr['isInMergeQueue']) is not bool):
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise ReadError('incomplete PR state, head or queue membership') from error
+    return pr
 
 
 def parse_ref(text: str, default_repo: str | None) -> tuple[str, int]:

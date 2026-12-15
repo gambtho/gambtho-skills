@@ -11,6 +11,10 @@ receipts, never the sweep stamp).
 Exit codes: audit 0 = no rows, 1 = rows found; routines 0 = rendered (not healthy),
 1 = a required read failed; 2 = usage error or unreadable folder. open-items:
 0 = all rows checked, 1 = ledger unavailable, invalid, changed or any row unknown.
+
+The opt-in watch prints updates while it runs; it does not send harness wake
+notifications. If the harness cannot consume streaming output, run open-items
+manually on its wakes. There is no queue latency bound without a running watch.
 """
 from __future__ import annotations
 
@@ -55,6 +59,7 @@ WATCH_RETRY_SECONDS = 30
 WATCH_SUBPROCESS_GRACE_SECONDS = 600
 WATCH_FAILURE_LIMIT = 3
 WATCH_DEFAULT_HOURS = 6
+QUEUE_INTERVAL = 15 * 60
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
 INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
@@ -672,7 +677,7 @@ def save_watch_cursor(path: pathlib.Path, cursor: str, stderr) -> bool:
 
 def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.run,
               env=None, stdout=sys.stdout, stderr=sys.stderr) -> int:
-    """Persist lane-wait cursors and wake only after a later status change."""
+    """Wake on a later status change, or stream lane and ledger changes in the pilot."""
     cursor_path = watch_cursor_path(args.by)
     try:
         cursor = cursor_path.read_text(encoding='utf-8').strip()
@@ -684,20 +689,36 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
     first = not cursor
     recovering_cursor = False
     deadline = clock() + args.max_hours * 3600
+    ledger = None
+    tick = deadline
+    if root := getattr(args, 'open_items_root', None):
+        from open_items import Watch
+
+        ledger = Watch(root.expanduser(), stdout)
+        tick = clock() + QUEUE_INTERVAL
+        ledger.poll(budget=min(30, deadline - clock()))
     failures = 0
     failure_causes = []
     while True:
-        left = deadline - clock()
+        moment = clock()
+        left = deadline - moment
         if left <= 0:
             print(f'watch stopped after {args.max_hours:g} hours; restart `coordinator.py watch`.', file=stdout)
             return 1
-        timeout = 0 if first else max(1, min(WATCH_TIMEOUT, int(left)))
+        if ledger is not None and moment >= tick:
+            # Keep the clock anchored to startup, not the last lane wake.
+            tick += (int((moment - tick) // QUEUE_INTERVAL) + 1) * QUEUE_INTERVAL
+            ledger.poll(queue_only=True, budget=min(30, left))
+            continue
+        grace = WATCH_SUBPROCESS_GRACE_SECONDS if first else WATCH_RETRY_SECONDS
+        window = min(left, tick - moment) if ledger is not None else left
+        wait_seconds = max(0, int(window - grace)) if ledger is not None else max(1, int(left))
+        timeout = 0 if first else min(WATCH_TIMEOUT, wait_seconds)
         command = ['lane', 'wait', '--all', '--by', args.by,
                    '--timeout', str(timeout), '--json']
         if cursor:
             command[5:5] = ['--cursor', cursor]
-        grace = WATCH_SUBPROCESS_GRACE_SECONDS if first else WATCH_RETRY_SECONDS
-        subprocess_timeout = max(0.001, min(left, timeout + grace))
+        subprocess_timeout = max(0.001, min(window, timeout + grace))
         failure = None
         failure_detail = None
         try:
@@ -767,41 +788,35 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     print(f' {failure_detail}', end='', file=stdout)
                 print(file=stdout)
                 return 1
-            left = deadline - clock()
+            left = (min(deadline, tick) if ledger is not None else deadline) - clock()
             if left > 0:
                 sleep(min(WATCH_RETRY_SECONDS, left))
             continue
         failures = 0
         failure_causes.clear()
-        if first:
-            if recovering_cursor and lines:
-                try:
-                    for line in lines:
-                        print(line, file=stdout)
-                    stdout.flush()
-                except (BrokenPipeError, OSError):
-                    return 1
-                if not save_watch_cursor(cursor_path, next_cursor, stderr):
-                    return 1
-                return 0
-            if not save_watch_cursor(cursor_path, next_cursor, stderr):
-                return 1
-            cursor, first = next_cursor, False
-            recovering_cursor = False
-            continue
         if lines:
             try:
                 for line in lines:
                     print(line, file=stdout)
                 stdout.flush()
+                if ledger is not None:
+                    # A wake at the tick can do both jobs in one pass.
+                    moment = clock()
+                    if moment >= tick:
+                        tick += (int((moment - tick) // QUEUE_INTERVAL) + 1) * QUEUE_INTERVAL
+                    ledger.poll(budget=min(30, deadline - moment, tick - moment))
             except (BrokenPipeError, OSError):
                 return 1
-            if not save_watch_cursor(cursor_path, next_cursor, stderr):
-                return 1
-            return 0
         if not save_watch_cursor(cursor_path, next_cursor, stderr):
             return 1
-        cursor = next_cursor
+        if lines and ledger is None:
+            return 0
+        cursor, first, recovering_cursor = next_cursor, False, False
+        if ledger is not None and timeout == 0 and not lines and window <= grace:
+            # A successful read-once near the tick should not become a busy loop.
+            left = min(deadline, tick) - clock()
+            if left > 0:
+                sleep(left)
 
 
 # ---------------------------------------------------------------- routines
@@ -1183,6 +1198,11 @@ def routine(args, mode: str) -> int:
         out.append('\n## Friction lines (retire each: covered, mechanics, generic → the weekly skill PR, one-off)')
         out.extend(friction_lines(root, today))
     print('\n'.join(out))
+    if args.open_items or os.path.lexists(root / 'OPEN-ITEMS.json'):
+        import open_items
+
+        print('\n## Open-items ledger')
+        ok = open_items.view(root) == 0 and ok
     return 0 if ok else 1
 
 
@@ -1196,6 +1216,8 @@ def main(argv: list[str] | None = None) -> int:
     ledger.add_argument('--root', type=pathlib.Path, required=True, help='coordinator folder')
     watch = sub.add_parser('watch', help='watch all lanes and print rows when one changes')
     watch.add_argument('--by', required=True, help='only watch tasks started with this coordinator name')
+    watch.add_argument('--open-items-root', type=pathlib.Path,
+                       help='pilot: stream wake and ledger changes; check PR rows every 15 minutes')
     watch.add_argument('--max-hours', type=float, default=WATCH_DEFAULT_HOURS,
                        help=f'maximum watch duration (default: {WATCH_DEFAULT_HOURS})')
 
@@ -1224,6 +1246,7 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=text)
         common(p)
         p.add_argument('--project', action='append', help='lane project for `lane brief` (repeatable)')
+        p.add_argument('--open-items', action='store_true', help='require the opt-in ledger even if missing')
         if name == 'weekly':
             audit_options(p)
     audit = sub.add_parser('audit', help='drift check across coordinator folders; prints file:line rows')

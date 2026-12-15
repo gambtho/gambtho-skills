@@ -1,19 +1,20 @@
 """OPEN-ITEMS.json contract and coordinator view, without live sources."""
 import contextlib
-import importlib.util
 import io
 import json
 import pathlib
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / 'skills/lane-coordinator/scripts'
-SPEC = importlib.util.spec_from_file_location('open_items_under_test', SCRIPTS / 'open_items.py')
-ledger = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(ledger)
+sys.path.insert(0, str(SCRIPTS))
+import coordinator
+import open_items as ledger
+sys.path.pop(0)
 
 PR = {'repo': 'Example/Project', 'number': 42, 'head': 'a' * 40}
 TASK = {'project': 'example', 'number': 7, 'host': 'worker'}
@@ -69,30 +70,30 @@ class OpenItemsTests(unittest.TestCase):
         self.assertEqual(row.subject, ledger.Dependency(ledger.Task('example', 7, 'worker'),
                                                         ledger.Task('example', 8, None)))
 
-    def test_view_dispatches_typed_subjects_and_renders_every_result(self):
+    def test_live_view_batches_pr_and_gate_reads_and_keeps_unknown_visible(self):
         outcome = {**DEP, 'requires': {'kind': 'accepted_outcome', 'id': 'trial'}}
         parked = '2030-01-01T12:00:00Z'
-        raw = document(item('d', 'dependency', outcome), item('c', 'dependency', DEP),
-                       item('b', 'gate', GATE, not_before=parked, topic='release'), item('a'))
+        same_pr = {'kind': 'merged_pr', 'repo': PR['repo'], 'number': PR['number']}
+        raw = document(item('d', 'dependency', outcome), item('c', 'dependency', {**DEP, 'requires': same_pr}),
+                       item('b', 'gate', GATE, not_before=parked, topic='release'), item('a'),
+                       item('e', 'gate', {**GATE, 'card_hash': 'c' * 64}))
+        status = dict(stale=False, rows=[dict(lane='example-7', attention='decision', card={'sha256': 'c'*64})])
+        merged = dict(state='MERGED', isInMergeQueue=False, headRefOid=PR['head'])
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / 'OPEN-ITEMS.json'
             path.write_bytes(raw)
             output = io.StringIO()
-            with (contextlib.redirect_stdout(output),
-                  mock.patch.object(ledger, 'check_pr', return_value=ledger.Check('open', 'open PR')) as pr,
-                  mock.patch.object(ledger, 'check_gate', return_value=ledger.Check('attention', 'replaced card')) as gate,
-                  mock.patch.object(ledger, 'check_dependency', side_effect=[
-                      ledger.Check('resolved candidate', 'merged'), ledger.Check('unknown', 'offline')]) as dep):
+            with (contextlib.redirect_stdout(output), mock.patch.object(ledger.asks, 'live_pr', return_value=merged) as pr,
+                  mock.patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                      [], 0, json.dumps(status))) as lane):
                 self.assertEqual(ledger.view(path.parent), 1)
-            pr.assert_called_once_with(ledger.PullRequest(ledger.PR('example/project', 42), PR['head']))
-            task = ledger.Task('example', 7, 'worker')
-            gate.assert_called_once_with(ledger.Gate(task, GATE['card_hash']))
-            self.assertEqual(dep.call_args_list, [mock.call(ledger.Dependency(task, ledger.PR('example/tool', 3))),
-                                                 mock.call(ledger.Dependency(task, 'trial'))])
+            pr.assert_called_once_with('example/project', 42, timeout=ledger.asks.TIMEOUT)
+            self.assertEqual(lane.call_count, 1)
+            self.assertEqual(lane.call_args.args[0], ['lane', '--host', 'worker', 'status', 'example', '--json'])
             header, *rows = output.getvalue().splitlines()
-            self.assertRegex(header, r'^Open items: 4 \(observed .*Z\)$')
+            self.assertRegex(header, r'^Open items: 5 \(observed .*Z\)$')
             self.assertEqual([row.split(' — ')[0] for row in rows],
-                             ['a: open', 'b: attention', 'c: resolved candidate', 'd: unknown'])
+                             ['a: resolved candidate', 'b: attention', 'c: resolved candidate', 'd: unknown', 'e: open'])
             self.assertIn(f'next: owner: check evidence [topic: release] [not before: {parked}]', rows[1])
             self.assertEqual(path.read_bytes(), raw)
             self.assertEqual(list(path.parent.iterdir()), [path])
@@ -102,7 +103,8 @@ class OpenItemsTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             path = root / 'OPEN-ITEMS.json'
             for raw, code, output in ((None, 1, 'OPEN-ITEMS.json'), (document(), 0, 'Open items: 0'),
-                                      (document(item('p')), 1, 'p: unknown'),
+                                      (document(item('d', 'dependency', {**DEP, 'requires':
+                                          {'kind': 'accepted_outcome', 'id': 'trial'}})), 1, 'd: unknown'),
                                       (document(item('p'), item('q', 'bad', {})), 1, 'item 2: invalid item kind'),
                                       (b'\xff', 1, 'OPEN-ITEMS.json')):
                 with self.subTest(raw=raw):
@@ -116,9 +118,106 @@ class OpenItemsTests(unittest.TestCase):
                         self.assertEqual(result.stdout, '')
 
     def test_changed_ledger_invalidates_the_entire_view(self):
-        with (mock.patch.object(pathlib.Path, 'read_bytes', side_effect=[document(item('p')), document()]),
+        with (mock.patch.object(pathlib.Path, 'read_bytes', side_effect=[document(), document(item('p'))]),
               contextlib.redirect_stdout(io.StringIO()) as stdout,
               contextlib.redirect_stderr(io.StringIO()) as stderr):
             self.assertEqual(ledger.view(pathlib.Path('.')), 1)
         self.assertEqual(stdout.getvalue(), '')
         self.assertIn('ledger changed during the check', stderr.getvalue())
+
+    def test_light_read_validates_actual_forge_evidence(self):
+        ref = ledger.PullRequest(ledger.PR('example/project', 42), PR['head'])
+        changed = dict(state='OPEN', headRefOid='b' * 40, isInMergeQueue=True)
+        good = {'data': {'repository': {'pullRequest': changed}}}
+        for data, expected in ((good, 'attention'), ({**good, 'errors': [{}]}, 'unknown'),
+                               ({'data': {'repository': {'pullRequest': {'state': 'OPEN'}}}}, 'unknown'),
+                               (ledger.asks.ReadError('offline'), 'unknown')):
+            with self.subTest(data=data), mock.patch.object(ledger.asks, 'gh', side_effect=[data]) as gh:
+                result = ledger.Readers(pathlib.Path('.'), None).check_pr(ref)
+                self.assertEqual(result.status, expected)
+                if expected == 'attention':
+                    self.assertIn('head changed', result.detail)
+                command = gh.call_args.args[0]
+                self.assertIn('isInMergeQueue', command[3])
+                self.assertNotIn('reviewThreads', command[3])
+
+    def test_gate_needs_an_exact_confirmed_receipt_not_just_a_status_note(self):
+        ref = ledger.Gate(ledger.Task('example', 7, None), GATE['card_hash'])
+        status = dict(stale=False, rows=[dict(lane='example-7', state='working',
+                                            answers=[{'id': 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}])])
+        sent = dict(lane='example-7', stage='Sent', card_sha256=ref.card_hash)
+        for receipt, expected in ((sent, 'resolved candidate'), ({**sent, 'stage': 'Sending'}, 'unknown'),
+                                  ({**sent, 'card_sha256': 'c' * 64}, 'unknown')):
+            readers = ledger.Readers(pathlib.Path('.'), None)
+            with mock.patch.object(readers, 'lane', side_effect=[status, receipt]) as lane:
+                self.assertEqual(readers.check_gate(ref).status, expected)
+                self.assertEqual(lane.call_args.args[-1], '--lookup')
+
+    def test_named_outcome_uses_recorded_status_not_a_report_or_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'STATE.md').write_text('## Outcomes\n| O1 | Try it | works | Observed | 2026-01-01 |\n'
+                                           '## Other\n| O2 | Try it | works | Observed | 2026-01-01 |\n')
+            reader = ledger.Readers(root, None)
+            waiting = ledger.Task('example', 7, None)
+            self.assertEqual(reader.check_dependency(ledger.Dependency(waiting, 'O1')).status, 'resolved candidate')
+            self.assertEqual(reader.check_dependency(ledger.Dependency(waiting, 'O2')).status, 'unknown')
+
+    def test_routine_checks_present_ledger_and_can_require_a_missing_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'OPEN-ITEMS.json').write_bytes(document())
+            args = ['eod', '--root', tmp]
+            with (mock.patch.dict(sys.modules, {'open_items': ledger}),
+                  mock.patch.object(coordinator, 'open_asks', return_value=([], None)),
+                  contextlib.redirect_stdout(io.StringIO()) as stdout,
+                  contextlib.redirect_stderr(io.StringIO()) as stderr):
+                self.assertEqual(coordinator.main(args), 0)
+                self.assertIn('Open items: 0', stdout.getvalue())
+                (root / 'OPEN-ITEMS.json').unlink()
+                self.assertEqual(coordinator.main([*args, '--open-items']), 1)
+                self.assertIn('OPEN-ITEMS.json', stderr.getvalue())
+
+    def test_watch_reports_queue_exit_on_fixed_tick_without_lane_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'OPEN-ITEMS.json').write_bytes(document(item('queue'), item('gate', 'gate', GATE)))
+            now, reads, waits, gates, output = [0], [], [], [], io.StringIO()
+
+            def read_pr(*args, **kwargs):
+                reads.append(now[0])
+                if 1800 <= now[0] < 2700:
+                    raise ledger.asks.ReadError('offline')
+                return dict(state='OPEN', headRefOid=PR['head'], isInMergeQueue=now[0] < 800)
+
+            def run(command, **kwargs):
+                waits.append((now[0], kwargs['timeout']))
+                duration = kwargs['timeout']
+                rows = []
+                if now[0] == 0:
+                    duration = 600
+                    rows = [dict(lane='example-7', state='done')]
+                now[0] += duration
+                return subprocess.CompletedProcess(command, 0, json.dumps(dict(cursor='next', rows=rows)), '')
+
+            def lane_status(*args, **kwargs):
+                gates.append(now[0])
+                return subprocess.CompletedProcess(args, 0, '{"stale": true}')
+
+            def sleep(seconds):
+                now[0] += seconds
+
+            cursor = root / 'cursor'
+            cursor.write_text('prior\n')
+            args = types.SimpleNamespace(by='sample-coord', max_hours=0.8, open_items_root=root)
+            with (mock.patch.dict(sys.modules, {'open_items': ledger}),
+                  mock.patch.object(coordinator, 'watch_cursor_path', return_value=cursor),
+                  mock.patch.object(ledger.asks, 'live_pr', side_effect=read_pr),
+                  mock.patch.object(subprocess, 'run', side_effect=lane_status)):
+                coordinator.run_watch(args, clock=lambda: now[0], sleep=sleep, run=run, stdout=output)
+            self.assertEqual(reads, [0, 600, 900, 1800, 2700])
+            self.assertEqual(gates, [0, 600])
+            self.assertEqual(output.getvalue().count('gate: unknown'), 1)
+            self.assertTrue(all(duration <= 900 for _, duration in waits))
+            self.assertEqual(output.getvalue().count('PR left the merge queue'), 1)
+            self.assertIn('last successful check', output.getvalue())
