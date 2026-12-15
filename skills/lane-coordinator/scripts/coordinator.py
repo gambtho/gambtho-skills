@@ -60,6 +60,8 @@ WATCH_SUBPROCESS_GRACE_SECONDS = 600
 WATCH_FAILURE_LIMIT = 3
 WATCH_DEFAULT_HOURS = 6
 QUEUE_INTERVAL = 15 * 60
+LEDGER_PASS_SECONDS = 30
+WATCH_IDLE_RECHECK_SECONDS = 10
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
 INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
@@ -690,13 +692,14 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
     recovering_cursor = False
     deadline = clock() + args.max_hours * 3600
     ledger = None
+    pending_wake = False
     tick = deadline
     if root := getattr(args, 'open_items_root', None):
         from open_items import Watch
 
         ledger = Watch(root.expanduser(), stdout)
         tick = clock() + QUEUE_INTERVAL
-        ledger.poll(budget=min(30, deadline - clock()))
+        ledger.poll(budget=min(LEDGER_PASS_SECONDS, deadline - clock()))
     failures = 0
     failure_causes = []
     while True:
@@ -708,7 +711,9 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         if ledger is not None and moment >= tick:
             # Keep the clock anchored to startup, not the last lane wake.
             tick += (int((moment - tick) // QUEUE_INTERVAL) + 1) * QUEUE_INTERVAL
-            ledger.poll(queue_only=True, budget=min(30, left))
+            ledger.poll(queue_only=not pending_wake or left < LEDGER_PASS_SECONDS,
+                        budget=min(LEDGER_PASS_SECONDS, left))
+            pending_wake = False
             continue
         grace = WATCH_SUBPROCESS_GRACE_SECONDS if first else WATCH_RETRY_SECONDS
         window = min(left, tick - moment) if ledger is not None else left
@@ -800,11 +805,12 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                     print(line, file=stdout)
                 stdout.flush()
                 if ledger is not None:
-                    # A wake at the tick can do both jobs in one pass.
                     moment = clock()
-                    if moment >= tick:
-                        tick += (int((moment - tick) // QUEUE_INTERVAL) + 1) * QUEUE_INTERVAL
-                    ledger.poll(budget=min(30, deadline - moment, tick - moment))
+                    if tick - moment < LEDGER_PASS_SECONDS:
+                        # Run one full pass at the tick, not a starved pass now.
+                        pending_wake = True
+                    elif deadline - moment >= LEDGER_PASS_SECONDS:
+                        ledger.poll(budget=LEDGER_PASS_SECONDS)
             except (BrokenPipeError, OSError):
                 return 1
         if not save_watch_cursor(cursor_path, next_cursor, stderr):
@@ -812,11 +818,12 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         if lines and ledger is None:
             return 0
         cursor, first, recovering_cursor = next_cursor, False, False
-        if ledger is not None and timeout == 0 and not lines and window <= grace:
-            # A successful read-once near the tick should not become a busy loop.
+        if ledger is not None and timeout == 0 and not lines and window < WATCH_RETRY_SECONDS + 1:
+            # Read-once polls near the tick still observe lanes on the normal
+            # polling scale, regardless of the initial cursor's longer grace.
             left = min(deadline, tick) - clock()
             if left > 0:
-                sleep(left)
+                sleep(min(WATCH_IDLE_RECHECK_SECONDS, left))
 
 
 # ---------------------------------------------------------------- routines

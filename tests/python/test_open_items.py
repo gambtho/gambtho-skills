@@ -221,3 +221,50 @@ class OpenItemsTests(unittest.TestCase):
             self.assertTrue(all(duration <= 900 for _, duration in waits))
             self.assertEqual(output.getvalue().count('PR left the merge queue'), 1)
             self.assertIn('last successful check', output.getvalue())
+
+    def test_wake_just_before_tick_gets_one_full_pass_with_normal_budget(self):
+        calls, _, output = self.watch_timing(initial_cursor=True, wake_at=899)
+        self.assertEqual(calls, [(0, {'budget': 30}), (900, {'queue_only': False, 'budget': 30})])
+        self.assertIn('example-7', output)
+
+    def test_slow_initial_cursor_does_not_pause_lane_wait_until_tick(self):
+        calls, waits, output = self.watch_timing(initial_cursor=False, wake_at=432)
+        self.assertEqual(waits[:3], [(0, False), (430, False), (431, True)])
+        self.assertIn((432, {'budget': 30}), calls)
+        self.assertIn('example-7', output)
+
+    def watch_timing(self, *, initial_cursor, wake_at):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            now, calls, waits, output = [0], [], [], io.StringIO()
+            cursor = root / 'cursor'
+            if initial_cursor:
+                cursor.write_text('prior\n')
+
+            def run(command, **kwargs):
+                before = now[0]
+                has_cursor = '--cursor' in command
+                waits.append((before, has_cursor))
+                if not initial_cursor and before == 0:
+                    now[0] += 400
+                    return subprocess.CompletedProcess(command, 1, '', 'stale observation')
+                ceiling = before + kwargs['timeout']
+                rows = []
+                if has_cursor and before < wake_at <= ceiling:
+                    now[0] = wake_at
+                    rows = [dict(lane='example-7', state='done')]
+                elif not has_cursor:
+                    now[0] += 1
+                else:
+                    now[0] = ceiling
+                return subprocess.CompletedProcess(command, 0, json.dumps(dict(cursor='next', rows=rows)), '')
+
+            def sleep(seconds):
+                now[0] += seconds
+
+            args = types.SimpleNamespace(by='sample-coord', max_hours=0.27, open_items_root=root)
+            with (mock.patch.object(coordinator, 'watch_cursor_path', return_value=cursor),
+                  mock.patch.object(ledger, 'Watch') as watch):
+                watch.return_value.poll.side_effect = lambda **kwargs: calls.append((now[0], kwargs))
+                coordinator.run_watch(args, clock=lambda: now[0], sleep=sleep, run=run, stdout=output)
+            return calls, waits, output.getvalue()
