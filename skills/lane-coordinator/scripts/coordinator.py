@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Coordinator routines: morning, eod, weekly, audit, open-items, watch and now.
+"""Coordinator routines: morning, eod, weekly, audit, retirement-audit, open-items, watch and now.
 
 morning/eod/weekly wrap `lane brief --json` and the shared morning.py checker for one
 coordinator folder; audit is the drift check across one or more folders. This script
@@ -268,14 +268,18 @@ def config_value(root: pathlib.Path, pattern: str) -> str | None:
     return match[1].strip() if match else None
 
 
-def lane_prefix(root: pathlib.Path) -> str | None:
+def lane_prefix(config: dict, markdown: str) -> str | None:
+    match = re.search(r'\bLane prefix:\s*`?([A-Za-z][A-Za-z-]*)`?', markdown)
+    value = config.get('lane_prefix') or (match[1] if match else None)
+    return value if isinstance(value, str) and not value.startswith('<') else None
+
+
+def load_lane_prefix(root: pathlib.Path) -> str | None:
     try:
         config = json.loads(read(root / 'coordination.json') or '{}')
     except json.JSONDecodeError:
         config = {}
-    prefix = config.get('lane_prefix') if isinstance(config, dict) else None
-    value = prefix or config_value(root, r'\bLane prefix:\s*`?([A-Za-z][A-Za-z-]*)`?')
-    return value if value and not value.startswith('<') else None
+    return lane_prefix(config if isinstance(config, dict) else {}, read(root / 'COORDINATION.md') or '')
 
 
 def state_budget(root: pathlib.Path, default: int, override: int | None) -> int:
@@ -404,7 +408,7 @@ class Audit:
                 self.add(rel(path), 1, 'prompt-shape', owner, 'missing ' + ', '.join(f'`{h}`' for h in absent))
             elif present != sorted(present):
                 self.add(rel(path), present[0], 'prompt-shape', owner, 'the four headings are out of order')
-        prefix = lane_prefix(root)
+        prefix = load_lane_prefix(root)
         for name in ('STATE.md', 'COORDINATION.md', 'AGENTS.md'):
             text = scanned.get(name)
             for number, line in enumerate((text or '').splitlines(), 1):
@@ -1256,6 +1260,16 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument('--open-items', action='store_true', help='require the opt-in ledger even if missing')
         if name == 'weekly':
             audit_options(p)
+    retirement = sub.add_parser('retirement-audit', help='read-only retirement inventory; never applies cleanup')
+    retirement.add_argument('--root', type=pathlib.Path, required=True, help='coordinator folder')
+    retirement.add_argument('--today', type=dt.date.fromisoformat, help='UTC date for age checks')
+    retirement.add_argument('--lane-prefix', help='override coordination.json or COORDINATION.md (fallback: W)')
+    retirement.add_argument('--topic', nargs=3, metavar=('SLUG', 'LAST-WORK-DATE', 'SOURCE'),
+                            action='append', default=[], help='inspect a topic with dated evidence (repeatable)')
+    retirement.add_argument('--pin', nargs=2, metavar=('KEY', 'SOURCE'), action='append', default=[],
+                            help='protect a topic, lane, report group or path with an indirect reference (repeatable)')
+    retirement.add_argument('--references-reviewed', action='store_true',
+                            help='nominate only after reviewing live and indirect references; see base-rules.md')
     audit = sub.add_parser('audit', help='drift check across coordinator folders; prints file:line rows')
     common(audit, multi_root=True)
     audit_options(audit)
@@ -1281,6 +1295,11 @@ def main(argv: list[str] | None = None) -> int:
         import open_items
 
         return open_items.view(args.root.expanduser())
+    if args.command == 'retirement-audit':
+        sys.dont_write_bytecode = True
+        import retirement
+
+        return retirement.audit(args, args.today or utc_now().date(), lane_prefix)
     if args.command in ('morning', 'eod', 'weekly'):
         return routine(args, args.command)
     roots = [root.expanduser() for root in args.root]

@@ -3,6 +3,10 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.23] - 2026-12-15
+
+- `coordinator.py retirement-audit` lists inactive topic, closed STATE row and large report group candidates after reference checks. It prints an archive-first checklist without changing files or authorizing deletion.
+
 ## [0.3.22] - 2026-12-15
 
 - Coordinators can pilot the open-items ledger alongside STATE, reload the complete set of waits and pending attention after a restart or compaction, and export current waits back to STATE before opting out. STATE remains the default.
