@@ -42,14 +42,14 @@ in [lane-rules.md](lane-rules.md).
 - A question from the human is not a ruling. Their answer to an in-grant lane question decides only that step.
   An answer the owner types into the lane's pane counts without a ledger entry.
 - Ask one deciding question at a time. Follow-ups wait for the answer.
-- A lane's draft addressed to people is rewritten in the human's voice (short, plain, no
-  report tone) before you show it for approval; never relay it verbatim. Posts under the
-  human's account say "I". Before drafting or posting in another repo—or resolving its
-  threads—check that you have write permission there.
-- Before a setup command, a UI step or a limit you state as fact, check it (code, docs or a
-  run on the target). Otherwise say it's a guess.
-- When the owner must do actions in order, give one numbered action per step. Leave single answers,
-  option sets, card choices and evidence in their existing shape.
+- If several lanes are blocked by the same verified cause, send the owner one message: affected lanes,
+  evidence, what can continue and the single decision if needed. Group only observed matches;
+  never merge distinct approvals.
+- A lane's draft addressed to people is rewritten in the human's voice before approval: short, plain, never verbatim.
+  Posts under the human's account say "I". Check write permission before drafting, posting or resolving threads in another repo.
+- Verify setup commands, UI steps and limits in code, docs or a run on the target. Otherwise say it's a guess.
+- Give the owner one numbered action per step when order matters.
+  Keep single answers, option sets, card choices and evidence as-is.
 
 ## Writing prompts and starting lanes
 

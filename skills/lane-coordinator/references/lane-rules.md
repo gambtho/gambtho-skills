@@ -124,10 +124,10 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
   tool-generated temporary changes. Save the pre-run bytes/hash; confirm no unrelated edits, restore only generated
   changes and verify the original hash. No arbitrary resource/config changes or test bypasses.
 - Never delete a token or credential file the human saved; remove only credentials your lane created.
-- Return one consolidated report or ONE batched real blocker. A red required check is `blocked`.
-  List passed checks separately from the required failure. Name the failed check and what you observed.
-  Say `cause unknown` unless you verified the cause. Name the next diagnostic check and who will run it.
-  CI green at the PR head is required before ready.
+- Return one consolidated report or ONE batched real blocker. For non-PR lanes with multiple plausible outputs, put
+  `Use: <result or section>; checked against: <evidence>` in the report's top lines.
+- A red required check is `blocked`; ready requires green PR-head CI. List passes separately; name the failed check and observation.
+  Say `cause unknown` unless verified. Name the next diagnostic check and who will run it.
 - A report has a **Security concerns** line (or `none`) for anything you noticed outside your scope.
 - So `lane status` shows the readiness checks, a task started by `lane` whose finished work has a PR also writes
   `reports/<number>-evidence.json` next to its report, with the file-write tool (`<number>` is its `lane` task number):

@@ -14,16 +14,15 @@ Context: <why, in a few lines; issue/PR links; what other lanes own and which PR
 In: <what the human will see or do in the human's current workflow, or infrastructure-only>.
 Out: <explicit exclusions>.
 Standing authority: <in-scope repairs; exact publication and sandbox grant>. Stop for
-guarantee weakening, uncovered product decisions, publication beyond the grant and
-<stricter project stops>. Budget: <elapsed minutes>; on expiry stop new work and report
-pending work and resume conditions, not ready.
+guarantee weakening, uncovered product decisions, publication beyond the grant and <stricter project stops>.
+Budget: <elapsed minutes>; on expiry stop new work and report pending work and resume conditions, not ready.
 Review tools and `pr-text` ship together; outside Pi read `<resolved harness-notes path>` and
 `<resolved skills dir>/<name>/SKILL.md`. The repo's PR review bot is the one review round;
 use one no-billing local review only when that bot is unavailable at the head or the prompt
 names a special risk, and record why.
 Steps: <audit/design inputs or approved plan and Task IDs>; before push run changed-module tests,
-the repo's type check, lint and `git diff --check`. Full CI is the full-suite gate. Use
-`pr-closeout`. Complete closeout's bounded bot opportunity and final-head thread read before ready.
+the repo's type check, lint and `git diff --check`. Full CI is the full-suite gate; use `pr-closeout`.
+Complete closeout's bounded bot opportunity and final-head thread read before ready.
 Resolve Git policy from project AGENTS.md, the COORDINATION.md repo row and repo rules; ask
 on conflict. A method grants no push authority; the shared workflow carries the no-policy Git fallback.
 
@@ -33,14 +32,15 @@ Product (pick one variant, delete the other):
 - Tried by: <this lane, how> | <coordinator or the human after merge, how, on which machine>.
 - The PR is a means, not the done line: one green PR at `pr-closeout`'s readiness.
 Maintenance (no user outcome): one green PR. The report claims no outcome.
-LOCAL or publication-held work: local checks pass; report status and blockers, not a PR gate.
+LOCAL or publication-held: local checks pass; report status and blockers, not a PR gate.
+For easy-to-misread work, add `Owner's deciding words: <verbatim sentence> (source: <source>)` here, in the private prompt only.
+Never copy the quote to a PR or add requirements the owner didn't ask for; label coordinator additions as such.
 
 # Report location
 One report at `<local report path>`, or ONE batched real blocker. A summary of at most ten
 lines opens it: first the try result (`works` / `doesn't` / `not tried (why)`, or
 `maintenance`), then PR, head, CI at that head, ready or blocked, next action and owner,
-unverified risk. Below: base,
-worktree, changed paths, exact checks, what the change gives the human and why existing
+and unverified risk. Below: base, worktree, changed paths, exact checks, what the change gives the human and why existing
 mechanisms do not already cover it (or infrastructure-only), unverified outcomes, and
 closeout's bot-opportunity evidence. Mark each claim about another lane, host, person or
 project **observed** (command or source) or **inferred**. A task started by `lane` with a PR
