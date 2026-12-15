@@ -149,7 +149,7 @@ commit STATE and the other coordination changes; push only to a remote whose pus
 are confirmed private. Otherwise skip the push and say why.
 
 **Weekly:** re-try each outcome row or leave it stale with a reason; list decisions deferred
-more than two weeks ago and ask whether each still holds; disk check; check STATE trimming,
+more than two weeks ago and ask whether each still holds; disk check and [advisory retirement audit](references/base-rules.md#retire-topics-not-just-old-rows); check STATE trimming,
 rule-file budgets and parked lanes without stop/resume lines; run `coordinator.py weekly`
 (audit rows, friction ages, lane-review PR, drift and private-store freshness; edits nothing),
 fix your rows (two failing weeks go to the human), tidy cards, apply bundled closure as eligible

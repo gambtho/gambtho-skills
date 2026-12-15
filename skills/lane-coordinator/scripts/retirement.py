@@ -1,0 +1,235 @@
+"""Bounded advisory inventory. Coverage of indirect/live references belongs to the coordinator."""
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import re
+import stat
+import time
+from collections import Counter
+from contextlib import contextmanager
+
+import open_items
+
+MAX_ENTRIES = 10_000
+MAX_DOCUMENT = 1024 * 1024
+PR_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)', re.I)
+ROW_KEYS = re.compile(r'#\d+|\bO\d+\b|\breports/[^\s`|)\]<>]+', re.I)
+REPORT_BYTES = 50_000_000
+IDLE_DAYS = 90
+DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+@contextmanager
+def directory(path, parent=None):
+    fd = os.open(path, DIR, dir_fd=parent)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def root_directory(path):
+    # Open every component without following links, including ancestors of --root.
+    path = path.absolute()
+    if '..' in path.parts:
+        raise ValueError('--root must not contain ..')
+    fd = os.open(path.anchor, DIR)
+    try:
+        for part in path.parts[1:]:
+            child = os.open(part, DIR, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def stamp(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def document(root, name, optional=False):
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise
+    with os.fdopen(fd, 'rb') as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError(f'{name}: not a regular file')
+        data = stream.read(MAX_DOCUMENT + 1)
+        if len(data) > MAX_DOCUMENT or stamp(before) != stamp(os.fstat(stream.fileno())):
+            raise ValueError(f'{name}: document limit or changed during read')
+    return data
+
+
+def reports(root, prefix):
+    groups, count, deadline = {}, 0, time.monotonic() + 10
+
+    def scan(fd, path, group=None, depth=0):
+        nonlocal count
+        before = stamp(os.fstat(fd))
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                count += 1
+                if count > MAX_ENTRIES or depth > 32 or time.monotonic() >= deadline:
+                    raise ValueError('reports: traversal limit reached')
+                if not entry.name.isprintable():
+                    raise ValueError('reports: non-printable entry name')
+                name = f'{path}/{entry.name}'
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    with directory(entry.name, fd) as child:
+                        if stamp(os.fstat(child)) != stamp(info):
+                            raise ValueError(f'{name}: directory changed')
+                        scan(child, name, group or ('directory', name), depth + 1)
+                elif stat.S_ISREG(info.st_mode):
+                    numbered = re.match(r'([1-9][0-9]*)[-.]', entry.name)
+                    key = group or (('numbered', prefix + numbered[1]) if numbered else ('file', name))
+                    groups.setdefault(key, []).append((name, stamp(info)))
+                else:
+                    raise ValueError(f'{name}: symlink or non-regular entry')
+        if stamp(os.fstat(fd)) != before:
+            raise ValueError(f'{path}: directory changed during scan')
+
+    with directory('reports', root) as fd:
+        scan(fd, 'reports')
+    return groups
+
+
+def ledger_references(raw, prefix):
+    def subject_refs(value):
+        if isinstance(value, open_items.Task):
+            return f'{prefix}{value.number} {value.project}-{value.number}'
+        if isinstance(value, open_items.PR):
+            return f'{value.repo}#{value.number} #{value.number} https://github.com/{value.repo}/pull/{value.number}'
+        return value
+
+    for item in open_items.parse(raw):
+        subject = item.subject
+        if isinstance(subject, open_items.PullRequest):
+            refs = [subject.pr]
+        elif isinstance(subject, open_items.Gate):
+            refs = [subject.task]
+        else:
+            refs = [subject.waiting, subject.requires]
+        yield f'OPEN-ITEMS.json:{item.id}', ' '.join([
+            item.id, item.topic or '', item.actor, item.action, *(subject_refs(ref) for ref in refs)])
+
+
+def state_rows(state, prefix):
+    closed, references, section, fence = [], [], '', None
+    for number, line in enumerate(state.splitlines(), 1):
+        marker = re.match(r'^ {0,3}(`{3,}|~{3,})', line)
+        if marker and (fence is None or marker[1].startswith(fence)):
+            fence = marker[1] if fence is None else None
+        if not fence and re.match(r'^#{1,6} ', line):
+            section = line[3:].strip().casefold() if line.startswith('## ') else ''
+        match = not fence and re.match(rf'^\|\s*`?({re.escape(prefix)}[1-9][0-9]*)`?\s*\|', line, re.I)
+        cells = line.split('|')
+        source = f'STATE.md:{number}'
+        pr_numbers = ' '.join(f'#{n}' for n in PR_URL.findall(line))
+        if match and (section == 'closed lanes' or (
+                section == 'open lanes' and len(cells) == 7 and cells[3].strip().casefold() == 'closed')):
+            closed.append((match[1], source, ROW_KEYS.findall(f'{line} {pr_numbers}')))
+        else:
+            # Includes pending tries, plans, decisions, active lanes and retired markers.
+            references.append((source, f'{line} {pr_numbers}'))
+    return closed, references
+
+
+def terms(value):
+    name = pathlib.PurePosixPath(value).name
+    return (value, name) if '/' in value and name else (value,)
+
+
+def blockers(keys, references):
+    alternatives = [re.escape(key) if key.startswith('#') else r'(?<!\w)' + re.escape(key)
+                    for key in sorted(set(keys))]
+    pattern = re.compile('(?:' + '|'.join(alternatives) + r')(?!\w)', re.I)
+    return [source for source, text in references if pattern.search(text)]
+
+
+def audit(args, today):
+    root_path = args.root.expanduser()
+    try:
+        with root_directory(root_path) as root:
+            before = stamp(os.fstat(root))
+            names = ('STATE.md', 'COORDINATION.md', 'OPEN-ITEMS.json')
+            inputs = [document(root, name, name == names[2]) for name in names]
+            state, config = (raw.decode('utf-8') for raw in inputs[:2])
+            if not state.strip() or not config.strip():
+                raise ValueError('empty STATE.md or COORDINATION.md')
+            prefix = re.search(r'\bLane prefix:[ \t]*`?([A-Za-z][A-Za-z-]*)', config)
+            prefix = args.lane_prefix or (prefix[1] if prefix else 'W')
+            open_items.text(prefix, 'lane prefix', r'[A-Za-z][A-Za-z-]*')
+            closed, refs = state_rows(state, prefix)
+            if any(count > 1 for count in Counter(key.casefold() for key, _, _ in closed).values()):
+                raise ValueError('STATE.md: duplicate closed lane rows')
+            if inputs[2] is not None:
+                refs.extend(ledger_references(inputs[2], prefix))
+            elif re.search(r'\bOpen items:[ \t]*ledger\b', config, re.I):
+                raise ValueError('required OPEN-ITEMS.json is missing')
+            topics = [(open_items.text(key, 'topic', open_items.SLUG), dt.date.fromisoformat(date),
+                       open_items.text(source, 'topic source')) for key, date, source in args.topic]
+            if len({key.casefold() for key, _, _ in topics}) != len(topics):
+                raise ValueError('duplicate topic')
+            refs.extend((open_items.text(source, 'pin source'), open_items.text(key, 'pin key'))
+                        for key, source in args.pin)
+            groups = reports(root, prefix)
+            with root_directory(root_path) as current:
+                if stamp(os.fstat(current)) != before or inputs != [
+                        document(current, name, name == names[2]) for name in names]:
+                    raise ValueError('root or reference inputs changed during scan')
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f'Unknown: {str(exc)!r}. No nominations or approval list.')
+        return 1
+
+    print(f'Retirement audit (advisory, {today} UTC): {str(root_path.absolute())!r}')
+    if not args.references_reviewed:
+        print('Unknown: live and indirect references not confirmed; no nominations or approval list.')
+    print('Report groups >50 MB (largest first, logical bytes):')
+    checklist = []
+
+    def consider(label, keys, detail, actions):
+        hits = blockers(keys, refs)
+        status = ('held by ' + ', '.join(map(repr, dict.fromkeys(hits)))) if hits else (
+            'candidate' if args.references_reviewed else 'unknown')
+        print(f'- {label!r}: {detail}; {status}')
+        if not hits and args.references_reviewed:
+            checklist.extend(actions())
+
+    def size(files):
+        return sum(meta[3] for _, meta in files)
+
+    lane_keys = {key.casefold(): keys for key, _, keys in closed}
+    for (_, key), files in sorted(groups.items(), key=lambda row: (-size(row[1]), row[0])):
+        if (total := size(files)) <= REPORT_BYTES:
+            break
+        keys = (*terms(key), *lane_keys.get(terms(key)[-1].casefold(), ()),
+                *(term for path, _ in files for term in terms(path)))
+        consider(key, keys, f'{total} bytes across {len(files)} files under reports/', lambda: [
+            f'  - {path!r}: {meta[3]} bytes, stat-sha256={hashlib.sha256(json.dumps(meta).encode()).hexdigest()}; '
+            'propose archive; record closure evidence to keep' for path, meta in sorted(files)])
+    print('Topics and closed STATE rows:')
+    for key, last, source in topics:
+        if (age := (today - last).days) >= IDLE_DAYS:
+            keys = (key, *terms(source), *terms(re.sub(r':\d+(?::\d+)?$', '', source) or source))
+            consider(key, keys, f'{age} days since substantive work; source {source!r}',
+                     lambda: [f'  - Mark {key!r} retired; keep archive pointer to {source!r} and reactivation condition'])
+    for key, source, keys in closed:
+        files = groups.get(('numbered', prefix + key[len(prefix):]), [])
+        consider(key, (key, *keys, *(term for path, _ in files for term in terms(path))), f'closed row at {source}',
+                 lambda: [f'  - Archive {source} ({key!r}) to STATE-archive.md before trimming STATE'])
+    if args.references_reviewed:
+        print('Exact-list approval checklist (not approval):')
+        print('\n'.join(checklist) if checklist else '  No candidates.')
+        print('  Recheck live references and exact paths. For artifacts, add retained evidence and content hashes;')
+        print('  archive first and verify the copy. Any deletion needs separate owner approval of the exact list.')
+        print('  Changed evidence or files require a new list. This command never changes coordinator data.')
+    return 0 if args.references_reviewed else 1

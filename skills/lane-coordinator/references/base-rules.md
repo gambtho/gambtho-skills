@@ -37,6 +37,33 @@ in [lane-rules.md](lane-rules.md).
 - Keep decisions in an append-only ledger (`DECISIONS.md`, one dated row each; for a
   changed decision add a row, the last row wins). STATE lists only those in force.
 
+## Retire topics, not just old rows
+
+- Weekly, on explicit close, or when the disk or STATE budget is breached, run
+  `coordinator.py retirement-audit --root <folder>` privately. It ranks report groups over
+  50 MB by logical bytes without reading report bodies. Groups are top-level subfolders,
+  files sharing a numeric task prefix, or single files. Symlinks and incomplete scans
+  mean unknown. Use `--topic <slug> <YYYY-MM-DD> <source-pointer>` for a topic's last
+  substantive work, not its file mtime. At 90 days it can be considered, not retired by age alone.
+- Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
+  ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
+  memory/lookup pointers. The audit checks direct names in STATE and the ledger, not live
+  sources or prose meaning. Add `--pin <topic-slug|lane-id|group|path> <source-pointer>` for
+  each indirect link, covering every affected entry. If any source or link is unclassified,
+  leave coverage unknown. Only explicit closed lane table rows are suggested for archiving.
+- Archive first and verify the private copy. Move closed rows by the bundled procedure to
+  `STATE-archive.md`; summarize superseded decisions there and leave legacy closed logs alone.
+  Retain numbered evidence at its supported
+  path while any lookup needs it. Mark confirmed-inactive topics under `## Retired topics`
+  in STATE as `- <slug> — <date and reason>; <archive pointer>; <reactivation condition>`.
+  Remove retired memory from the active index and keep original evidence privately. On reload,
+  honor the marker rather than restoring archived context. Reactivate by explicit decision
+  and fresh live checks. Closing a project needs the owner's explicit confirmation.
+- The checklist is not approval. For bulky artifacts, give the owner the exact paths, sizes,
+  content hashes, reason and closure evidence to keep. Recheck references and fingerprints
+  immediately before any separately approved cleanup; changes need a new list and approval.
+  No recursive purge or age-based deletion. Records-only retirement remains an option.
+
 ## Before you tell the human anything
 
 - **Re-check live before any ask.** Before a merge, queue or "waiting on you" line, run
