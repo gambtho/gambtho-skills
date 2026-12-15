@@ -3,6 +3,11 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.21] - 2026-12-15
+
+- Review and polish runs stay in their own worktrees. Polish edits in a clean worktree reserved for the run, stages only verified changes and commits nothing when there are no fixes. Neither workflow removes or prunes worktrees it didn't create, and polish checks the PR's SHA after fetching it from the given base repo.
+- The media gallery builder refuses to build when the source folder is one of its own output folders.
+
 ## [0.3.20] - 2026-12-15
 
 - Lane task and report guidance now separates assignments from results and names the owner of shared blockers.
