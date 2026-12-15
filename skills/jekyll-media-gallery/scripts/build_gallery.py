@@ -317,6 +317,13 @@ def main():
 
     thumb_dir = os.path.join(args.assets, "thumb")
     full_dir = os.path.join(args.assets, "full")
+    source_dir = Path(args.source).resolve()
+    for directory in (thumb_dir, full_dir):
+        output_dir = Path(directory).resolve()
+        if source_dir == output_dir or output_dir in source_dir.parents:
+            die(f"--source must not be inside or equal to the derivative output directory "
+                f"{directory!r}. Choose a separate folder for the original media.")
+
     os.makedirs(thumb_dir, exist_ok=True)
     os.makedirs(full_dir, exist_ok=True)
 

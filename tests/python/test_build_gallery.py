@@ -1,4 +1,5 @@
 import importlib.util
+from itertools import product
 import os
 from pathlib import Path
 import stat
@@ -50,6 +51,61 @@ class FakeImage:
 
     def save(self, path, *_args, **_kwargs):
         self._save(Path(path))
+
+
+class GallerySourceTests(unittest.TestCase):
+    def run_build(self, source, assets, force=False):
+        argv = [str(MODULE_PATH), "--source", str(source), "--assets", str(assets),
+                "--date-source", "mtime"]
+        if force:
+            argv.append("--force")
+        image = FakeImage(lambda path: path.write_bytes(b"derivative"))
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(gallery.Image, "open", return_value=image), \
+                mock.patch.object(gallery, "log"):
+            gallery.main()
+
+    def test_rejects_source_in_derivative_directories_before_writing(self):
+        cases = product(("thumb", "full"), ("none", "source", "output"),
+                        (False, True), (False, True))
+        for kind, alias, nested, force in cases:
+            with self.subTest(kind=kind, alias=alias, nested=nested, force=force), \
+                    tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                assets = root / "assets"
+                assets.mkdir()
+                output = root / "derivatives" if alias == "output" else assets / kind
+                source = output / "nested" if nested else output
+                source.mkdir(parents=True)
+                original = source / "photo.jpg"
+                original.write_bytes(b"original")
+                if alias == "source":
+                    link = root / "source-link"
+                    link.symlink_to(source, target_is_directory=True)
+                    source = link
+                elif alias == "output":
+                    (assets / kind).symlink_to(output, target_is_directory=True)
+
+                before = set(root.rglob("*"))
+                with self.assertRaisesRegex(SystemExit, f"--source.*derivative output.*{kind}"):
+                    self.run_build(source, assets, force)
+                self.assertEqual(original.read_bytes(), b"original")
+                self.assertEqual(set(root.rglob("*")), before)
+
+    def test_builds_from_separate_source(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            assets = Path(scratch) / "assets"
+            source = assets / "full-originals"
+            source.mkdir(parents=True)
+            original = source / "photo.jpg"
+            original.write_bytes(b"original")
+
+            self.run_build(source, assets)
+
+            self.assertEqual(original.read_bytes(), b"original")
+            for kind in ("thumb", "full"):
+                self.assertEqual((assets / kind / "photo.jpg").read_bytes(), b"derivative")
+            self.assertIn('file: "photo"', (assets / "gallery.yml").read_text())
 
 
 class AtomicOutputTests(unittest.TestCase):
