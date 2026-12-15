@@ -3,6 +3,10 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.22] - 2026-12-15
+
+- Coordinators can pilot the open-items ledger alongside STATE, reload the complete set of waits and pending attention after a restart or compaction, and export current waits back to STATE before opting out. STATE remains the default.
+
 ## [0.3.21] - 2026-12-15
 
 - Review and polish runs stay in their own worktrees. Polish edits in a clean worktree reserved for the run, stages only verified changes and commits nothing when there are no fixes. Neither workflow removes or prunes worktrees it didn't create, and polish checks the PR's SHA after fetching it from the given base repo.

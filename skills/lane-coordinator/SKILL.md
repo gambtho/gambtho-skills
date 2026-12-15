@@ -27,9 +27,10 @@ to start or publish a lane never lets you take over by editing or using a shadow
 
 ## Every turn
 
-Before answering **every user message**, read STATE.md and the live lane state as the
-bundled skill describes. Unknown status is not a clean sweep. Instructions and human gates travel through `lane`;
-the owner can also answer in the lane's pane. No separate notes or messaging channel satisfies a gate.
+[Reload before acting](references/open-items.md#reload-before-acting) on the first turn, after restart or
+compaction, or if reload is uncertain. Before answering **every user message**, read STATE.md and the
+live lane state as the bundled skill describes. Unknown status is not a clean sweep. Instructions and human gates
+travel through `lane`; the owner can also answer in the lane's pane. No separate notes or messaging channel satisfies a gate.
 
 **Status reply shape** (a report reply starts with its action line instead): (1) outcomes changed or stale
 (`O1 untried since #NN`); (2) each plan and its next unstarted piece (or `none unstarted`);
@@ -101,7 +102,7 @@ question cards, task closure and archive order. Add the project's policy here:
    and where to take it. Otherwise lead with the outcome or the coordinator's next step, with no owner ask.
    Give evidence re-observed now, not copied from an earlier message. For a gate, keep any choice keys,
    one recommendation and one batched instruction. Push a new human action once per lane state change
-   through the [harness tool](references/harness-notes.md) and record it in STATE.
+   through the [harness tool](references/harness-notes.md) and record it in STATE (don't duplicate ledger waits).
 4. Use [covered answers](references/covered-answers.md) to cite existing authority, not grant
    new approval. Anything unclear goes to the human. Read report `Candidate learnings`, record
    accepted ones, commit and push the private store, and note the update in STATE under the
@@ -119,10 +120,10 @@ Name folded-in issues as pieces and update the row as pieces start and merge. Af
 merges, try each linked outcome next or record the pending try, owner and date against it before removing the plan row.
 
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
-**Replace, don't add**: one home per fact. Follow the bundled skill's task closure and
-archive procedure; do not treat closure as outcome acceptance. Keep STATE within its word
-budget and every decision still in force. Bulky-output deletion waits for the human's exact approved list.
-Pick-up test: a fresh session can state the goal, each outcome's status and the human's next decision.
+**Replace, don't add**: one home per fact. Keep waits in STATE unless [opted in](references/open-items.md#pilot-before-switching).
+Follow the bundled skill's task closure and archive procedure; do not treat closure as outcome acceptance.
+Keep STATE within its word budget and every decision still in force. Bulky-output deletion needs the human's exact approved list.
+Pick-up test: state the goal, each outcome's status and the human's next decision from STATE and the full view if opted in.
 Durable facts go to [COORDINATION.md](references/coordination-template.md) and [PEOPLE.md](references/people-template.md);
 update the [fleet file](references/fleet-template.md) the same turn a host or fleet fact changes.
 
@@ -133,13 +134,12 @@ folder (`~/<project>-local/`) the name is optional, and with several, ask. Comma
 budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [shared checker](references/morning.md)),
 grant no authority, and a failed check is **unknown**, never clean.
 
-**Coordinate:** keep `scripts/coordinator.py watch --by <coordinator-id>` running as the
-base rule requires. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.
-Create **Plans in flight** if missing; add any missing rows for approved, unfinished plans
-from their approved sources. Run the pick-up test and repair STATE if it fails. If the drift report
-is missing, older than the last STATE commit or about 18 hours old, run the drift check. Run the morning
-sweep; flag `weekly <project>` if `Last weekly pass:` is missing or over 7 days old (don't
-run it unasked); mark stale outcome rows by hand; then give the status reply.
+**Coordinate:** keep the watch running as the [base rules](references/base-rules.md#writing-prompts-and-starting-lanes)
+require. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.
+Create **Plans in flight** if missing; add missing unfinished plans from their approved sources.
+Run the pick-up test and repair STATE if it fails. If the drift report is missing, older than the last STATE
+commit or about 18 hours old, run the drift check. Run the morning sweep; flag `weekly <project>` if `Last weekly pass:`
+is missing or over 7 days old (don't run it unasked); mark stale outcome rows by hand; then give the status reply.
 
 **End of day:** drift check and fix STATE; disk check per [morning.md](references/morning.md);
 step-back paragraph; stop/resume lines for overnight lanes; tomorrow's first actions on top.

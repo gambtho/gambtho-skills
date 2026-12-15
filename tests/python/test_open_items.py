@@ -117,6 +117,54 @@ class OpenItemsTests(unittest.TestCase):
                     if result.stderr:
                         self.assertEqual(result.stdout, '')
 
+    def test_reload_after_compaction_rechecks_the_full_active_set(self):
+        parked = '2030-01-01T12:00:00Z'
+        old_hash, new_hash = GATE['card_hash'], 'c' * 64
+        unavailable_pr = {**PR, 'number': 43}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / 'OPEN-ITEMS.json'
+            queue = item('queue')
+            offline = item('offline', subject=unavailable_pr, not_before=parked)
+            replaced = item('old-card', 'gate', GATE)
+            pending = item('new-card', 'gate', {**GATE, 'card_hash': new_hash})
+            queued = dict(state='OPEN', headRefOid=PR['head'], isInMergeQueue=True)
+
+            def pull(repo, number, **kwargs):
+                if number == 43:
+                    raise ledger.asks.ReadError('offline')
+                return queued
+
+            def status(card_hash):
+                return subprocess.CompletedProcess([], 0, json.dumps(dict(stale=False, rows=[
+                    dict(lane='example-7', attention='decision', card={'sha256': card_hash})])))
+
+            args = ['open-items', '--root', tmp]
+            with (mock.patch.dict(sys.modules, {'open_items': ledger}),
+                  mock.patch.object(ledger.asks, 'live_pr', side_effect=pull) as pr,
+                  mock.patch.object(subprocess, 'run', side_effect=[status(old_hash), status(new_hash)]) as lane):
+                path.write_bytes(document(queue, replaced))
+                with contextlib.redirect_stdout(io.StringIO()) as before:
+                    self.assertEqual(coordinator.main(args), 0)
+                self.assertIn('old-card: open', before.getvalue())
+
+                # First summarized turn: the previous view isn't an input to the new one.
+                raw = document(queue, replaced, pending, offline)
+                path.write_bytes(raw)
+                with contextlib.redirect_stdout(io.StringIO()) as after:
+                    self.assertEqual(coordinator.main(args), 1)
+                lines = after.getvalue().splitlines()
+                self.assertIn('Open items: 4', lines[0])
+                self.assertEqual([line.split(' — ')[0] for line in lines[1:]],
+                                 ['new-card: open', 'offline: unknown', 'old-card: attention', 'queue: open'])
+                self.assertIn('matching question is pending', lines[1])
+                self.assertIn(f'not before: {parked}', lines[2])
+                self.assertIn('current card hash differs', lines[3])
+                self.assertIn('in the merge queue', lines[4])
+                self.assertEqual(pr.call_count, 3)
+                self.assertEqual(lane.call_count, 2)
+                self.assertEqual(path.read_bytes(), raw)
+
     def test_changed_ledger_invalidates_the_entire_view(self):
         with (mock.patch.object(pathlib.Path, 'read_bytes', side_effect=[document(), document(item('p'))]),
               contextlib.redirect_stdout(io.StringIO()) as stdout,
@@ -175,6 +223,10 @@ class OpenItemsTests(unittest.TestCase):
                 self.assertEqual(coordinator.main(args), 0)
                 self.assertIn('Open items: 0', stdout.getvalue())
                 (root / 'OPEN-ITEMS.json').unlink()
+                stdout.truncate(0)
+                stdout.seek(0)
+                self.assertEqual(coordinator.main(args), 0)  # legacy remains the default
+                self.assertNotIn('Open-items ledger', stdout.getvalue())
                 self.assertEqual(coordinator.main([*args, '--open-items']), 1)
                 self.assertIn('OPEN-ITEMS.json', stderr.getvalue())
 

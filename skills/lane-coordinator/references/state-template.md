@@ -25,7 +25,9 @@ before deletion. Unknown safety or
 size is not deletion-ready. The bundled skill owns cleanup order; applying a cleanup plan can
 remove a worktree, so the project's deletion authority still applies. Pick-up test: a fresh
 session can state the goal, each outcome's status and the human's next
-decision from this file. -->
+decision from this file (and the full live view in ledger mode). With `Open items: ledger`
+in COORDINATION.md, replace migrated waits with pointers; preserve the lane row and launch
+identity. See open-items.md for reload, cutover and rollback. -->
 
 **Goal (required):** <one line in the human's words> (<date>).
 
@@ -80,7 +82,9 @@ Parked: <links to paused lane rows, without repeating their facts>.
 
 ## Needs the human
 
-Priority-ordered one-liners; link to a lane row rather than repeating its facts.
+Legacy: priority-ordered one-liners; link to a lane row rather than repeating its facts.
+In ledger mode, point to `OPEN-ITEMS.json` or its item IDs instead of copying migrated waits.
+A lane's next-action cell can point to the same ID; keep all five cells.
 
 1. <decision or action and link, or none>
 
