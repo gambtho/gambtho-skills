@@ -26,6 +26,10 @@ in [lane-rules.md](lane-rules.md).
 
 - Only the coordinator writes STATE. Lanes write their numbered reports; other sessions
   leave notes in the project's report folder.
+- Only the coordinator writes `OPEN-ITEMS.json`. STATE owns waits unless private
+  `COORDINATION.md` says `Open items: ledger`. In ledger mode a missing file is broken
+  coverage; don't fall back to STATE or chat. Use the [reload and pilot guide](open-items.md)
+  for validation, cutover and rollback.
 - Stage named files only in the coordination folder; never `git add -A` or `commit -a`
   where lanes write reports.
 - Run `coordinator.py now` (or `date -u`) immediately before quoting any time to the
@@ -60,13 +64,16 @@ in [lane-rules.md](lane-rules.md).
   Add only the project overlay, [lane-rules.md](lane-rules.md), any effort file and any
   selected review profile that the task needs. Save the bundle's receipt and use its exact
   lookup path for uncertainty; never invent a second launch recipe here.
-- Whenever a lane is open, keep `scripts/coordinator.py watch --by <coordinator-id>` running
-  as a **background** command (Claude Code: `run_in_background`). On a harness without a
+- Whenever a lane is open or the opted-in ledger has PR rows, keep
+  `scripts/coordinator.py watch --by <coordinator-id>` running as a **background** command
+  (Claude Code: `run_in_background`). On a harness without a
   background-command tool, run it in a separate persistent terminal, not as an untracked
   shell job. Restart it after it exits, after each lane start, and after a session restart or
   compaction. Its cursor is per name under
   `$XDG_CACHE_HOME/gambtho-skills/coordinator-watch/` (or `~/.cache` when `XDG_CACHE_HOME`
-  is unset), and it saves no other state.
+  is unset), and it saves no other state. In ledger mode add `--open-items-root <folder>`
+  to this same watch. Its cursor is not an obligation list or a substitute for the full
+  reload and fresh pending-attention read.
 - Check for a held instruction before sending another: `instruct` silently replaces it. Combine
   them, check delivery and withdraw stale held instructions before cleanup. Rules a lane needs
   belong in its prompt or `lane-rules.md`; an instruction may never reach a busy lane.
