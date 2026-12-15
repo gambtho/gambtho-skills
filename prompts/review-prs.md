@@ -247,32 +247,39 @@ Each REST page reports `true` if it contains human activity. Keep the PR as a ca
 
 **Goal**: Create isolated checkouts so multiple agents can review different PRs simultaneously.
 
-### 5a: Stale Cleanup
+### 5a: Report existing directories and reserve a new one
 
-Check for leftover directories from previous failed runs for THIS repo only:
+With `OWNER` and `REPO` from Phase 0, run:
+```bash
+TMP_ROOT=${TMPDIR:-/tmp}
+roots=("$TMP_ROOT")
+if [ "$TMP_ROOT" != /tmp ]; then roots+=(/tmp); fi
+for root in "${roots[@]}"; do
+  for dir in "$root/pr-reviews-$OWNER-$REPO"-*; do
+    if [ -e "$dir" ] || [ -L "$dir" ]; then printf 'Leaving existing directory: %s\n' "$dir"; fi
+  done
+done
+RUN_DIR=$(mktemp -d "$TMP_ROOT/pr-reviews-$OWNER-$REPO-XXXXXXXX")
 ```
-ls -d /tmp/pr-reviews-{OWNER}-{REPO}-* 2>/dev/null
-```
-If any exist, remove them with `git worktree remove` (for any registered worktrees) then `rm -rf`, and note the cleanup.
+Matches may be active or belong to another clone. Never remove them. Stop if allocation fails.
 
 ### 5b: Create Worktrees
 
-1. Create a temporary directory:
+1. For each **Medium** or **Large** PR, create a detached worktree under `RUN_DIR`.
+   With `PR_NUMBER` set to the selected number, run from the invoking clone:
+   ```bash
+   WT="$RUN_DIR/pr-$PR_NUMBER"
+   git worktree add --detach "$WT" &&
+     REVIEW_HEAD=$(git -C "$WT" rev-parse HEAD) &&
+     git -C "$WT" fetch --no-tags "$REPO_URL" "refs/pull/$PR_NUMBER/head" &&
+     git -C "$WT" checkout --no-overwrite-ignore --detach FETCH_HEAD &&
+     REVIEW_HEAD=$(git -C "$WT" rev-parse HEAD)
    ```
-   mkdir -p /tmp/pr-reviews-{OWNER}-{REPO}-$(date +%s)
-   ```
-   Store the full timestamp directory path for cleanup later.
+   Record the path as owned only if `git worktree add` succeeds, with its
+   `REVIEW_HEAD` (if known).
 
-2. For each **Medium** or **Large** PR, create a worktree. Wrap each in error handling:
-   ```
-   gh pr view {number} --json headRefName --jq '.headRefName'
-   git worktree add /tmp/pr-reviews-{OWNER}-{REPO}-{ts}/pr-{number} --detach
-   cd /tmp/pr-reviews-{OWNER}-{REPO}-{ts}/pr-{number} && gh pr checkout {number}
-   ```
-   **If checkout fails** for any PR (merge conflict, missing branch, etc.):
-   - Clean up the partial worktree: `git worktree remove /tmp/pr-reviews-{OWNER}-{REPO}-{ts}/pr-{number} --force 2>/dev/null`
-   - Add the PR to a **skipped list** with the failure reason
-   - Continue with the remaining PRs — do NOT abort the run
+2. If setup fails, remove the worktree only if it was recorded as owned (as in
+   Phase 7c). Add the PR to the **skipped list** with the reason and continue.
 
 3. **Small**, **Lockfile-only**, and **Very Large** PRs do NOT need worktrees — they will be reviewed from the diff alone.
 
@@ -516,18 +523,25 @@ publish new comments without separate authority.
 
 ### 7c: Clean Up Worktrees
 
-Remove all worktrees created during this run. For each worktree:
+From the invoking clone, remove only the paths recorded as owned in Phase 5b
+that have not already been removed. Do not rediscover paths by globbing.
+For each such `WT`, using its recorded `REVIEW_HEAD`, run:
+```bash
+(
+  set -e
+  head=$(git -C "$WT" rev-parse --verify HEAD)
+  status=$(git -C "$WT" status --porcelain --untracked-files=all --ignored --ignore-submodules=none)
+  test "$head" = "$REVIEW_HEAD"
+  test -z "$status"
+  git worktree remove "$WT"
+)
 ```
-git worktree remove /tmp/pr-reviews-{OWNER}-{REPO}-{ts}/pr-{number} --force
+Then remove this run's directory if empty:
+```bash
+rmdir "$RUN_DIR"
 ```
-Then remove the temporary directory:
-```
-rm -rf /tmp/pr-reviews-{OWNER}-{REPO}-{ts}
-```
-
-If any removal fails, retry once. If it still fails, warn the user with the path that needs manual cleanup.
-
-Confirm cleanup succeeded.
+Do not force removal or recurse into a nonempty directory. Report paths that
+could not be removed; confirm cleanup only if it succeeded.
 
 ---
 
