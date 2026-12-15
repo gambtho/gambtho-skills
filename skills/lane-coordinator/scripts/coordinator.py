@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Coordinator routines: morning, eod, weekly, audit, watch and now.
+"""Coordinator routines: morning, eod, weekly, audit, open-items, watch and now.
 
 morning/eod/weekly wrap `lane brief --json` and the shared morning.py checker for one
 coordinator folder; audit is the drift check across one or more folders. This script
@@ -9,7 +9,8 @@ morning.py writes what references/morning.md says: `morning` runs its sweep (adv
 receipts, never the sweep stamp).
 
 Exit codes: audit 0 = no rows, 1 = rows found; routines 0 = rendered (not healthy),
-1 = a required read failed; 2 = usage error or unreadable folder.
+1 = a required read failed; 2 = usage error or unreadable folder. open-items:
+0 = all rows checked, 1 = ledger unavailable, invalid, changed or any row unknown.
 """
 from __future__ import annotations
 
@@ -1191,6 +1192,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     now = sub.add_parser('now', help='print the current UTC time; use it for every time you write')
     now.add_argument('--stamp', action='store_true', help='print `YYYY-MM-DD HH:MM UTC` instead of ISO 8601')
+    ledger = sub.add_parser('open-items', help='read-only view of OPEN-ITEMS.json')
+    ledger.add_argument('--root', type=pathlib.Path, required=True, help='coordinator folder')
     watch = sub.add_parser('watch', help='watch all lanes and print rows when one changes')
     watch.add_argument('--by', required=True, help='only watch tasks started with this coordinator name')
     watch.add_argument('--max-hours', type=float, default=WATCH_DEFAULT_HOURS,
@@ -1244,6 +1247,10 @@ def main(argv: list[str] | None = None) -> int:
         if not math.isfinite(args.max_hours * 3600) or args.max_hours <= 0:
             parser.error('--max-hours must be a finite positive number')
         return run_watch(args)
+    if args.command == 'open-items':
+        import open_items
+
+        return open_items.view(args.root.expanduser())
     if args.command in ('morning', 'eod', 'weekly'):
         return routine(args, args.command)
     roots = [root.expanduser() for root in args.root]
