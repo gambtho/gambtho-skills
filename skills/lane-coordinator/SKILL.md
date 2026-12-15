@@ -92,9 +92,9 @@ other lanes' context or credentials. A restart elsewhere reuses the same prompt 
 <a id="handle-a-lane-report"></a>Use the bundled skill for report retrieval, readiness,
 question cards, task closure and archive order. Add the project's policy here:
 
-1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`.
-   Only a try moves an outcome; after closure before a try, its status remains `untried`.
-   Record the pending try, owner and next try date separately from the allowed status values.
+1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
+   after closure before a try, its status remains `untried`. Record the pending try, owner and next try date separately.
+   If the private prompt quotes the owner's deciding sentence, check what the report delivers against it.
 2. Apply [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)
    for tested head, CI revision, size, overlaps and merge order.
 3. **Reply.** For an owner gate, lead with the one verified action or decision, who owns it
