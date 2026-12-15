@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.20] - 2026-12-15
+
+- Lane task and report guidance now separates assignments from results and names the owner of shared blockers.
+- `coordinator.py open-items` checks a private `OPEN-ITEMS.json` without editing it. The view keeps parked items visible and distinguishes confirmed facts from unavailable evidence.
+- Morning, end-of-day, and weekly routines check the ledger when present. Opt in with `watch --open-items-root <folder>` to stream changes on lane wakes and check PR queue membership every 15 minutes while the watch is running. Existing STATE files and watches without the option are unchanged.
+
 ## [0.3.19] - 2026-12-14
 
 - The Claude Code attention monitor starts with the session instead of waiting for the
