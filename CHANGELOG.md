@@ -3,11 +3,9 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
-## [0.3.21] - 2026-12-15
+## [0.3.22] - 2026-12-15
 
 - Coordinators can pilot the open-items ledger alongside STATE, reload the complete set of waits and pending attention after a restart or compaction, and export current waits back to STATE before opting out. STATE remains the default.
-- PR review and polish use separate scratch worktrees, keeping review edits out of the main worktree.
-- Gallery builds reject output paths that overlap the original media.
 
 ## [0.3.20] - 2026-12-15
 
