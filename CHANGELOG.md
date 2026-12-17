@@ -6,6 +6,7 @@ All notable changes to this package are listed here. Versions follow
 **Unreleased**
 
 - `coordinator.py retirement-audit` lists unreadable and special report entries without withholding unrelated groups, and shows the largest old small groups without adding them to the approval checklist.
+- The weekly routine checks the coordinator's own Claude memory for stale entries, duplicates and obsolete references.
 
 ## [0.3.23] - 2026-12-15
 
