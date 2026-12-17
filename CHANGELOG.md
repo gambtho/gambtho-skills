@@ -3,6 +3,10 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+**Unreleased**
+
+- `coordinator.py retirement-audit` lists unreadable and special report entries without withholding unrelated groups, and shows the largest old small groups without adding them to the approval checklist.
+
 ## [0.3.23] - 2026-12-15
 
 - `coordinator.py retirement-audit` lists inactive topic, closed STATE row and large report group candidates after reference checks. It prints an archive-first checklist without changing files or authorizing deletion.

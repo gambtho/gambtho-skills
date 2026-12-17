@@ -1,7 +1,10 @@
 """Retirement is advisory, with conservative pins and no partial approval list."""
+import datetime as dt
 import hashlib
 import json
+import os
 import pathlib
+import socket
 import subprocess
 import sys
 import tempfile
@@ -22,15 +25,22 @@ class RetirementTest(unittest.TestCase):
         self.config = self.root / 'COORDINATION.md'
         self.config.write_text('# Coordination\n')
 
-    def artifact(self, name, size):
+    def artifact(self, name, size, date='2026-12-15'):
         path = self.root / 'reports' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('wb') as stream:
             stream.truncate(size)
+        ts = dt.datetime.fromisoformat(date).replace(tzinfo=dt.timezone.utc).timestamp()
+        os.utime(path, (ts, ts))
 
-    def audit(self, *args, root=None):
-        return subprocess.run([sys.executable, str(SCRIPT), 'retirement-audit', '--root', str(root or self.root),
-                               '--today', '2026-12-15', *args], capture_output=True, text=True, timeout=20)
+    def audit(self, *args, root=None, patch=None):
+        command = [sys.executable, '-B', str(SCRIPT)]
+        if patch:
+            command = [sys.executable, '-B', '-c',
+                       f'import coordinator, retirement, sys\n{patch}\nraise SystemExit(coordinator.main())']
+        return subprocess.run([*command, 'retirement-audit', '--root', str(root or self.root),
+                               '--today', '2026-12-15', *args], cwd=SCRIPT.parent,
+                              capture_output=True, text=True, timeout=20)
 
     def test_inventory_thresholds_order_exact_list_and_no_writes(self):
         self.artifact('8-REPORT.md', 30_000_000)
@@ -106,28 +116,95 @@ class RetirementTest(unittest.TestCase):
             self.assertIn(reason, out.stdout)
             self.assertNotIn('Exact-list approval checklist', out.stdout)
 
-    def test_symlinks_and_partial_scan(self):
+    def test_unknown_entries_only_hold_affected_groups(self):
+        self.artifact('clean/clip', 61_000_000)
+        self.artifact('linked/clip', 62_000_000)
+        self.artifact('7-REPORT.md', 63_000_000)
+        self.artifact('private/locked-file', 64_000_000)
+        self.artifact('incomplete/small', 100, '2026-01-01')
+        reports = self.root / 'reports'
+        (reports / 'linked/dead').symlink_to('missing')
+        (reports / 'linked/directory-link').symlink_to('../clean', target_is_directory=True)
+        (reports / 'incomplete/locked').mkdir()
+        self.state.write_text(self.state.read_text() + '| W9 | shipped | Closed | none | Manual |\n')
+        # Simulate denied access for both files and directories, even when run as root.
+        patch = '''
+real_access = retirement.os.access
+real_open = retirement.os.open
+
+def access(path, *args, **kwargs):
+    return path != 'locked-file' and real_access(path, *args, **kwargs)
+
+def open_entry(path, *args, **kwargs):
+    if path == 'locked':
+        raise PermissionError(path)
+    return real_open(path, *args, **kwargs)
+
+retirement.os.access = access
+retirement.os.open = open_entry
+'''
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(reports / '7-socket'))
+            out = self.audit('--references-reviewed', patch=patch)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn('Unknown entries:', out.stdout)
+        for path, kind, key in (
+            ('linked/dead', 'symlink', 'reports/linked'),
+            ('linked/directory-link', 'symlink', 'reports/linked'),
+            ('7-socket', 'socket', 'W7'),
+            ('private/locked-file', 'unreadable file', 'reports/private'),
+            ('incomplete/locked', 'unreadable directory', 'reports/incomplete'),
+        ):
+            self.assertIn(f"- 'reports/{path}': {kind}; group '{key}' unknown", out.stdout)
+        self.assertIn("'W7': closed row at STATE.md:3; unknown", out.stdout)
+        self.assertIn('showing 0 of 0', out.stdout)
+        checklist = out.stdout.split('Exact-list approval checklist')[1]
+        self.assertIn("'reports/clean/clip': 61000000 bytes, stat-sha256=", checklist)
+        self.assertIn("Archive STATE.md:4 ('W9')", checklist)
+        for name in ('linked', 'W7', '7-REPORT.md', 'private', 'incomplete'):
+            self.assertNotIn(name, checklist)
+
+    def test_old_small_groups_ranked_capped_and_advisory(self):
+        self.artifact('8-REPORT.md', 30_000_000, '2026-09-16T23:59:59')
+        self.artifact('8-evidence.json', 20_000_000, '2026-09-01')
+        self.artifact('old/nested/clip', 20_000_000, '2026-01-01')
+        self.artifact('mixed/old', 10_000_000, '2026-01-01')
+        self.artifact('mixed/recent', 1, '2026-09-17')
+        for i in range(21):
+            self.artifact(f'small-{i:02}.md', i, '2026-01-01')
+        args = ('--pin', 'old', 'live lookup', '--topic', 'old', '2026-09-16', 'topic.md')
+        out = self.audit('--references-reviewed', *args)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        view = out.stdout.split('Old small groups')[1].split('Topics and closed STATE rows:')[0]
+        self.assertIn('showing 20 of 23', view)
+        self.assertIn("'W8': 50000000 bytes across 2 files under reports/; newest file 90 days old; advisory only", view)
+        self.assertIn("'reports/old': 20000000 bytes across 1 files under reports/; newest file 348 days old; held by 'live lookup'", view)
+        self.assertLess(view.index("'W8'"), view.index("'reports/old'"))
+        self.assertLess(view.index('small-20.md'), view.index('small-03.md'))
+        self.assertNotIn('small-02.md', view)
+        self.assertNotIn('reports/mixed', out.stdout)
+        self.assertIn("'old': 90 days since substantive work; source 'topic.md'; held by 'live lookup'", out.stdout)
+        self.assertNotIn('stat-sha256=', out.stdout)
+        self.assertNotIn('Mark ', out.stdout)
+        out = self.audit(*args)
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn('newest file 90 days old; unknown', out.stdout)
+        self.assertNotIn('Exact-list approval checklist', out.stdout)
+
+    def test_unsafe_root_and_global_scan_failure_still_block_entire_list(self):
         self.artifact('first/clip', 60_000_000)
-        nested = self.root / 'reports/linked'
-        nested.symlink_to(self.root / 'reports/first', target_is_directory=True)
-        for root in (self.root, self.root.parent / 'alias' / 'coord'):
-            if root != self.root:
-                (self.root.parent / 'alias').symlink_to(self.root.parent, target_is_directory=True)
-            out = self.audit('--references-reviewed', root=root)
-            self.assertEqual(out.returncode, 1, out.stdout)
-            self.assertNotIn('60000000', out.stdout)
-        nested.unlink()
+        (self.root.parent / 'alias').symlink_to(self.root.parent, target_is_directory=True)
+        out = self.audit('--references-reviewed', root=self.root.parent / 'alias' / 'coord')
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertNotIn('Exact-list approval checklist', out.stdout)
         for patch, reason in (
             ('retirement.MAX_ENTRIES = 1', 'traversal limit'),
             ('from pathlib import Path\nsidecar = Path(sys.argv[3]) / "coordination.json"\n'
              'sidecar.write_text(\'{"lane_prefix":"X"}\')\n'
-             'def changed(*args):\n    sidecar.write_text(\'{"lane_prefix":"Y"}\')\n    return {}\n'
+             'def changed(*args):\n    sidecar.write_text(\'{"lane_prefix":"Y"}\')\n    return {}, []\n'
              'retirement.reports = changed', 'reference inputs changed'),
         ):
-            cmd = f'import coordinator, retirement, sys\n{patch}\nraise SystemExit(coordinator.main())'
-            out = subprocess.run([sys.executable, '-B', '-c', cmd, 'retirement-audit', '--root', str(self.root),
-                                  '--references-reviewed'], cwd=SCRIPT.parent, capture_output=True, text=True,
-                                 timeout=20)
+            out = self.audit('--references-reviewed', patch=patch)
             self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
             self.assertIn(reason, out.stdout)
             self.assertNotIn('Exact-list approval checklist', out.stdout)

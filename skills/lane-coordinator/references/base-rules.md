@@ -42,8 +42,11 @@ in [lane-rules.md](lane-rules.md).
 - Weekly, on explicit close, or when the disk or STATE budget is breached, run
   `coordinator.py retirement-audit --root <folder>` privately. It ranks report groups over
   50 MB by logical bytes without reading report bodies. Groups are top-level subfolders,
-  files sharing a numeric task prefix, or single files. Symlinks and incomplete scans
-  mean unknown. Use `--topic <slug> <YYYY-MM-DD> <source-pointer>` for a topic's last
+  files sharing a numeric task prefix, or single files. `Unknown entries` lists links and
+  unreadable or special entries; only the affected groups are held out of the checklist.
+  If the whole scan can't finish, there is no checklist. `Old small groups` shows up to
+  20 groups of 50 MB or less whose newest file is at least 90 days old. That view never
+  adds checklist items. Use `--topic <slug> <YYYY-MM-DD> <source-pointer>` for a topic's last
   substantive work, not its file mtime. At 90 days it can be considered, not retired by age alone.
 - Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
   ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
