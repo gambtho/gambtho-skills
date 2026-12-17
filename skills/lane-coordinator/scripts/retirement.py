@@ -22,6 +22,7 @@ IDLE_DAYS = 90
 DAY_NS = 86_400 * 10**9
 EPOCH = dt.date(1970, 1, 1)
 DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
 
 
 @contextmanager
@@ -56,7 +57,7 @@ def stamp(info):
 
 def document(root, name, optional=False):
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+        fd = os.open(name, FILE, dir_fd=root)
     except FileNotFoundError:
         if optional:
             return None
@@ -112,8 +113,17 @@ def reports(root, prefix):
                     groups.setdefault(key, []).append((name, stamp(info)))
                     if not entry.name.isprintable():
                         unknown(name, 'file with non-printable name', key)
-                    elif not os.access(entry.name, os.R_OK, dir_fd=fd, follow_symlinks=False, effective_ids=True):
-                        unknown(name, 'unreadable file', key)
+                    else:
+                        # Check access and identity without reading report bodies.
+                        try:
+                            probe = os.open(entry.name, FILE, dir_fd=fd)
+                            try:
+                                if stamp(os.fstat(probe)) != stamp(info):
+                                    unknown(name, 'file changed during scan', key)
+                            finally:
+                                os.close(probe)
+                        except OSError:
+                            unknown(name, 'unreadable file', key)
                 else:
                     kind = {'l': 'symlink', 's': 'socket', 'p': 'FIFO', 'b': 'block device', 'c': 'character device'}
                     unknown(name, kind.get(stat.filemode(mode)[0], 'non-regular entry'), key)

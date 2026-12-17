@@ -129,18 +129,13 @@ class RetirementTest(unittest.TestCase):
         self.state.write_text(self.state.read_text() + '| W9 | shipped | Closed | none | Manual |\n')
         # Simulate denied access for both files and directories, even when run as root.
         patch = '''
-real_access = retirement.os.access
 real_open = retirement.os.open
 
-def access(path, *args, **kwargs):
-    return path != 'locked-file' and real_access(path, *args, **kwargs)
-
 def open_entry(path, *args, **kwargs):
-    if path == 'locked':
+    if path in {'locked', 'locked-file'}:
         raise PermissionError(path)
     return real_open(path, *args, **kwargs)
 
-retirement.os.access = access
 retirement.os.open = open_entry
 '''
         with socket.socket(socket.AF_UNIX) as sock:
