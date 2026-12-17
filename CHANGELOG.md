@@ -3,7 +3,7 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
-**Unreleased**
+## [0.3.24] - 2026-12-17
 
 - `coordinator.py retirement-audit` lists unreadable and special report entries without withholding unrelated groups, and shows the largest old small groups without adding them to the approval checklist.
 - The weekly routine checks the coordinator's own Claude memory for stale entries, duplicates and obsolete references.
