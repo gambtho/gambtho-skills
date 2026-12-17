@@ -17,8 +17,12 @@ MAX_DOCUMENT = 1024 * 1024
 PR_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)', re.I)
 ROW_KEYS = re.compile(r'#\d+|\bO\d+\b|\breports/[^\s`|)\]<>]+', re.I)
 REPORT_BYTES = 50_000_000
+OLD_GROUP_LIMIT = 20
 IDLE_DAYS = 90
+DAY_NS = 86_400 * 10**9
+EPOCH = dt.date(1970, 1, 1)
 DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
 
 
 @contextmanager
@@ -53,7 +57,7 @@ def stamp(info):
 
 def document(root, name, optional=False):
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+        fd = os.open(name, FILE, dir_fd=root)
     except FileNotFoundError:
         if optional:
             return None
@@ -69,7 +73,11 @@ def document(root, name, optional=False):
 
 
 def reports(root, prefix):
-    groups, count, deadline = {}, 0, time.monotonic() + 10
+    groups, unknown_entries = {}, []
+    count, deadline = 0, time.monotonic() + 10
+
+    def unknown(path, kind, group):
+        unknown_entries.append((path, kind, group))
 
     def scan(fd, path, group=None, depth=0):
         nonlocal count
@@ -79,27 +87,52 @@ def reports(root, prefix):
                 count += 1
                 if count > MAX_ENTRIES or depth > 32 or time.monotonic() >= deadline:
                     raise ValueError('reports: traversal limit reached')
-                if not entry.name.isprintable():
-                    raise ValueError('reports: non-printable entry name')
                 name = f'{path}/{entry.name}'
-                info = entry.stat(follow_symlinks=False)
-                if stat.S_ISDIR(info.st_mode):
-                    with directory(entry.name, fd) as child:
-                        if stamp(os.fstat(child)) != stamp(info):
-                            raise ValueError(f'{name}: directory changed')
-                        scan(child, name, group or ('directory', name), depth + 1)
-                elif stat.S_ISREG(info.st_mode):
-                    numbered = re.match(r'([1-9][0-9]*)[-.]', entry.name)
-                    key = group or (('numbered', prefix + numbered[1]) if numbered else ('file', name))
+                numbered = not group and re.match(r'([1-9][0-9]*)[-.]', entry.name)
+                key = group or (('numbered', prefix + numbered[1]) if numbered else ('file', name))
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except OSError:
+                    # If a top-level entry can't be classified, it could be a numbered artifact.
+                    unknown(name, 'unreadable entry', key)
+                    continue
+                mode = info.st_mode
+                if stat.S_ISDIR(mode):
+                    key = group or ('directory', name)
+                    if not entry.name.isprintable():
+                        unknown(name, 'directory with non-printable name', key)
+                        continue
+                    try:
+                        with directory(entry.name, fd) as child:
+                            if stamp(os.fstat(child)) != stamp(info):
+                                raise ValueError(f'{name}: directory changed')
+                            scan(child, name, key, depth + 1)
+                    except OSError:
+                        unknown(name, 'unreadable directory', key)
+                elif stat.S_ISREG(mode):
                     groups.setdefault(key, []).append((name, stamp(info)))
+                    if not entry.name.isprintable():
+                        unknown(name, 'file with non-printable name', key)
+                    else:
+                        # Check access and identity without reading report bodies.
+                        try:
+                            probe = os.open(entry.name, FILE, dir_fd=fd)
+                            try:
+                                if stamp(os.fstat(probe)) != stamp(info):
+                                    unknown(name, 'file changed during scan', key)
+                            finally:
+                                os.close(probe)
+                        except OSError:
+                            unknown(name, 'unreadable file', key)
                 else:
-                    raise ValueError(f'{name}: symlink or non-regular entry')
+                    kind = {'l': 'symlink', 's': 'socket', 'p': 'FIFO', 'b': 'block device', 'c': 'character device'}
+                    unknown(name, kind.get(stat.filemode(mode)[0], 'non-regular entry'), key)
         if stamp(os.fstat(fd)) != before:
             raise ValueError(f'{path}: directory changed during scan')
 
     with directory('reports', root) as fd:
         scan(fd, 'reports')
-    return groups
+    return groups, unknown_entries
 
 
 def ledger_references(raw, prefix):
@@ -190,7 +223,7 @@ def audit(args, today, lane_prefix):
                 raise ValueError('duplicate topic')
             refs.extend((open_items.text(source, 'pin source'), open_items.text(key, 'pin key'))
                         for key, source in args.pin)
-            groups = reports(root, prefix)
+            groups, unknown_entries = reports(root, prefix)
             with root_directory(root_path) as current:
                 if stamp(os.fstat(current)) != before or inputs != snapshot(current):
                     raise ValueError('root or reference inputs changed during scan')
@@ -201,29 +234,54 @@ def audit(args, today, lane_prefix):
     print(f'Retirement audit (advisory, {today} UTC): {str(root_path.absolute())!r}')
     if not args.references_reviewed:
         print('Unknown: live and indirect references not confirmed; no nominations or approval list.')
-    print('Report groups >50 MB (largest first, logical bytes):')
+    unknown_groups = {group for _, _, group in unknown_entries}
+    if unknown_entries:
+        print('Unknown entries:')
+        for path, kind, (_, key) in sorted(unknown_entries):
+            print(f'- {path!r}: {kind}; group {key!r} unknown')
     checklist = []
 
-    def consider(label, keys, detail, actions):
+    def consider(label, keys, detail, actions=None, incomplete=False):
+        if incomplete:
+            print(f'- {label!r}: {detail}; unknown (see Unknown entries)')
+            return
         hits = blockers(keys, refs)
-        status = ('held by ' + ', '.join(map(repr, dict.fromkeys(hits)))) if hits else (
-            'candidate' if args.references_reviewed else 'unknown')
+        if hits:
+            status = 'held by ' + ', '.join(map(repr, dict.fromkeys(hits)))
+        elif not args.references_reviewed:
+            status = 'unknown'
+        else:
+            status = 'candidate' if actions is not None else 'advisory only'
         print(f'- {label!r}: {detail}; {status}')
-        if not hits and args.references_reviewed:
+        if actions is not None and not hits and args.references_reviewed:
             checklist.extend(actions())
 
-    def size(files):
-        return sum(meta[3] for _, meta in files)
+    def group_keys(key, files):
+        return (*terms(key), *lane_keys.get(terms(key)[-1].casefold(), ()),
+                *(term for path, _ in files for term in terms(path)))
 
     lane_keys = {key.casefold(): keys for key, _, keys in closed}
-    for (_, key), files in sorted(groups.items(), key=lambda row: (-size(row[1]), row[0])):
-        if (total := size(files)) <= REPORT_BYTES:
-            break
-        keys = (*terms(key), *lane_keys.get(terms(key)[-1].casefold(), ()),
-                *(term for path, _ in files for term in terms(path)))
-        consider(key, keys, f'{total} bytes across {len(files)} files under reports/', lambda: [
-            f'  - {path!r}: {meta[3]} bytes, stat-sha256={hashlib.sha256(json.dumps(meta).encode()).hexdigest()}; '
-            'propose archive; record closure evidence to keep' for path, meta in sorted(files)])
+    ranked = sorted((-sum(meta[3] for _, meta in files), group) for group, files in groups.items())
+    old_small = []
+    print('Report groups >50 MB (largest first, logical bytes):')
+    for negative_size, group in ranked:
+        total = -negative_size
+        files = groups[group]
+        _, key = group
+        detail = f'{total} bytes across {len(files)} files under reports/'
+        if total > REPORT_BYTES:
+            consider(key, group_keys(key, files), detail, lambda: [
+                f'  - {path!r}: {meta[3]} bytes, stat-sha256={hashlib.sha256(json.dumps(meta).encode()).hexdigest()}; '
+                'propose archive; record closure evidence to keep' for path, meta in sorted(files)],
+                incomplete=group in unknown_groups)
+        elif group not in unknown_groups:
+            newest_day = max(meta[4] for _, meta in files) // DAY_NS
+            age = (today - EPOCH).days - newest_day
+            if age >= IDLE_DAYS:
+                old_small.append((key, files, f'{detail}; newest file {age} days old'))
+    print(f'Old small groups (advisory, largest first, showing {min(len(old_small), OLD_GROUP_LIMIT)} of {len(old_small)}):')
+    for key, files, detail in old_small[:OLD_GROUP_LIMIT]:
+        consider(key, group_keys(key, files), detail)
     print('Topics and closed STATE rows:')
     for key, last, source in topics:
         if (age := (today - last).days) >= IDLE_DAYS:
@@ -231,9 +289,11 @@ def audit(args, today, lane_prefix):
             consider(key, keys, f'{age} days since substantive work; source {source!r}',
                      lambda: [f'  - Mark {key!r} retired; keep archive pointer to {source!r} and reactivation condition'])
     for key, source, keys in closed:
-        files = groups.get(('numbered', prefix + key[len(prefix):]), [])
+        group = ('numbered', prefix + key[len(prefix):])
+        files = groups.get(group, [])
         consider(key, (key, *keys, *(term for path, _ in files for term in terms(path))), f'closed row at {source}',
-                 lambda: [f'  - Archive {source} ({key!r}) to STATE-archive.md before trimming STATE'])
+                 lambda: [f'  - Archive {source} ({key!r}) to STATE-archive.md before trimming STATE'],
+                 incomplete=group in unknown_groups)
     if args.references_reviewed:
         print('Exact-list approval checklist (not approval):')
         print('\n'.join(checklist) if checklist else '  No candidates.')
