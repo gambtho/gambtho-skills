@@ -26,6 +26,7 @@ PR_PAGE_SIZE = 100
 PR_READ_LIMIT = 20
 PR_READ_SECONDS = 45
 PR_READ_TIMEOUT = 5
+MAX_STATE_PR_REFS = 4096
 HISTORY_SECONDS = 60
 MAX_HISTORY_PATH_BYTES = 16 * MAX_DOCUMENT
 MAX_HISTORY_BYTES = 512 * MAX_DOCUMENT
@@ -570,7 +571,6 @@ def repository_lanes(root, path, groups, state, prefix, repos, aliases, activity
     # Ledger task numbers are not coordinator lane IDs. The ledger is still
     # checked independently for reference protections on manual topics/files.
     history_state, artifacts = historical_lane_hints(path, prefix, activity)
-    activity.add_state(state, prefix)
     for lane, hints in state_lane_hints(state, prefix).items():
         history_state[lane].update(hints)
     for name, hints in current_lane_hints(root, groups, prefix, activity):
@@ -608,6 +608,7 @@ class LanePRs:
         self.tasks = defaultdict(set)
         self.branches = defaultdict(set)
         self.numbered_refs = defaultdict(set)
+        self.state_ref_overflow = set()
         self.aliases = aliases
 
     def task_repo(self, task):
@@ -646,24 +647,39 @@ class LanePRs:
             return
         if len(tasks) == 1:
             task = tasks.pop()
-            if repo := self.task_repo(task):
-                self.numbered_refs[repo].update((number, task) for number in numbers)
+            repo = self.task_repo(task)
+            if repo is None or repo in self.state_ref_overflow:
+                return
+            refs = self.numbered_refs[repo]
+            for number in numbers:
+                pair = (number, task)
+                if len(refs) >= MAX_STATE_PR_REFS and pair not in refs:
+                    self.state_ref_overflow.add(repo)
+                    refs.clear()
+                    break
+                refs.add(pair)
 
-    def add_state(self, text, prefix):
+    def add_state(self, text, prefix, *, current=False):
         section, task_columns, pr_columns = '', (), ()
         lane_label = re.compile(rf'{re.escape(prefix)}[1-9][0-9]*', re.I)
         for line in uncommented_lines(text):
             if re.match(r'^#{1,6} ', line):
                 section = line[3:].split(' (', 1)[0].strip().casefold() if line.startswith('## ') else ''
                 task_columns, pr_columns = (), ()
+            lane_table = section in {'tasks', 'open lanes', 'closed lanes'}
+            # Bare number corroboration is limited to the current STATE snapshot.
+            check_numbers = current and '#' in line
             if not line.startswith('|'):
-                if note := STATE_LANE_NOTE.fullmatch(line):
+                if check_numbers and (note := STATE_LANE_NOTE.fullmatch(line)):
                     self.add_state_numbers(note[1].strip(' `*'), note[2], lane_label)
+                continue
+            if not lane_table and not check_numbers:
                 continue
             cells = [cell.strip() for cell in line.strip()[1:].rstrip('|').split('|')]
             label = MD_LINK.sub(r'\1', cells[0]).strip(' `*')
-            self.add_state_numbers(label, ' | '.join(cells[1:]), lane_label)
-            if section not in {'tasks', 'open lanes', 'closed lanes'}:
+            if check_numbers:
+                self.add_state_numbers(label, ' | '.join(cells[1:]), lane_label)
+            if not lane_table:
                 continue
             task = TASK_NAME.fullmatch(label)
             if label.casefold() in {'lane', 'task', 'task id'}:
@@ -721,6 +737,8 @@ def pr_time(value):
 
 
 def repository_activity(repo, lane_prs, budget, today, idle_days, reviewed):
+    if repo in lane_prs.state_ref_overflow:
+        return 'not checked (STATE PR evidence limit reached)'
     if not budget.request():
         return 'not checked (GitHub PR read budget reached)'
     owner, name = repo.split('/')
@@ -849,6 +867,8 @@ def audit(args, today, lane_prefix):
                                                             prefix, repos, aliases, activity)
                 except (OSError, ValueError, RecursionError, StopIteration, subprocess.TimeoutExpired) as exc:
                     inventory_error = 'Git history time limit reached' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
+                else:
+                    activity.add_state(state, prefix, current=True)
             with root_directory(root_path) as current:
                 if stamp(os.fstat(current)) != before or inputs != snapshot(current):
                     raise ValueError('root or reference inputs changed during scan')

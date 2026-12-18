@@ -149,14 +149,26 @@ print(json.dumps(response))
         self.assertIn("held by 'active lookup'", out.stdout)
 
     def test_repository_inventory_reads_thousands_of_scoped_git_commits(self):
-        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
-        count = 4_300
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library, example/beacon |\n')
+        self.state.write_text('## Closed lanes\n'
+                              '| W7 | `library-42` closed in #42 and #43 | Closed | none | Manual |\n'
+                              '| W11 | `beacon-44` closed in #44 | Closed | none | Manual |\n')
+        suffix = '0123456789abcdef0123456789abcdef'
+        self.responses.write_text(json.dumps({
+            'example/library': self.page(
+                self.pr(45, '2026-12-15T12:45:00Z', f'lane/library-45-{suffix}'),
+                self.pr(42, '2026-12-15T12:42:00Z', f'lane/library-42-{suffix}')),
+            'example/beacon': self.page(
+                self.pr(44, '2026-12-15T12:44:00Z', f'lane/beacon-44-{suffix}', head='example/beacon')),
+        }))
+        count = 4_823
         parent = self.root.parent
         subprocess.run(['git', 'init', '-q', '--initial-branch=fixture'], cwd=parent, check=True)
         data = bytearray()
         for i in range(count):
             row = '| W8 | closed work; Project: library | Closed | none | Manual |\n' if i == 0 else ''
-            payload = ('# State\n## Closed lanes\n' + row + f'\nSnapshot {i}\n' + 'padding ' * 270).encode()
+            payload = ('# State\n## Closed lanes\n' + row + f'\nSnapshot {i}\n' + 'padding ' * 270
+                       + '\n## Outcomes\n- W7: `library-45` closed in #45.\n').encode()
             data.extend(f'commit refs/heads/fixture\ncommitter Fixture <fixture@example.invalid> {i + 1} +0000\n'
                         f'data 6\nUpdate\nM 100644 inline coord/STATE.md\ndata {len(payload)}\n'.encode())
             data.extend(payload + b'\n')
@@ -174,8 +186,17 @@ print(json.dumps(response))
         index = parent / '.git/index'
         self.assertFalse(index.exists())
         out = self.audit('--references-reviewed')
-        self.assertIn("- 'example/library': 2 lanes; activity: no matching lane PR found\n  unattributed: 1", self.repositories(out))
+        section = self.repositories(out)
+        self.assertIn("'example/library': 2 lanes; activity: 2026-12-15 UTC, https://github.com/example/library/pull/42; active", section)
+        self.assertIn('unattributed: 2', section)
         self.assertFalse(index.exists())
+        self.log.unlink()
+        out = self.audit('--references-reviewed', patch='retirement.MAX_STATE_PR_REFS = 1')
+        section = self.repositories(out)
+        self.assertIn("'example/library': 2 lanes; activity: not checked (STATE PR evidence limit reached)", section)
+        self.assertIn("'example/beacon': 0 lanes; activity: 2026-12-15 UTC, https://github.com/example/beacon/pull/44; active", section)
+        self.assertIn('unattributed: 2', section)
+        self.assertEqual(self.log.read_text().splitlines(), ['example/beacon'])
         out = self.audit('--references-reviewed', patch='retirement.MAX_HISTORY_PATH_BYTES = 16')
         section = self.repositories(out)
         self.assertIn("'example/library': lane count not checked", section)
