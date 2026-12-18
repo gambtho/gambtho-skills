@@ -61,8 +61,10 @@ in [lane-rules.md](lane-rules.md).
   numbered lane records, readiness evidence and dedicated PR columns in STATE lane rows.
   It also matches same-repo lane branches recorded at launch or named for a STATE task ID
   that identifies one declared repository, including branches with dashed UUID suffixes.
-  Malformed numbered PR evidence leaves activity `not checked` for the affected repository,
-  or for all repositories when its scope is unknown.
+  A numbered `*-evidence.json` supplies PR evidence only if it has a top-level `evidence`
+  object. Other JSON artifacts with that suffix don't affect activity. Malformed records
+  with that shape leave activity `not checked` for the affected repository, or for all
+  repositories when their scope is unknown.
   A bare `#123` in a lane row or note is checked only in the current STATE snapshot.
   The PR's same-repo branch must agree with the task ID on that line. If a repository
   exceeds 4,096 distinct bare-number and task pairs, only its activity is `not checked`;

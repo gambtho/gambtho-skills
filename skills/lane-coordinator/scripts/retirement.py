@@ -342,27 +342,51 @@ def metadata_file(path):
     return path.count('/') == 1 and path.lower().endswith(('.md', '.json'))
 
 
+def decode_evidence_json(data):
+    """Keep enough shape to recognize records with duplicate keys, without trusting their fields."""
+    duplicates = False
+
+    def inspect(pairs):
+        nonlocal duplicates
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            duplicates = True
+            for key, value in pairs:
+                if key == 'evidence' and isinstance(value, dict):
+                    obj[key] = value
+        return obj
+
+    def reject_constant(value):
+        raise ValueError(f'invalid JSON constant: {value}')
+
+    return json.loads(data, object_pairs_hook=inspect, parse_constant=reject_constant), duplicates
+
+
 def artifact_hints(path, data, prefix, activity):
     if path.lower().endswith('.json'):
-        is_evidence = path.startswith('reports/') and path.casefold().endswith('-evidence.json')
+        evidence_file = path.startswith('reports/') and path.casefold().endswith('-evidence.json')
         try:
-            record = json.loads(data, object_pairs_hook=open_items.unique_keys)
+            if evidence_file:
+                record, duplicates = decode_evidence_json(data)
+            else:
+                record, duplicates = json.loads(data, object_pairs_hook=open_items.unique_keys), False
         except (ValueError, RecursionError):
-            record = None
+            return set()
         if not isinstance(record, dict):
-            if is_evidence:
+            return set()
+        evidence = record.get('evidence') if evidence_file else None
+        if duplicates:
+            if isinstance(evidence, dict):
                 activity.add_malformed_evidence(())
             return set()
         objects = [record, *(record.get(key) for key in ('lane', 'task'))]
         hints = {project_name(obj.get(field)) for obj in objects if isinstance(obj, dict)
                  for field in ('project', 'repo', 'repository')} - {''}
-        if is_evidence:
-            evidence = record.get('evidence')
-            pr = evidence.get('pr') if isinstance(evidence, dict) else None
+        if isinstance(evidence, dict):
+            pr = evidence.get('pr')
             if isinstance(pr, str) and QUALIFIED_PR.fullmatch(pr):
                 activity.add_refs(pr)
-            elif not (isinstance(evidence, dict) and 'pr' not in evidence
-                      and isinstance(evidence.get('summary'), str) and evidence['summary'].strip()):
+            elif not ('pr' not in evidence and isinstance(evidence.get('summary'), str) and evidence['summary'].strip()):
                 activity.add_malformed_evidence(hints)
         elif path.startswith('lanes/') and path.casefold().endswith('-launch.json'):
             branch, task = record.get('branch'), record.get('name')

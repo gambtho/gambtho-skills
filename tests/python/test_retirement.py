@@ -297,6 +297,36 @@ retirement.directory = deny
             self.assertNotIn('/pull/7', section)
         self.assertFalse(self.log.exists())
 
+    def test_numbered_json_artifacts_without_evidence_object_do_not_block_activity(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library, example/beacon |\n')
+        reports = self.root / 'reports'
+        unrelated = {
+            'W10-evidence.json': '{"transcript":{"evidence":{"pr":"example/library#10"}}}',
+            'W11-review-evidence.json': '{"findings":[],"summary":"Reviewed"}',
+            'W12-command-web-evidence.json': '{"command":"status","output":"example/library#10"}',
+            'W13-publication-evidence.json': '{"url":"https://github.com/example/library/pull/10"}',
+            'W14-spike-evidence.json': '[]',
+            'W15-github-evidence.json': '[{"evidence":{"pr":"example/library#10"}}]',
+            'W16-command-evidence.json': '{"evidence":"captured stdout"}',
+            'W17-review-evidence.json': '{"entry":1,"entry":2}',
+            'W20-capture-evidence.json': '{"evidence":{"pr":"example/library#10"},"sample":NaN}',
+        }
+        for name, data in unrelated.items():
+            (reports / name).write_text(data)
+        (reports / '18-evidence.json').write_text('{"evidence":{"pr":"example/library#8"}}')
+        (reports / '19-evidence.json').write_text('{"evidence":{"pr":"example/beacon#9"}}')
+        self.init_history('reports')
+        (reports / 'W14-spike-evidence.json').unlink()  # Historic-only non-record.
+        self.responses.write_text(json.dumps({
+            'example/library': self.page(self.pr(10, '2026-12-15T01:00:00Z'), self.pr(8, '2026-12-15T00:00:00Z')),
+            'example/beacon': self.page(self.pr(9, '2026-12-15T00:00:00Z', head='example/beacon')),
+        }))
+        section = self.repositories(self.audit('--references-reviewed'))
+        self.assertIn('https://github.com/example/library/pull/8; active', section)
+        self.assertIn('https://github.com/example/beacon/pull/9; active', section)
+        self.assertNotIn('malformed numbered PR evidence', section)
+        self.assertEqual(self.log.read_text().splitlines(), ['example/beacon', 'example/library'])
+
     def test_malformed_numbered_pr_evidence_blocks_an_older_activity_claim(self):
         self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
         self.state.write_text('## Tasks\n| Task | PR |\n|---|---|\n| library-7 | example/library#7 |\n')
@@ -308,9 +338,13 @@ retirement.directory = deny
         self.init_history('reports/9-evidence.json')
         self.assertIn('/pull/7; inactive', self.repositories(self.audit('--references-reviewed')))
         self.log.unlink()
-        evidence.write_text('{"evidence":{"summary":"No PR yet","pr":null}}')
-        self.assertIn('not checked (malformed numbered PR evidence)', self.repositories(self.audit('--references-reviewed')))
-        evidence.write_text('{"evidence":{"pr":"example/library#8"},"evidence":{"pr":"example/library#9"}}')
+        for bad in ('{"evidence":{"summary":"No PR yet","pr":null}}',
+                    '{"evidence":{"pr":"not a PR"}}',
+                    '{"evidence":{"pr":"example/library#8","pr":"example/library#9"}}'):
+            evidence.write_text(bad)
+            self.assertIn('not checked (malformed numbered PR evidence)', self.repositories(self.audit('--references-reviewed')))
+        # A later non-object duplicate may not hide an object-shaped evidence record.
+        evidence.write_text('{"evidence":{"pr":"example/library#8"},"evidence":false}')
         subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
                         'commit', '-qam', 'Ambiguous evidence'], cwd=self.root, check=True)
         for exists in (True, False):
