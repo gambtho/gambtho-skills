@@ -45,27 +45,28 @@ in [lane-rules.md](lane-rules.md).
   prefix, or single files. `Unknown entries` lists links and unreadable or special entries;
   affected report groups stay out of the checklist. `Old small groups` lists up to 20 groups
   of 50 MB or less whose newest file is at least 90 days old. That view is advisory only.
-- The project view lists each inactive project once, with its last activity, evidence
-  pointer, and count of distinct lane IDs. It groups numbered reports and lane files by
-  lane ID. It prefers a qualified `owner/repo`, including PR references in a numbered
-  `.record.md` file's `prs:` field. Without a repo, it uses explicit project metadata or
-  the project from a STATE launch/task ID (`<project>-<number>`). The COORDINATION
-  repositories table can resolve unambiguous short names and `Project` column aliases.
-  A record's `title: Project: summary` prefix is a fallback, not a second identity.
-  Prompts and reports without project fields inherit the project from the matching lane;
-  filenames supply a lane number, never a project name. STATE plans and topic rows
-  contribute by project name or by the lane IDs they cite; typed ledger references supply
-  activity for the projects they name. Check `unattributed` for evidence the audit could
-  not assign. Old lanes of active projects are not project nominations; explicit closed
-  rows still have their own archive section.
+- The project view lists each declared repository once, with active/inactive status,
+  last activity, evidence pointer, and count of distinct lane IDs. Declare `owner/repo`
+  in the COORDINATION `## Repositories` table: its first cell accepts a comma-separated
+  list and optional `owner/repo (Alias)` labels. STATE plan and retired-topic rows can
+  also name a repository or refer to its alias. No repository table means the project
+  view is `not checked`.
+- Numbered records link to declared repositories through `prs:` references like
+  `owner/repo#123`, explicit metadata, or `<project>-<number>` task IDs. STATE and
+  ledger references to a declared repo or its unambiguous alias also count. Prompts
+  and reports without project fields inherit from the matching lane number. The audit
+  never creates a project from a title, filename, or undeclared PR. Unmatched evidence
+  appears in one `unattributed` summary and never becomes a nomination. Old lanes of
+  active projects aren't nominations; closed STATE rows have their own archive section.
 - An edit to any attributed STATE or ledger row, prompt, record, or numbered report resets
   inactivity for the whole project. The audit uses the newest change in this folder's
   first-parent Git history or a dated record (`Last activity:`, `Last updated:`, or `Date:`
   followed by `YYYY-MM-DD`), not mtime or due dates. The default is strictly more than 21
   days (`--inactive-days` changes it). If history is incomplete or over budget, automatic
   projects are `not checked`. Verify ambiguous attribution or undated local changes before
-  nominating anything. Use `--topic <slug-or-owner/repo> <YYYY-MM-DD> <source-pointer>` to
-  supply or override dated evidence; it does not override a pin or a live reference.
+  nominating anything. Use `--topic <alias-or-owner/repo> <YYYY-MM-DD> <source-pointer>` to
+  supply or override dated evidence for a declared repository; it does not declare a
+  project or override a pin or a live reference.
 - Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
   ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
   memory/lookup pointers. The first pass exits 1 and tells you to reconcile those references

@@ -1280,7 +1280,7 @@ def main(argv: list[str] | None = None) -> int:
     retirement.add_argument('--inactive-days', type=int, default=INACTIVE_DAYS,
                             help=f'nominate projects inactive for more than this many days (default: {INACTIVE_DAYS})')
     retirement.add_argument('--topic', nargs=3, metavar=('PROJECT', 'LAST-WORK-DATE', 'SOURCE'),
-                            action='append', default=[], help='supply or override dated project evidence (repeatable)')
+                            action='append', default=[], help='supply or override dated evidence for a declared repository (repeatable)')
     retirement.add_argument('--pin', nargs=2, metavar=('KEY', 'SOURCE'), action='append', default=[],
                             help='protect a topic, lane, report group or path with an indirect reference (repeatable)')
     retirement.add_argument('--references-reviewed', action='store_true',
