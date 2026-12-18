@@ -216,6 +216,8 @@ done
 
 unresolved_threads_json="$(jq '[.[] | select(.isResolved == false) | {id, isOutdated, path:((.comments.nodes | last).path // null), line:((.comments.nodes | last).line // null), url:((.comments.nodes | last).url // null), author:((.comments.nodes | last).author.login // null)}]' <<<"$threads_json")"
 
+# `gh pr checks` follows the check-context cursors for both all and required checks.
+# In --json mode it returns 0 for valid results, including failed or pending checks.
 read_checks() {
   local mode="$1"
   local checks_tmp checks_err checks_output checks_error_text checks_exit_code checks_items checks_lookup_failed no_checks no_checks_pending
@@ -238,9 +240,10 @@ read_checks() {
   checks_lookup_failed=false
   no_checks=false
   no_checks_pending=false
-  if [[ -n "$checks_output" ]] && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$checks_output"; then
+  if jq -es 'length == 1 and (.[0] | type == "array")' >/dev/null 2>&1 <<<"$checks_output"; then
     checks_items="$checks_output"
-  elif [[ "$checks_output" == *"no required checks reported"* || "$checks_error_text" == *"no required checks reported"* || "$checks_output" == *"no checks reported"* || "$checks_error_text" == *"no checks reported"* ]]; then
+  elif [[ "$checks_exit_code" -eq 1 && -z "$checks_output" &&
+          "$checks_error_text" =~ ^no\ (required\ )?checks\ reported\ on\ the\ \'.+\'\ branch$ ]]; then
     checks_items='[]'
     no_checks=true
     if [[ "$mode" == "all" && "$pr_updated_age_seconds" -ge 0 && "$pr_updated_age_seconds" -lt 900 ]]; then
@@ -254,7 +257,8 @@ read_checks() {
     fi
   fi
 
-  if [[ "$checks_exit_code" -ne 0 && "$no_checks" != "true" && "$(jq 'length' <<<"$checks_items")" -eq 0 ]]; then
+  # Keep any rows for diagnosis, but partial output cannot certify coverage.
+  if [[ "$checks_exit_code" -ne 0 && "$no_checks" != "true" ]]; then
     checks_lookup_failed=true
   fi
 
