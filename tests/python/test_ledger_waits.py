@@ -121,6 +121,8 @@ class LedgerWaitTests(unittest.TestCase):
             (pull(isDraft=True), 'attention', 'draft'),
             (pull(mergeable='CONFLICTING'), 'attention', 'merge conflict'),
             (pull(mergeStateStatus='BEHIND'), 'attention', 'merge state BEHIND'),
+            (pull(mergeStateStatus='HAS_HOOKS'), 'open', 'ready for the owner'),
+            (pull(mergeStateStatus='HAS_HOOKS', ci='FAILURE'), 'attention', 'CI failing'),
             (pull(reviewDecision='REVIEW_REQUIRED'), 'attention', 'review decision REVIEW_REQUIRED'),
             (pull(reviewDecision='CHANGES_REQUESTED'), 'attention', 'review decision CHANGES_REQUESTED'),
             (pull(reviewDecision='APPROVED'), 'open', 'ready for the owner'),

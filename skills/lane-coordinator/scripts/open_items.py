@@ -136,7 +136,7 @@ def pr_readiness(pr: dict) -> Check:
     for value, clear, blocked, blocker, unavailable in (
         (pr.get('isDraft'), (False,), (True,), 'draft', 'draft state unavailable'),
         (pr.get('mergeable'), ('MERGEABLE',), ('CONFLICTING',), 'merge conflict', 'mergeability unavailable'),
-        (pr.get('mergeStateStatus'), ('CLEAN',), ('BEHIND', 'BLOCKED', 'DIRTY', 'DRAFT', 'HAS_HOOKS', 'UNSTABLE'),
+        (pr.get('mergeStateStatus'), ('CLEAN', 'HAS_HOOKS'), ('BEHIND', 'BLOCKED', 'DIRTY', 'DRAFT', 'UNSTABLE'),
          f'merge state {pr.get("mergeStateStatus")}', 'merge state unavailable'),
         (pr.get('reviewDecision', ''), (None, 'APPROVED'), ('CHANGES_REQUESTED', 'REVIEW_REQUIRED'),
          f'review decision {pr.get("reviewDecision")}', 'review decision unavailable'),
