@@ -158,6 +158,23 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(calls[-1][:3], ['pr', 'view', '123'])
                 self.assertIn('example/project', calls[-1])
 
+    def test_large_check_sets_work_in_all_output_modes(self):
+        example = json.loads(self.data_file.read_text())['checks'][0]
+        checks = [dict(example, name=f'Integration shard {i} (Python 3.13, ubuntu-latest)',
+                       link=f'https://github.com/example/project/actions/runs/1234567890/job/9876543{i:03}?pr=123')
+                  for i in range(500)]
+        self.data_file.write_text(json.dumps({'pr': self.pr, 'checks': checks}))
+        for output in (None, '--compact', '--summary'):
+            with self.subTest(output=output):
+                text, _ = self.run_snapshot(output=output)
+                if output == '--summary':
+                    self.assertIn('Required checks: total=500 pass=500', text)
+                    self.assertIn('All checks: total=500 pass=500', text)
+                else:
+                    snapshot = json.loads(text)['checks']
+                    self.assertEqual(len(snapshot['items']), 500)
+                    self.assertEqual(len(snapshot['requiredItems']), 500)
+
     def test_changed_metadata_blocks_mixed_evidence(self):
         for mode in ('head', 'base', 'closed', 'draft', 'review', 'merge', 'final-wrong-number', 'final-wrong-url'):
             with self.subTest(mode=mode):

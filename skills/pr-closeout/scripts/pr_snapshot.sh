@@ -252,13 +252,13 @@ read_checks() {
   fi
 
   jq -n \
-    --argjson items "$checks_items" \
+    --slurpfile items <(printf '%s' "$checks_items") \
     --argjson commandExitCode "$checks_exit_code" \
-    --arg commandError "$checks_error_text" \
+    --rawfile commandError <(printf '%s' "$checks_error_text") \
     --argjson lookupFailed "$checks_lookup_failed" \
     --argjson noChecksReported "$no_checks" \
     --argjson noChecksPending "$no_checks_pending" \
-    '{items:$items, commandExitCode:$commandExitCode, commandError:$commandError, lookupFailed:$lookupFailed, noChecksReported:$noChecksReported, noChecksPending:$noChecksPending, summary:(reduce $items[] as $c ({total:0}; .total += 1 | .[$c.bucket] = ((.[$c.bucket] // 0) + 1)))}'
+    '$items[0] as $items | {items:$items, commandExitCode:$commandExitCode, commandError:$commandError, lookupFailed:$lookupFailed, noChecksReported:$noChecksReported, noChecksPending:$noChecksPending, summary:(reduce $items[] as $c ({total:0}; .total += 1 | .[$c.bucket] = ((.[$c.bucket] // 0) + 1)))}'
 }
 
 # `gh pr checks` reads the PR's last commit, which is not always the head, and omits it.
@@ -309,7 +309,7 @@ local_json="$(jq -n \
   --arg currentBranch "$current_branch" \
   --arg headOid "$local_head" \
   --arg upstream "$upstream" \
-  --arg statusShort "$status_short" \
+  --rawfile statusShort <(printf '%s' "$status_short") \
   --argjson prUpdatedAgeSeconds "$pr_updated_age_seconds" \
   --argjson dirty "$dirty" \
   --argjson branchMatches "$branch_matches" \
@@ -354,23 +354,24 @@ else
   unresolved_threads=false
 fi
 
+# Bulk JSON and diagnostics go through file descriptors, not argv.
 snapshot="$(jq -n \
   --arg generatedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --arg observationStartedAt "$observation_started_at" \
   --arg observationFinishedAt "$observation_finished_at" \
-  --argjson startObservation "$start_observation" \
-  --argjson endObservation "$end_observation" \
+  --slurpfile startObservation <(printf '%s' "$start_observation") \
+  --slurpfile endObservation <(printf '%s' "$end_observation") \
   --argjson observationChanged "$observation_changed" \
   --argjson observationLookupFailed "$observation_lookup_failed" \
   --arg repository "$github_repo" \
-  --argjson pr "$pr_json" \
-  --argjson local "$local_json" \
-  --argjson unresolvedThreads "$unresolved_threads_json" \
-  --argjson checks "$checks_json" \
-  --argjson checksSummary "$required_checks_summary_json" \
-  --argjson allChecksSummary "$checks_summary_json" \
-  --arg checksCommandError "$checks_error" \
-  --arg requiredChecksCommandError "$required_checks_error" \
+  --slurpfile pr <(printf '%s' "$pr_json") \
+  --slurpfile local <(printf '%s' "$local_json") \
+  --slurpfile unresolvedThreads <(printf '%s' "$unresolved_threads_json") \
+  --slurpfile checks <(printf '%s' "$checks_json") \
+  --slurpfile checksSummary <(printf '%s' "$required_checks_summary_json") \
+  --slurpfile allChecksSummary <(printf '%s' "$checks_summary_json") \
+  --rawfile checksCommandError <(printf '%s' "$checks_error") \
+  --rawfile requiredChecksCommandError <(printf '%s' "$required_checks_error") \
   --argjson checksCommandExitCode "$checks_exit" \
   --argjson requiredChecksCommandExitCode "$required_checks_exit" \
   --argjson checksLookupFailed "$checks_lookup_failed" \
@@ -379,7 +380,7 @@ snapshot="$(jq -n \
   --argjson allChecksNoChecksPending "$all_checks_no_checks_pending" \
   --argjson requiredChecksNoChecksReported "$required_checks_no_checks_reported" \
   --argjson requiredChecksNoChecksPending "$required_checks_no_checks_pending" \
-  --argjson requiredChecks "$required_checks_json" \
+  --slurpfile requiredChecks <(printf '%s' "$required_checks_json") \
   --argjson prStateBlocking "$pr_state_blocking" \
   --argjson reviewDecisionBlocking "$review_blocking" \
   --argjson mergeStateBlocking "$merge_blocking" \
@@ -387,7 +388,11 @@ snapshot="$(jq -n \
   --argjson pendingChecks "$pending_checks" \
   --argjson unresolvedReviewThreads "$unresolved_threads" \
   --arg headOid "$head_oid" \
-  '($checks + $requiredChecks | map(.revision)) as $revs | {generatedAt:$generatedAt, observation:{startedAt:$observationStartedAt,finishedAt:$observationFinishedAt,start:$startObservation,end:$endObservation,consistent:(($observationChanged or $observationLookupFailed)|not),lookupFailed:$observationLookupFailed}, repository:$repository, local:$local, pr:$pr, reviewThreads:{unresolvedCount:($unresolvedThreads|length), unresolved:$unresolvedThreads}, checks:{summary:$checksSummary, requiredSummary:$checksSummary, allSummary:$allChecksSummary, commandExitCode:$checksCommandExitCode, requiredCommandExitCode:$requiredChecksCommandExitCode, commandError:$checksCommandError, requiredCommandError:$requiredChecksCommandError, lookupFailed:($checksLookupFailed or $requiredChecksLookupFailed), requiredLookupFailed:$requiredChecksLookupFailed, allNoChecksReported:$allChecksNoChecksReported, allNoChecksPending:$allChecksNoChecksPending, requiredNoChecksReported:$requiredChecksNoChecksReported, requiredNoChecksPending:$requiredChecksNoChecksPending, items:$checks, requiredItems:$requiredChecks}, blockers:{prObservationChanged:$observationChanged,prObservationLookupFailed:$observationLookupFailed,wrongHeadBranch:($local.branchMatchesPrHead|not), wrongHeadSha:($local.headMatchesPrHeadOid|not), dirtyWorktree:$local.dirty, prStateBlocking:$prStateBlocking, mergeStateBlocking:$mergeStateBlocking, reviewDecisionBlocking:$reviewDecisionBlocking, unresolvedReviewThreads:$unresolvedReviewThreads, checksLookupFailed:($checksLookupFailed or $requiredChecksLookupFailed), failingChecks:$failingChecks, pendingChecks:$pendingChecks, staleCheckRevision:any($revs[]; . != "unknown" and . != $headOid), checkRevisionUnknown:any($revs[]; . == "unknown")}}')"
+  '$startObservation[0] as $startObservation | $endObservation[0] as $endObservation
+  | $pr[0] as $pr | $local[0] as $local | $unresolvedThreads[0] as $unresolvedThreads
+  | $checks[0] as $checks | $requiredChecks[0] as $requiredChecks
+  | $checksSummary[0] as $checksSummary | $allChecksSummary[0] as $allChecksSummary
+  | ($checks + $requiredChecks | map(.revision)) as $revs | {generatedAt:$generatedAt, observation:{startedAt:$observationStartedAt,finishedAt:$observationFinishedAt,start:$startObservation,end:$endObservation,consistent:(($observationChanged or $observationLookupFailed)|not),lookupFailed:$observationLookupFailed}, repository:$repository, local:$local, pr:$pr, reviewThreads:{unresolvedCount:($unresolvedThreads|length), unresolved:$unresolvedThreads}, checks:{summary:$checksSummary, requiredSummary:$checksSummary, allSummary:$allChecksSummary, commandExitCode:$checksCommandExitCode, requiredCommandExitCode:$requiredChecksCommandExitCode, commandError:$checksCommandError, requiredCommandError:$requiredChecksCommandError, lookupFailed:($checksLookupFailed or $requiredChecksLookupFailed), requiredLookupFailed:$requiredChecksLookupFailed, allNoChecksReported:$allChecksNoChecksReported, allNoChecksPending:$allChecksNoChecksPending, requiredNoChecksReported:$requiredChecksNoChecksReported, requiredNoChecksPending:$requiredChecksNoChecksPending, items:$checks, requiredItems:$requiredChecks}, blockers:{prObservationChanged:$observationChanged,prObservationLookupFailed:$observationLookupFailed,wrongHeadBranch:($local.branchMatchesPrHead|not), wrongHeadSha:($local.headMatchesPrHeadOid|not), dirtyWorktree:$local.dirty, prStateBlocking:$prStateBlocking, mergeStateBlocking:$mergeStateBlocking, reviewDecisionBlocking:$reviewDecisionBlocking, unresolvedReviewThreads:$unresolvedReviewThreads, checksLookupFailed:($checksLookupFailed or $requiredChecksLookupFailed), failingChecks:$failingChecks, pendingChecks:$pendingChecks, staleCheckRevision:any($revs[]; . != "unknown" and . != $headOid), checkRevisionUnknown:any($revs[]; . == "unknown")}}')"
 
 if [[ "$summary" -eq 1 ]]; then
   jq -r '
