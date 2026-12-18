@@ -305,7 +305,7 @@ class RetirementTest(unittest.TestCase):
         out = self.audit('--references-reviewed')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         projects = out.stdout.split('Declared projects:')[1].split('Closed STATE rows:')[0]
-        self.assertIn("unattributed: 7 (examples: 'STATE.md W451', 'lanes/W451-worker-task.md', 'lanes/W453-path-lookalike.md')", projects)
+        self.assertIn("unattributed: 8 (examples: 'STATE.md W400', 'STATE.md W451', 'lanes/W451-worker-task.md')", projects)
         self.assertEqual(projects.count('unattributed:'), 1)
         self.assertRegex(projects, r"'example/beacon': inactive; 42 days .*; 31 lanes; candidate")
         self.assertRegex(projects, r"'example/atlas': active; 3 days .*:reports/W450-REPORT.md'; 420 lanes\n")
@@ -357,6 +357,25 @@ class RetirementTest(unittest.TestCase):
         self.assertRegex(out.stdout, r"'example/marker': active; 4 days .*STATE.md:5'; 1 lane")
         self.assertRegex(out.stdout, r"'example/cobalt': active; 3 days .*OPEN-ITEMS.json:follow-up'; 1 lane")
         self.assertIn("'example/amber': inactive; 75 days", out.stdout)
+
+    def test_explicit_foreign_artifact_never_inherits_declared_activity(self):
+        self.declare('tools')
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.state.write_text('# State\n')
+        lanes = self.root / 'lanes'
+        lanes.mkdir()
+        (self.root / 'OPEN-ITEMS.json').write_text('{"version":1,"items":[]}')
+        (lanes / 'W1-work.md').write_text('Project: tools\n')
+        record = lanes / 'W1.record.md'
+        record.write_text('lane: W1\nprs: example/tools#7\n')
+        self.commit('2026-10-01')
+        record.write_text('lane: W1\nprs: stranger/tools#8\n')
+        (self.root / 'reports/W1-REPORT.md').write_text('Repo: stranger/tools\n')
+        self.commit('2026-12-12')
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("unattributed: 2 (examples: 'lanes/W1.record.md', 'reports/W1-REPORT.md')", out.stdout)
+        self.assertRegex(out.stdout, r"'example/tools': inactive; 75 days .*; 1 lane; candidate")
 
     def test_unused_record_title_does_not_attribute_untyped_ledger_history(self):
         self.declare('tools')

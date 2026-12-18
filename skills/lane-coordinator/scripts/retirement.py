@@ -581,8 +581,9 @@ def git_history(path, prefix):
             _, mode, _, oid, kind = token.split()
             name = os.fsdecode(next(tokens)).removeprefix(folder)
             history[-1][2].append((kind, mode, oid, name))
-    versions, observations, artifacts = {}, {}, {}
-    artifact_hints, artifact_metadata_dates = {}, {}
+    versions, observations = {}, {}
+    artifact_last = {}
+    artifact_versions = defaultdict(dict)
     total_bytes = 0
     with git_pipe('cat-file', '--batch-command') as batch:
         def request(op, oid):
@@ -631,14 +632,22 @@ def git_history(path, prefix):
                         observations[row] = max(observation, observations.get(row, observation))
                     versions[name] = current
                 elif numbered_lane(name, prefix):
-                    artifacts[name] = max((day, source), artifacts.get(name, (day, source)))
-                    if mode.startswith(b'100') and metadata_file(name):
+                    hints, date = LaneHints(), None
+                    if kind == b'D':
+                        hints = artifact_last.pop(name, LaneHints())
+                    elif mode.startswith(b'100') and metadata_file(name):
                         hints, date = artifact_metadata(name, read_blob(oid, artifact=True), prefix)
-                        previous = artifact_hints.get(name, LaneHints())
-                        artifact_hints[name] = LaneHints(*(a | b for a, b in zip(previous, hints)))
-                        if date:
-                            dated = (date, source)
-                            artifact_metadata_dates[name] = max(dated, artifact_metadata_dates.get(name, dated))
+                        artifact_last[name] = hints
+                    else:
+                        artifact_last.pop(name, None)
+                    # Keep the dates of distinct explicit identities separate. A
+                    # later rewrite by a foreign repo is not declared activity.
+                    previous, committed, explicit = artifact_versions[name].get(hints.projects, (LaneHints(), None, None))
+                    dated = (date, source) if date else None
+                    artifact_versions[name][hints.projects] = (
+                        LaneHints(hints.projects, hints.references | previous.references),
+                        max(committed or (day, source), (day, source)),
+                        max(filter(None, (explicit, dated)), default=None))
     # --name-only can report a stat-only change when index refresh is disabled.
     # --numstat makes Git compare contents without rewriting its index.
     changed = git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat',
@@ -648,9 +657,7 @@ def git_history(path, prefix):
     if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
         raise ValueError('Git HEAD changed during scan')
     head_rows = versions.get('STATE.md', {}) | versions.get('OPEN-ITEMS.json', {})
-    observed = {name: (artifact_hints.get(name, LaneHints()), date, artifact_metadata_dates.get(name))
-                for name, date in artifacts.items()}
-    return observations, observed, head_rows, dirty_artifacts, 'first-parent Git HEAD history'
+    return observations, artifact_versions, head_rows, dirty_artifacts, 'first-parent Git HEAD history'
 
 
 def current_artifacts(root, reports_groups, prefix):
@@ -763,24 +770,30 @@ def discover_projects(root, path, groups, rows, prefix, catalog):
     known_lanes.update(numbered_lane(name, prefix) for name in all_files)
     hints_by_row = {row: set(row.projects) | catalog.mentions(row.text) for row in all_rows}
     primary, ledger_hints = defaultdict(set), defaultdict(set)
-    for listing in (files, history_files):
-        for name, (hints, *_) in listing.items():
-            primary[numbered_lane(name, prefix)].update(hints.projects)
+    for name, (hints, _) in files.items():
+        primary[numbered_lane(name, prefix)].update(hints.projects)
+    for name, versions in history_files.items():
+        for projects in versions:
+            primary[numbered_lane(name, prefix)].update(projects)
     for row in all_rows:
         if row.kind == 'lane':
             primary[row.lane].update(hints_by_row[row])
         elif row.kind == 'ledger' and row.lane in known_lanes:
             ledger_hints[row.lane].add(waiting_task(row.record.subject).project)
 
+    def classify(names):
+        matches = [catalog.resolve(name) for name in names]
+        projects = set().union(*(targets for targets in matches if len(targets) == 1))
+        ambiguous = set().union(*(targets for targets in matches if len(targets) > 1 and not targets & projects))
+        return projects, ambiguous
+
     lanes, uncertain = defaultdict(set), defaultdict(set)
     for lane in known_lanes:
-        matches = [catalog.resolve(name) for name in primary[lane]]
-        if not any(matches):
-            matches = [catalog.resolve(name) for name in ledger_hints[lane]]
         # Several declared repositories can share a lane. Only an ambiguous
         # alias, not two explicit names, is uncertain.
-        lanes[lane] = set().union(*(targets for targets in matches if len(targets) == 1))
-        uncertain[lane] = set().union(*(targets for targets in matches if len(targets) > 1 and not targets & lanes[lane]))
+        lanes[lane], uncertain[lane] = classify(primary[lane])
+        if not (lanes[lane] or uncertain[lane]):
+            lanes[lane], uncertain[lane] = classify(ledger_hints[lane])
 
     result = {name: ProjectActivity(set(), set(), set(), set(), set()) for name in catalog.names}
     unattributed = set()
@@ -788,12 +801,11 @@ def discover_projects(root, path, groups, rows, prefix, catalog):
         pointer = rows.get(row) or (historical[row][1] if row in historical else '')
         linked = {lane.casefold() for lane in lane_mentions(' '.join(row.keys), prefix)}
         if row.kind == 'lane':
-            projects = lanes[row.lane]
-            ambiguous = uncertain[row.lane]
+            projects, ambiguous = classify(hints_by_row[row])
+            if not (row.projects or projects or ambiguous):
+                projects, ambiguous = lanes[row.lane], uncertain[row.lane]
         else:
-            candidates = [catalog.resolve(name) for name in hints_by_row[row]]
-            projects = set().union(*(matches for matches in candidates if len(matches) == 1))
-            ambiguous = set().union(*(matches for matches in candidates if len(matches) > 1))
+            projects, ambiguous = classify(hints_by_row[row])
             if row.kind != 'ledger':
                 projects.update(set().union(*(lanes[lane] for lane in linked)))
                 ambiguous.update(set().union(*(uncertain[lane] for lane in linked)))
@@ -824,22 +836,34 @@ def discover_projects(root, path, groups, rows, prefix, catalog):
                 activity.undated.add(head_rows[row])
     for name in all_files:
         lane = numbered_lane(name, prefix)
-        projects = lanes[lane]
-        if not projects or uncertain[lane]:
-            unattributed.add(name)
-        current_hints, date = files.get(name, (LaneHints(), None))
-        past_hints, committed, explicit = history_files.get(name, (LaneHints(), None, None))
-        for key in projects | uncertain[lane]:
-            activity = result[key]
-            activity.keys.update((lane, name), current_hints.references, past_hints.references)
-            if key in uncertain[lane]:
-                activity.ambiguous.add(name)
-                continue
-            activity.lanes.add(lane)
-            activity.dates.update(value for value in ((date, name) if date else None, committed, explicit) if value)
-            if (name in files and not (date or committed)) or (
-                    name in dirty_files and (not date or (committed and date <= committed[0]))):
-                activity.undated.add(name)
+        committed_by_repo = {}
+        versions = list(history_files.get(name, {}).values())
+        if name in files:
+            hints, date = files[name]
+            versions.append((hints, None, (date, name) if date else None))
+        if not versions:
+            versions.append((LaneHints(), None, None))
+        for hints, committed, explicit in versions:
+            # Only an artifact without identity metadata inherits the lane.
+            projects, ambiguous = classify(hints.projects) if hints.projects else (lanes[lane], uncertain[lane])
+            if not projects or ambiguous:
+                unattributed.add(name)
+            for key in projects | ambiguous:
+                activity = result[key]
+                activity.keys.update((lane, name), hints.references)
+                if key in ambiguous:
+                    activity.ambiguous.add(name)
+                    continue
+                activity.lanes.add(lane)
+                activity.dates.update(value for value in (committed, explicit) if value)
+                if committed:
+                    committed_by_repo[key] = max(committed[0], committed_by_repo.get(key, committed[0]))
+                elif ((name in files and not (explicit or key in committed_by_repo)) or
+                      (name in dirty_files and (not explicit or explicit[0] <= committed_by_repo.get(key, dt.date.min)))):
+                    activity.undated.add(name)
+        if name in dirty_files and name not in files:
+            for key in committed_by_repo:
+                result[key].undated.add(name)
     return result, unattributed, coverage, error
 
 
