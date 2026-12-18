@@ -8,7 +8,7 @@ if [[ $# -ne 2 ]]; then
   echo "usage: claude-review.sh <prompt-file> <out-prefix>" >&2
   exit 2
 fi
-prompt=$1 out=$2
+prompt=$1 out=$2 repo_root=''
 if [[ ! -f "$prompt" || ! -r "$prompt" ]]; then
   echo "claude-review.sh: prompt file not readable: $prompt" >&2
   exit 2
@@ -25,15 +25,8 @@ if [[ ! -d "$(dirname -- "$out")" ]]; then
 fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-repo_root=${REVIEW_MODEL_REPO_ROOT:-}
-if [[ -z "$repo_root" ]]; then
-  if command -v git >/dev/null; then
-    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-  else
-    repo_root=$(pwd -P)
-  fi
-fi
 source "$script_dir/review-mode.sh"
+review_resolve_paths
 helper=${REVIEW_MODEL_HELPER:-${DOTFILES:-$HOME/.dotfiles}/libexec/review-model}
 selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
 explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
@@ -99,8 +92,10 @@ raw=$(mktemp "${TMPDIR:-/tmp}/claude-review.XXXXXX")
 mcp=$(mktemp "${TMPDIR:-/tmp}/claude-review-mcp.XXXXXX")
 trap 'rm -f -- "$raw" "$mcp"' EXIT
 printf '%s\n' '{"mcpServers":{}}' >"$mcp"
-claude -p --model claude-opus-5-5 --restricted --safe-mode --strict-mcp-config \
-  --mcp-config "$mcp" --tools Read,Grep,Glob --no-session-persistence \
+mcp_path=$mcp
+[[ "$mcp_path" == /* ]] || mcp_path="$(pwd -P)/$mcp_path"
+review_in_repo claude -p --model claude-opus-5-5 --restricted --safe-mode --strict-mcp-config \
+  --mcp-config "$mcp_path" --tools Read,Grep,Glob --no-session-persistence \
   --permission-mode dontAsk --output-format stream-json --verbose \
   <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
 if ((status == 0)); then
@@ -143,9 +138,9 @@ else
     exit "$status"
   fi
   if ((status == 127)); then
-    classified_advance=1
+    if [[ -s "$raw" ]]; then status=70; else classified_advance=1; fi
   fi
-  advance=$(python3 - "$raw" <<'PY'
+  advance=$(review_with_error_classifier "$raw" <<'PY'
 import json, sys
 from pathlib import Path
 events = []
@@ -165,15 +160,11 @@ final = events[-1]
 if final.get("permission_denials"):
     print("permission-denial")
     raise SystemExit
-if str(final.get("subtype") or "").lower() in {"cancelled", "canceled", "aborted"}:
-    raise SystemExit(1)
 errors = []
 if isinstance(final.get("result"), str): errors.append(final["result"])
 if isinstance(final.get("error"), str): errors.append(final["error"])
 if isinstance(final.get("errors"), list): errors.extend(e for e in final["errors"] if isinstance(e, str))
-text = " ".join(errors).lower()
-if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "please run /login", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable")):
-    print("advance")
+print(review_error(" ".join(errors), final.get("subtype")))
 PY
   ) || true
   if [[ "$advance" == mismatch ]]; then

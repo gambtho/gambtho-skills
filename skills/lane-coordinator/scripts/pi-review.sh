@@ -7,7 +7,7 @@ if [[ $# -ne 3 ]]; then
   echo "usage: pi-review.sh <author-family> <prompt-file> <out-prefix>" >&2
   exit 2
 fi
-author=$1 prompt=$2 out=$3
+author=$1 prompt=$2 out=$3 repo_root=''
 if [[ ! -f "$prompt" || ! -r "$prompt" ]]; then
   echo "pi-review.sh: prompt file not readable: $prompt" >&2
   exit 2
@@ -23,21 +23,9 @@ if [[ ! -d "$(dirname -- "$out")" ]]; then
   exit 2
 fi
 
-repo_root=${REVIEW_MODEL_REPO_ROOT:-}
-prompt="$(cd -- "$(dirname -- "$prompt")" && pwd -P)/$(basename -- "$prompt")"
-if [[ -z "$repo_root" ]]; then
-  if command -v git >/dev/null; then
-    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-  else
-    repo_root=$(pwd -P)
-  fi
-fi
-repo_root=$(cd -- "$repo_root" && pwd -P) || {
-  echo "pi-review.sh: repository root is not a directory" >&2
-  exit 2
-}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/review-mode.sh"
+review_resolve_paths
 if ! mode=$(review_mode "$repo_root"); then
   echo "pi-review.sh: invalid trusted repository review mode" >&2
   exit 70
@@ -86,7 +74,7 @@ for candidate in "${models[@]}"; do
   [[ -n "$selected_model" && "$model" != "$selected_model" ]] && continue
 
   auth_status=0
-  auth=$(cd -- "$repo_root" && pi auth check --provider github-copilot --model "$model" --json --no-refresh 2>/dev/null) || auth_status=$?
+  auth=$(review_in_repo pi auth check --provider github-copilot --model "$model" --json --no-refresh 2>/dev/null) || auth_status=$?
   ready=$(printf '%s' "$auth" | python3 -c 'import json,sys; value=json.load(sys.stdin); print(value.get("status", ""))' 2>/dev/null || true)
   provider=$(printf '%s' "$auth" | python3 -c 'import json,sys; value=json.load(sys.stdin); print(value.get("provider", ""))' 2>/dev/null || true)
   if [[ "$ready" != ready && "$ready" != not_ready && "$ready" != invalid ]]; then
@@ -110,12 +98,12 @@ for candidate in "${models[@]}"; do
 
   raw=$(mktemp "${TMPDIR:-/tmp}/pi-review.XXXXXX")
   status=0
-  (cd -- "$repo_root" && pi --mode json --print --no-session --no-extensions --no-mcp --no-skills \
+  review_in_repo pi --mode json --print --no-session --no-extensions --no-mcp --no-skills \
     --no-prompt-templates --no-context-files --no-themes --no-approve --offline \
-    --provider github-copilot --model "$model" --tools read,grep,find,ls) \
+    --provider github-copilot --model "$model" --tools read,grep,find,ls \
     <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
 
-  result=$(python3 - "$raw" "$model" <<'PY'
+  result=$(review_with_error_classifier "$raw" "$model" <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -142,7 +130,7 @@ elif terminal.get("type") == "agent_end":
             break
     if final is None:
         error = terminal.get("errorMessage") or ""
-        advance = any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable"))
+        advance = review_error(error) == "advance"
         print(json.dumps({"class":"advance" if advance else "hard","reason":error or "missing terminal assistant"})); raise SystemExit
 else:
     print(json.dumps({"class":"hard","reason":"missing terminal receipt"})); raise SystemExit
@@ -150,8 +138,7 @@ if final.get("provider") != "github-copilot" or f"github-copilot/{final.get('mod
     print(json.dumps({"class":"hard","reason":"model-mismatch"})); raise SystemExit
 if final.get("stopReason") != "stop":
     error = final.get("errorMessage") or ""
-    cancelled = final.get("stopReason") in {"aborted", "cancelled", "canceled"}
-    advance = not cancelled and any(term in error.lower() for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable"))
+    advance = review_error(error, final.get("stopReason")) == "advance"
     print(json.dumps({"class":"hard" if not advance else "advance","reason":final.get("stopReason") or error})); raise SystemExit
 content = final.get("content")
 if isinstance(content, str): body = content
