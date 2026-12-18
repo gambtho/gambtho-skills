@@ -303,19 +303,21 @@ def project_fields(text):
 
 def state_lane_hints(text, prefix):
     lanes = defaultdict(set)
-    section, columns = '', None
+    section, task_columns, pr_columns = '', None, ()
     for line in uncommented_lines(text):
         if re.match(r'^#{1,6} ', line):
             section = line[3:].split(' (', 1)[0].strip().casefold() if line.startswith('## ') else ''
-            columns = None
+            task_columns, pr_columns = None, ()
         if section not in {'open lanes', 'closed lanes'} or not (line.startswith('|') and line.rstrip().endswith('|')):
             continue
         cells = [cell.strip() for cell in line.strip()[1:-1].split('|')]
         label = cells[0].strip(' `*')
         if label.casefold() in {'lane', 'task', 'task id'}:
-            columns = tuple(i for i, cell in enumerate(cells) if cell.casefold() in {'launch', 'task', 'task id', 'lane task'})
+            headers = [cell.strip(' `*').casefold() for cell in cells]
+            task_columns = tuple(i for i, cell in enumerate(headers) if cell in {'launch', 'task', 'task id', 'lane task'})
+            pr_columns = tuple(i for i, cell in enumerate(headers) if cell in {'pr', 'prs'})
             continue
-        names = project_fields(line) | set(REPO_REF.findall(line)) | set(GITHUB_REPO.findall(line))
+        names = project_fields(line)
         if number := re.fullmatch(rf'{re.escape(prefix)}([1-9][0-9]*)', label, re.I):
             lane = (prefix + number[1]).casefold()
         elif task := re.fullmatch(TASK_ID, label, re.I):
@@ -323,10 +325,13 @@ def state_lane_hints(text, prefix):
             names.add(task[1])
         else:
             continue
-        task_columns = columns if columns is not None else ((4,) if len(cells) == 5 else ())
-        for i in task_columns:
+        launch_columns = task_columns if task_columns is not None else ((4,) if len(cells) == 5 else ())
+        for i in launch_columns:
             if i < len(cells):
                 names.update(project for project, _ in TASK_IN_CELL.findall(cells[i]))
+        for i in pr_columns:
+            if i < len(cells):
+                names.update(short_repo or url_repo for short_repo, _, url_repo, _ in QUALIFIED_PR.findall(cells[i]))
         lanes[lane].update(names)
     return lanes
 

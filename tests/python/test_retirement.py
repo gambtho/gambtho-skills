@@ -171,6 +171,24 @@ print(json.dumps(response))
         self.assertNotIn("Mark 'atlas' retired", out.stdout)
         self.assertIn("held by 'active lookup'", out.stdout)
 
+    def test_state_counts_prs_only_from_dedicated_columns(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n'
+                               '| example/library, example/beacon, example/cinder, example/delta |\n')
+        self.state.write_text('## Open lanes\n| Lane | Description | Launch | PRs |\n|---|---|---|---|\n'
+                              '| W7 | depends on example/beacon#901 and '
+                              '[upstream](https://github.com/example/delta/pull/903) | `library-42` | |\n'
+                              '| W8 | done | Manual | https://github.com/example/beacon/pull/17 |\n')
+        self.init_history('STATE.md')
+        self.state.write_text('## Closed lanes\n| Lane | Description | Launch | **PR** |\n|---|---|---|---|\n'
+                              '| W7 | depends on https://github.com/example/beacon/pull/901 | `library-42` | |\n'
+                              '| W9 | work; Project: cinder | Manual | example/library#31 |\n')
+        section = self.repositories(self.audit('--references-reviewed'))
+        self.assertIn("'example/library': 2 lanes", section)
+        self.assertIn("'example/beacon': 1 lane;", section)
+        self.assertIn("'example/cinder': 1 lane;", section)
+        self.assertIn("'example/delta': 0 lanes", section)
+        self.assertIn('unattributed: 0', section)
+
     def test_repository_inventory_reads_thousands_of_scoped_git_commits(self):
         self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library, example/beacon |\n')
         self.state.write_text('## Closed lanes\n'

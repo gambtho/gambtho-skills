@@ -48,10 +48,12 @@ in [lane-rules.md](lane-rules.md).
 - `Declared repositories` lists each `owner/repo` from the COORDINATION `## Repositories`
   table once, with a count of distinct associated lane IDs. Its first column accepts
   comma-separated repositories and optional `owner/repo (Alias)` labels. Numbered records
-  link through `prs:` references or explicit metadata; STATE lane rows can link through
-  launch task IDs such as `<project>-<number>`. Prompts and reports without project fields can
-  inherit a repository from the matching lane number. Titles, filenames, and undeclared PRs
-  never create repositories. Unmatched lane evidence appears in one `unattributed` summary.
+  link through `prs:` references or explicit metadata. STATE lane rows can link through
+  explicit project fields, launch task IDs such as `<project>-<number>`, or qualified PRs in
+  dedicated `PR`/`PRs` columns, not from dependency PRs in descriptions. Prompts and reports
+  without project fields can inherit a repository from the matching lane number. Titles,
+  filenames, and undeclared PRs never create repositories. Unmatched lane evidence appears
+  in one `unattributed` summary.
   Ledger tasks remain reference protections, not lane IDs: a task number need not match
   its coordinator lane number.
 - Bounded, first-parent Git history supplements lane counts, including lanes no longer on
