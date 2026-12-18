@@ -2,7 +2,7 @@
 <O<n>: the outcome this moves, in one line> | <Maintenance: what changes, in one line>.
 
 # Scope
-W<n> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`.
+W<n> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`; for work stacked on an unmerged branch, say so and merge that branch into the worktree first.
 Date authority: `date -u` on the host gives the current date and time. Dates in the prompt or inputs (deadlines, ranges) are task data, not today's date.
 Read the project's AGENTS.md (its overlay), `<resolved package path>/skills/lane-coordinator/references/lane-rules.md`
 (or, before the project migrates, its `lanes/COMMON-RULES.md`), the repo's
