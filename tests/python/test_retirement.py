@@ -229,17 +229,77 @@ class RetirementTest(unittest.TestCase):
         out = self.audit('--references-reviewed')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         projects = out.stdout.split('Inactive projects:')[1].split('Closed STATE rows:')[0]
-        self.assertRegex(projects, r"'catalog': 42 days .* source '[a-f0-9]+\^:lanes/202-catalog-cleanup.md'; 3 lanes; candidate")
+        self.assertRegex(projects, r"'example/catalog': 42 days .* source '[a-f0-9]+\^:lanes/202-catalog-cleanup.md'; 3 lanes; candidate")
         self.assertEqual(projects.count('unattributed:'), 1)
         self.assertIn("unattributed: 2 (examples: 'lanes/501-signal-lookalike.md', 'lanes/502-no-metadata.md')", projects)
-        for key in ('signal', 'botany', 'lighthouse', 'improve-lighting', 'signal-change-1'):
+        for key in ('example/signal', 'example/botany', 'lighthouse', 'improve-lighting', 'signal-change-1'):
             self.assertNotIn(f"'{key}':", projects)
             self.assertNotIn(f"Mark '{key}", out.stdout)
-        self.assertEqual(out.stdout.count("Mark 'catalog'"), 1)
+        self.assertEqual(out.stdout.count("Mark 'example/catalog'"), 1)
         self.assertIn("Archive STATE.md:5 ('W2')", out.stdout)
         out = self.audit('--references-reviewed', '--pin', 'W203', 'active lookup')
-        self.assertRegex(out.stdout, r"'catalog': .* 3 lanes; held by 'active lookup'")
-        self.assertNotIn("Mark 'catalog'", out.stdout)
+        self.assertRegex(out.stdout, r"'example/catalog': .* 3 lanes; held by 'active lookup'")
+        self.assertNotIn("Mark 'example/catalog'", out.stdout)
+
+    def record_fixture(self):
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        lanes, reports = self.root / 'lanes', self.root / 'reports'
+        lanes.mkdir()
+        (self.root / 'OPEN-ITEMS.json').write_text('{"version":1,"items":[]}')
+        self.config.write_text('## Repositories\n| Repo | Project | Checkout |\n|---|---|---|\n'
+                               '| `example/atlas` | Atlas Launch | checkout |\n'
+                               '| `example/beacon` | Beacon Archive | checkout |\n')
+        state = ['# State', '## Closed lanes', '| Lane | Description | State | Next | Launch |']
+        for i in range(1, 451):
+            if i <= 400:
+                title, prs = 'Queue: refresh evidence', f'example/atlas#{i}'
+            elif i <= 430:
+                title = 'Queue: close experiment' if i <= 420 else 'Beacon Archive: close experiment'
+                prs = f'example/beacon#{i}' if i <= 420 else ''
+            else:
+                title, prs = 'Operations: routine change', ''
+                # A launch task can differ from the coordinator lane number.
+                launch = f'`atlas-launch-{i + 1000}`; [receipt](lanes/{i}-launch.json)'
+                state.append(f'| W{i} | Routine change | Closed | none | {launch} |')
+            header = f'lane: W{i}\ntitle: "{title}"\nstate: closed\nprs: {prs}\n'
+            (lanes / f'W{i}.record.md').write_text(f'---\n{header}---\n\nRecord body.\n' if i % 2 else header + '\nRecord body.\n')
+            (lanes / f'W{i}-ticket-{i}.md').write_text('# Goal\nA prompt with no project field.\n')
+            (reports / f'W{i}-REPORT.md').write_text('Report with no project field.\n')
+        # A real repository supersedes a same-lane launch slug and teaches its
+        # alias for another lane with only that slug; neither uses filename titles.
+        state += ['| W400 | Routine change | Closed | none | `atlas-worker-1400` |',
+                  '| W451 | Routine change | Closed | none | `atlas-worker-1451` |',
+                  '| beacon-452 | Routine change | Closed | none | Manual |',
+                  '## Topics', '| Topic | Note |', '| docs/readme.md | linked notes only |']
+        self.state.write_text('\n'.join(state) + '\n')
+        (lanes / 'W451-worker-task.md').write_text('No repository here.\n')
+        (lanes / 'W452-ticket-452.md').write_text('Inherited from the STATE task ID.\n')
+        (lanes / 'W453-path-lookalike.md').write_text('# Scope\n`docs/readme.md`\n')
+        (reports / 'W453-REPORT.md').write_text('No repository here either.\n')
+        self.commit('2026-11-03')
+        # Only a report changes; even its lane has no PR and uses the STATE launch alias.
+        (reports / 'W450-REPORT.md').write_text('Substantive follow-up report.\n')
+        self.commit('2026-12-12')
+
+    def test_record_front_matter_and_state_task_ids_attribute_numbered_files(self):
+        self.record_fixture()
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        projects = out.stdout.split('Inactive projects:')[1].split('Closed STATE rows:')[0]
+        self.assertIn("unattributed: 2 (examples: 'lanes/W453-path-lookalike.md', 'reports/W453-REPORT.md')", projects)
+        self.assertEqual(projects.count('unattributed:'), 1)
+        self.assertRegex(projects, r"'example/beacon': 42 days .*; 31 lanes; candidate")
+        self.assertNotIn('ambiguous', projects)
+        marks = [line for line in out.stdout.splitlines() if line.startswith('  - Mark ')]
+        self.assertEqual(len(marks), 1, projects)
+        self.assertIn("Mark 'example/beacon'", marks[0])
+        self.assertIn("('W452') to STATE-archive.md", out.stdout)
+        out = self.audit('--references-reviewed', '--inactive-days', '2')
+        self.assertRegex(out.stdout, r"'example/atlas': 3 days .*:reports/W450-REPORT.md'; 421 lanes; candidate")
+        for pin in ('beacon', '#401', 'W452'):
+            with self.subTest(pin=pin):
+                out = self.audit('--references-reviewed', '--pin', pin, 'active lookup')
+                self.assertRegex(out.stdout, r"'example/beacon': .*; 31 lanes; held by 'active lookup'")
 
     def test_colliding_repo_names_do_not_merge_and_ambiguous_lanes_are_not_nominated(self):
         self.state.write_text('# State\n')
@@ -287,7 +347,7 @@ class RetirementTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertNotIn('Mark ', out.stdout)
         out = self.audit('--references-reviewed', '--inactive-days', '2')
-        for project, item in (('fern', 'wait'), ('cedar', 'wait'), ('elm', 'wait'), ('spruce', 'merge')):
+        for project, item in (('fern', 'wait'), ('cedar', 'wait'), ('example/elm', 'wait'), ('spruce', 'merge')):
             self.assertRegex(out.stdout, rf"'{project}': 3 days .* source '[a-f0-9]+\^:OPEN-ITEMS.json:{item}'; 1 lane; candidate")
 
     def test_first_parent_merge_dates_reports_when_they_reach_the_coordinator(self):
@@ -306,9 +366,9 @@ class RetirementTest(unittest.TestCase):
                         'merge', '--no-ff', '-qm', 'Bring in report', 'side'],
                        cwd=self.root, env=env, check=True, capture_output=True)
         out = self.audit('--references-reviewed')
-        self.assertNotIn("Mark 'garden'", out.stdout)
+        self.assertNotIn("Mark 'example/garden'", out.stdout)
         out = self.audit('--references-reviewed', '--inactive-days', '2')
-        self.assertRegex(out.stdout, r"'garden': 3 days .* source '[a-f0-9]+:reports/1-REPORT.md'; 1 lane; candidate")
+        self.assertRegex(out.stdout, r"'example/garden': 3 days .* source '[a-f0-9]+:reports/1-REPORT.md'; 1 lane; candidate")
 
     def test_history_scope_and_incomplete_history(self):
         subprocess.run(['git', 'init', '-q', str(self.root.parent)], check=True)
@@ -319,7 +379,7 @@ class RetirementTest(unittest.TestCase):
         (self.root / 'coordination.json').write_text('{"lane_prefix":"X"}')
         self.commit('2026-10-01')
         out = self.audit('--references-reviewed')
-        self.assertRegex(out.stdout, r"'alpha': 75 days .* source '[a-f0-9]+:coord/lanes/X4-alpha.md'; 1 lane; candidate")
+        self.assertRegex(out.stdout, r"'example/alpha': 75 days .* source '[a-f0-9]+:coord/lanes/X4-alpha.md'; 1 lane; candidate")
         for limit, reason in (('MAX_HISTORY_PATH_BYTES', 'Git path history size limit reached'),
                               ('MAX_HISTORY_BYTES', 'Git activity history size limit reached'),
                               ('HISTORY_SECONDS', 'Git history time limit reached')):
@@ -328,7 +388,7 @@ class RetirementTest(unittest.TestCase):
                                  patch=f'retirement.{limit} = 0')
                 self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
                 self.assertIn(f'Automatic projects: not checked ({reason!r})', out.stdout)
-                self.assertNotIn("Mark 'alpha'", out.stdout)
+                self.assertNotIn("Mark 'example/alpha'", out.stdout)
                 self.assertIn("Mark 'manual'", out.stdout)
         worktree = self.root.parent / 'linked'
         subprocess.run(['git', 'worktree', 'add', '-q', '--detach', str(worktree)],
@@ -337,7 +397,7 @@ class RetirementTest(unittest.TestCase):
         (linked / 'reports').mkdir()
         (linked / 'COORDINATION.md').write_text('Lane prefix: X\n')
         out = self.audit('--references-reviewed', root=linked)
-        self.assertRegex(out.stdout, r"'alpha': .*candidate")
+        self.assertRegex(out.stdout, r"'example/alpha': .*candidate")
 
     def test_topic_alias_protection_even_on_manual_override(self):
         self.state.write_text('# STATE\n## Open lanes\n| W8 | Different title | Active | work | Manual |\n')
@@ -436,6 +496,7 @@ class RetirementTest(unittest.TestCase):
         self.artifact('incomplete/small', 100, '2026-01-01')
         reports = self.root / 'reports'
         (reports / 'linked/dead').symlink_to('missing')
+        (reports / 'W7-old-link.md').symlink_to('missing')
         (reports / 'linked/directory-link').symlink_to('../clean', target_is_directory=True)
         (reports / 'incomplete/locked').mkdir()
         self.state.write_text(self.state.read_text() + '| W9 | shipped | Closed | none | Manual |\n')
@@ -459,6 +520,7 @@ retirement.os.open = open_entry
             ('linked/dead', 'symlink', 'reports/linked'),
             ('linked/directory-link', 'symlink', 'reports/linked'),
             ('7-socket', 'socket', 'W7'),
+            ('W7-old-link.md', 'symlink', 'W7'),
             ('private/locked-file', 'unreadable file', 'reports/private'),
             ('incomplete/locked', 'unreadable directory', 'reports/incomplete'),
         ):

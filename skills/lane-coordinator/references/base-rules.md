@@ -47,13 +47,17 @@ in [lane-rules.md](lane-rules.md).
   of 50 MB or less whose newest file is at least 90 days old. That view is advisory only.
 - The project view lists each inactive project once, with its last activity, evidence
   pointer, and count of distinct lane IDs. It groups numbered reports and lane files by
-  lane ID, using `Project:` or `Repo:` metadata, a repository in the prompt's `Scope` or
-  `Host` line, a lane record's project/repo field, or typed ledger references. STATE plans
-  and topic rows contribute by project name or by the lanes they cite. A short name matches
-  an `owner/repo` only when unambiguous; the COORDINATION repositories table helps resolve
-  names. Lane or prompt titles and filenames do not name projects. Check the single
-  `unattributed` line for evidence the audit could not assign. Old lanes of active projects
-  are not project nominations; explicit closed rows still have their own archive section.
+  lane ID. It prefers a qualified `owner/repo`, including PR references in a numbered
+  `.record.md` file's `prs:` field. Without a repo, it uses explicit project metadata or
+  the project from a STATE launch/task ID (`<project>-<number>`). The COORDINATION
+  repositories table can resolve unambiguous short names and `Project` column aliases.
+  A record's `title: Project: summary` prefix is a fallback, not a second identity.
+  Prompts and reports without project fields inherit the project from the matching lane;
+  filenames supply a lane number, never a project name. STATE plans and topic rows
+  contribute by project name or by the lane IDs they cite; typed ledger references supply
+  activity for the projects they name. Check `unattributed` for evidence the audit could
+  not assign. Old lanes of active projects are not project nominations; explicit closed
+  rows still have their own archive section.
 - An edit to any attributed STATE or ledger row, prompt, record, or numbered report resets
   inactivity for the whole project. The audit uses the newest change in this folder's
   first-parent Git history or a dated record (`Last activity:`, `Last updated:`, or `Date:`

@@ -95,7 +95,7 @@ def reports(root, prefix):
                 if count > MAX_ENTRIES or depth > 32 or time.monotonic() >= deadline:
                     raise ValueError('reports: traversal limit reached')
                 name = f'{path}/{entry.name}'
-                numbered = not group and re.match(r'([1-9][0-9]*)[-.]', entry.name)
+                numbered = not group and re.match(rf'(?:{re.escape(prefix)})?([1-9][0-9]*)[-.]', entry.name, re.I)
                 key = group or (('numbered', prefix + numbered[1]) if numbered else ('file', name))
                 try:
                     info = entry.stat(follow_symlinks=False)
@@ -184,16 +184,18 @@ def state_rows(state, prefix):
             fence = marker[1] if fence is None else None
         if not fence and re.match(r'^#{1,6} ', line):
             section = line[3:].strip().casefold() if line.startswith('## ') else ''
-        match = not fence and re.match(rf'^\|\s*`?({re.escape(prefix)}[1-9][0-9]*)`?\s*\|', line, re.I)
         cells = line.split('|')
+        lane, _ = state_lane(cells[1], prefix) if not fence and line.startswith('|') else ('', '')
+        if section not in {'open lanes', 'closed lanes'}:
+            lane = ''
         source = f'STATE.md:{number}'
         pr_numbers = ' '.join(f'#{n}' for n in PR_URL.findall(line))
-        if match and (section == 'closed lanes' or (
+        if lane and (section == 'closed lanes' or (
                 section == 'open lanes' and len(cells) == 7 and cells[3].strip().casefold() == 'closed')):
-            closed.append((match[1], source, ROW_KEYS.findall(f'{line} {pr_numbers}')))
+            closed.append((prefix + lane[len(prefix):], source, ROW_KEYS.findall(f'{line} {pr_numbers}')))
         else:
             # Includes pending tries, plans, decisions, active lanes and retired markers.
-            references.append((source, f'{line} {pr_numbers}'))
+            references.append((source, f'{line} {pr_numbers} {lane}'))
     return closed, references
 
 
@@ -208,12 +210,31 @@ class ActivityRow(NamedTuple):
 
 
 ACTIVITY_DATE = re.compile(r'(?:^|[;|])\s*(?:Last activity|Last updated|Date):\s*(\d{4}-\d{2}-\d{2})\s*(?=$|[;|])', re.I | re.M)
-REPO_NAME = r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
+REPO_NAME = open_items.REPO
 PROJECT_NAME = rf'(?:{REPO_NAME}|{open_items.SLUG})'
-PROJECT_FIELD = re.compile(rf'(?<![\w/])(?:Project|Repo(?:sitory)?):(?:\*\*)?[ \t]*`?(?:https://github\.com/)?({PROJECT_NAME})(?![\w./-])', re.I)
+PROJECT_FIELD = re.compile(rf'(?:^|[;|])[ \t]*(?:\*\*)?(?:Project|Repo(?:sitory)?):(?:\*\*)?[ \t]*`?'
+                           rf'(?:https://github\.com/)?({PROJECT_NAME})(?![\w./-])', re.I)
 GITHUB_REPO = re.compile(rf'https://github\.com/({REPO_NAME})(?![\w.-])', re.I)
 REPO_REF = re.compile(rf'(?<![\w./-])({REPO_NAME})(?=#\d+)', re.I)
 METADATA_BYTES = 4096
+TASK_ID = rf'({open_items.SLUG})-([1-9][0-9]*)'
+TASK_IN_CELL = re.compile(rf'(?<![\w./-]){TASK_ID}(?![\w./-])', re.I)
+FILE_SUFFIX = re.compile(r'\.(?:md|markdown|json|ya?ml|txt|log|html)$', re.I)
+
+
+class LaneHints(NamedTuple):
+    projects: frozenset = frozenset()
+    titles: frozenset = frozenset()
+    references: frozenset = frozenset()
+
+
+def state_lane(cell, prefix):
+    value = cell.strip(' `*')
+    if re.fullmatch(rf'{re.escape(prefix)}[1-9][0-9]*', value, re.I):
+        return value.casefold(), ''
+    if task := re.fullmatch(TASK_ID, value, re.I):
+        return f'{prefix}{task[2]}'.casefold(), task[1].casefold()
+    return '', ''
 
 
 def project_name(value):
@@ -223,25 +244,36 @@ def project_name(value):
     if link := re.fullmatch(r'\[([^]]+)\]\([^)]+\)', value):
         value = link[1].strip(' `*')
     value = value.casefold().removeprefix('https://github.com/').removesuffix('.git')
-    return value.casefold() if re.fullmatch(PROJECT_NAME, value, re.I) else ''
+    return value if re.fullmatch(PROJECT_NAME, value, re.I) else ''
 
 
 def project_fields(text):
-    return {project_name(value) for value in PROJECT_FIELD.findall(text)} - {''}
+    return {project_name(value) for value in PROJECT_FIELD.findall(text) if not FILE_SUFFIX.search(value)} - {''}
 
 
 def coordination_repos(config, settings):
     repos = settings.get('repos', [])
     names = {project_name(repo) for repo in repos} if isinstance(repos, list) else set()
-    in_table = False
+    aliases = defaultdict(set)
+    in_table, repo_col, project_col = False, 0, None
     for line in config.splitlines():
         if line.startswith('#'):
             in_table = bool(re.fullmatch(r'## (?:Repos|Repositories|Repository)(?: .*)?', line, re.I))
-        if in_table and line.startswith('|'):
-            name = project_name(line.split('|')[1])
+            repo_col, project_col = 0, None
+        if in_table and line.lstrip().startswith('|'):
+            cells = [cell.strip() for cell in line.strip()[1:].split('|')]
+            headers = [cell.casefold() for cell in cells]
+            if (header := next((h for h in ('repo', 'repository') if h in headers), None)) is not None:
+                repo_col = headers.index(header)
+                project_col = next((headers.index(h) for h in ('project', 'lane project') if h in headers), None)
+                continue
+            name = project_name(cells[repo_col]) if repo_col < len(cells) else ''
             if '/' in name:
                 names.add(name)
-    return names - {''}
+                if project_col is not None and project_col < len(cells):
+                    if alias := title_project(cells[project_col]):
+                        aliases[alias].add(name)
+    return names - {''}, aliases
 
 
 def activity_date(text):
@@ -261,12 +293,19 @@ def topic_slug(label):
     return ''
 
 
+def title_project(label):
+    label = label.strip(' `*\"\'')
+    if '/' in label or FILE_SUFFIX.search(label):
+        return ''
+    return topic_slug(label)
+
+
 def lane_mentions(text, prefix):
     return re.findall(rf'(?<!\w){re.escape(prefix)}[1-9][0-9]*(?!\w)', text, re.I)
 
 
 def state_activity(text, prefix):
-    rows, section, fence, comment = {}, '', None, False
+    rows, section, fence, comment, task_columns = {}, '', None, False, ()
     for number, line in enumerate(text.splitlines(), 1):
         if comment or '<!--' in line:
             comment = '-->' not in line
@@ -279,10 +318,14 @@ def state_activity(text, prefix):
             continue
         if re.match(r'^#{1,6} ', line):
             section = re.sub(r'\s+\([^)]*\)\s*$', '', line[3:]).strip().casefold() if line.startswith('## ') else ''
+            task_columns = ()
         if not (line.startswith('|') and line.rstrip().endswith('|')):
             continue
         cells = tuple(cell.strip() for cell in line.strip()[1:-1].split('|'))
-        lane = ''
+        lane, task_project = state_lane(cells[0], prefix) if section in {'open lanes', 'closed lanes'} else ('', '')
+        if section in {'open lanes', 'closed lanes'} and cells[0].casefold() in {'lane', 'task', 'task id'}:
+            task_columns = tuple(i for i, cell in enumerate(cells) if cell.casefold() in {'launch', 'task', 'task id', 'lane task'})
+            continue
         if section in {'plans in flight', 'topics', 'projects'} and len(cells) >= 2:
             if section == 'plans in flight' and len(cells) != 6:
                 continue
@@ -290,21 +333,30 @@ def state_activity(text, prefix):
             label = re.sub(r'^\[([^]]+)\]\([^)]+\)$', r'\1', cells[0]).strip(' `*')
             if label.casefold() in {'plan', 'topic', 'project'}:
                 continue
-        elif (section in {'open lanes', 'closed lanes'} and len(cells) == 5
-              and re.fullmatch(rf'{re.escape(prefix)}[1-9][0-9]*', cells[0].strip('`'), re.I)):
+        elif lane and len(cells) >= 2:
             kind = 'lane'
-            lane = cells[0].strip('`').casefold()
             label = cells[1].split(';', 1)[0].strip(' `*')
         else:
             continue
-        if not lane and (not re.search(r'[a-z]', topic_slug(label)) or label.startswith('<')):
-            continue
         projects = project_fields(line)
-        if not projects and not lane and re.fullmatch(REPO_NAME, label):
+        if not projects and not lane and re.fullmatch(REPO_NAME, label) and not FILE_SUFFIX.search(label):
             projects = {label}
         if not projects:
             projects = set(REPO_REF.findall(line) + GITHUB_REPO.findall(line))
         links = ROW_KEYS.findall(line) + lane_mentions(line, prefix) + [f'#{n}' for n in PR_URL.findall(line)]
+        if lane:
+            # Only structured task columns name launch projects; filenames or
+            # other incidental '<word>-<number>' text do not.
+            columns = task_columns or ((4,) if len(cells) == 5 else ())
+            tasks = [task for i in columns if i < len(cells) for task in TASK_IN_CELL.findall(cells[i])]
+            if task_project:
+                projects.add(task_project)
+                links.append(cells[0].strip(' `*'))
+            for project, number_id in tasks:
+                projects.add(project)
+                links.append(f'{project}-{number_id}')
+        elif not projects and (not re.search(r'[a-z]', title_project(label)) or label.startswith('<')):
+            continue
         if not lane:
             source = re.search(r'\]\(([^)]+)\)', cells[1])
             path = source[1] if source else cells[1].strip('`')
@@ -354,37 +406,82 @@ def metadata_file(path):
     return path.count('/') == 1 and path.lower().endswith(('.md', '.json'))
 
 
+def record_fields(text):
+    lines = iter(text.lstrip('\ufeff\n\r').splitlines())
+    field_name = ''
+    fields = defaultdict(list)
+    for i, line in enumerate(lines):
+        if line.strip() == '---' and i == 0:
+            continue
+        if field := re.fullmatch(r'([a-z][a-z_-]*):[ \t]*(.*)', line, re.I):
+            field_name = field[1].casefold()
+            fields[field_name].append(field[2])
+        elif field_name == 'prs' and re.match(r'^\s*-\s+', line):
+            fields[field_name].append(line)
+        else:
+            break
+    return fields
+
+
 def artifact_metadata(path, data, prefix):
     if path.lower().endswith('.json'):
         try:
             record = json.loads(data, object_pairs_hook=open_items.unique_keys)
         except (ValueError, RecursionError):
-            return set(), None
+            return LaneHints(), None
         if not isinstance(record, dict):
-            return set(), None
+            return LaneHints(), None
         objects = [record, *(record.get(key) for key in ('lane', 'task'))]
-        return {project_name(obj.get(field)) for obj in objects if isinstance(obj, dict)
-                for field in ('project', 'repo', 'repository')} - {''}, None
+        projects = {project_name(obj.get(field)) for obj in objects if isinstance(obj, dict)
+                    for field in ('project', 'repo', 'repository')} - {''}
+        return LaneHints(frozenset(projects)), None
     text = data[:METADATA_BYTES].decode('utf-8', errors='replace')
     if len(data) > METADATA_BYTES:
         text = text.rpartition('\n')[0]
-    # Only explicit metadata and the lane template's Scope identity, not the title or filename.
+    date = activity_date(text)
+    if path.startswith('lanes/') and re.fullmatch(rf'(?:{re.escape(prefix)})?[1-9][0-9]*\.record\.md',
+                                                  path.split('/')[1], re.I):
+        fields = record_fields(text)
+        lane = numbered_lane(path, prefix)
+        if any(value.strip(' `*\"\'').casefold() != lane for value in fields['lane']):
+            return LaneHints(), date
+        prs = '\n'.join(fields['prs'])
+        projects = set(REPO_REF.findall(prs) + GITHUB_REPO.findall(prs))
+        projects.update(project_name(value) for key in ('project', 'repo', 'repository') for value in fields[key])
+        titles = {title_project(value.split(':', 1)[0]) for value in fields['title'] if ':' in value}
+        references = re.findall(r'#\d+', prs) + [f'#{n}' for n in PR_URL.findall(prs)]
+        return LaneHints(frozenset(projects - {''}), frozenset(titles - {''}), frozenset(references)), date
+
     projects = set()
-    in_scope = False
+    scope_pending, fence = False, None
     for line in text.splitlines():
-        if re.match(r'^#{1,6}\s', line):
-            in_scope = bool(re.match(r'^#{1,6}\s+Scope(?:\s*:|\s*$)', line, re.I))
-            if in_scope:
-                line = re.sub(r'^#{1,6}\s+Scope:?\s*', '', line, flags=re.I)
-        if re.match(r'^\s*(?:\*\*)?(?:Project|Repo(?:sitory)?|Host|Scope):', line, re.I):
+        if marker := re.match(r'^ {0,3}(`{3,}|~{3,})', line):
+            if fence is None or marker[1].startswith(fence):
+                fence = marker[1] if fence is None else None
+            scope_pending = False
+            continue
+        if fence or not line.strip():
+            continue
+        scope = re.match(r'^\s*(?:#{1,6}\s+Scope(?:\s*:|\s*$)|Scope:)\s*', line, re.I)
+        if scope and not line[scope.end():]:
+            scope_pending = True
+            continue
+        if re.match(r'^\s*(?:\*\*)?(?:Project|Repo(?:sitory)?):', line, re.I):
+            projects.update(project_fields(line))
+        elif re.match(r'^\s*(?:\*\*)?Host:', line, re.I):
             projects.update(project_fields(line))
             if match := re.match(rf'^\s*(?:\*\*)?Host:(?:\*\*)?\s*[^\s:]+\s*(?:[:—–]| -)\s*`?({REPO_NAME})(?=[`\s.:]|$)', line, re.I):
-                projects.add(project_name(match[1]))
-        if in_scope or re.match(r'^\s*Scope:', line, re.I):
-            if match := re.match(rf'^\s*(?:Scope:\s*)?(?:{re.escape(prefix)}[1-9][0-9]*\s*(?:[—–:]| -)\s*)?'
-                                 rf'`?(?:https://github\.com/)?({REPO_NAME})(?=[`\s.:]|$)', line, re.I):
-                projects.add(project_name(match[1]))
-    return projects - {''}, activity_date(text)
+                if not FILE_SUFFIX.search(match[1]):
+                    projects.add(project_name(match[1]))
+        elif scope or scope_pending:
+            identity = line[scope.end():] if scope else line
+            projects.update(project_fields(identity))
+            if match := re.match(rf'^\s*(?:{re.escape(prefix)}[1-9][0-9]*\s*(?:[—–:]| -)\s*)?'
+                                 rf'`?(?:https://github\.com/)?({REPO_NAME})(?=[`\s.:]|$)', identity, re.I):
+                if not FILE_SUFFIX.search(match[1]):
+                    projects.add(project_name(match[1]))
+        scope_pending = False
+    return LaneHints(frozenset(projects - {''})), date
 
 
 def git_history(path, prefix):
@@ -463,7 +560,7 @@ def git_history(path, prefix):
             name = os.fsdecode(next(tokens)).removeprefix(folder)
             history[-1][2].append((kind, mode, oid, name))
     versions, observations, artifacts = {}, {}, {}
-    artifact_projects, artifact_metadata_dates = defaultdict(set), {}
+    artifact_hints, artifact_metadata_dates = {}, {}
     total_bytes = 0
     with git_pipe('cat-file', '--batch-command') as batch:
         def request(op, oid):
@@ -514,8 +611,9 @@ def git_history(path, prefix):
                 elif numbered_lane(name, prefix):
                     artifacts[name] = max((day, source), artifacts.get(name, (day, source)))
                     if mode.startswith(b'100') and metadata_file(name):
-                        projects, date = artifact_metadata(name, read_blob(oid, artifact=True), prefix)
-                        artifact_projects[name].update(projects)
+                        hints, date = artifact_metadata(name, read_blob(oid, artifact=True), prefix)
+                        previous = artifact_hints.get(name, LaneHints())
+                        artifact_hints[name] = LaneHints(*(a | b for a, b in zip(previous, hints)))
                         if date:
                             dated = (date, source)
                             artifact_metadata_dates[name] = max(dated, artifact_metadata_dates.get(name, dated))
@@ -528,7 +626,7 @@ def git_history(path, prefix):
     if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
         raise ValueError('Git HEAD changed during scan')
     head_rows = versions.get('STATE.md', {}) | versions.get('OPEN-ITEMS.json', {})
-    observed = {name: (artifact_projects[name], date, artifact_metadata_dates.get(name))
+    observed = {name: (artifact_hints.get(name, LaneHints()), date, artifact_metadata_dates.get(name))
                 for name, date in artifacts.items()}
     return observations, observed, head_rows, dirty_artifacts, 'first-parent Git HEAD history'
 
@@ -542,7 +640,7 @@ def current_artifacts(root, reports_groups, prefix):
             path = f'{dirname}/{name}'
             if not numbered_lane(path, prefix):
                 continue
-            projects, date = set(), None
+            hints, date = LaneHints(), None
             if metadata_file(path):
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 if stat.S_ISREG(info.st_mode):
@@ -553,10 +651,10 @@ def current_artifacts(root, reports_groups, prefix):
                     with os.fdopen(os.open(name, FILE, dir_fd=fd), 'rb') as stream:
                         if stamp(info) != stamp(os.fstat(stream.fileno())):
                             raise ValueError(f'{path}: changed before read')
-                        projects, date = artifact_metadata(path, stream.read(size), prefix)
+                        hints, date = artifact_metadata(path, stream.read(size), prefix)
                         if stamp(info) != stamp(os.fstat(stream.fileno())):
                             raise ValueError(f'{path}: changed during read')
-            yield path, (projects, date)
+            yield path, (hints, date)
 
     deadline = time.monotonic() + 10
     with directory('reports', root) as fd:
@@ -572,28 +670,28 @@ def current_artifacts(root, reports_groups, prefix):
 class ProjectNames:
     """A bare repo name is an alias only when it identifies one recorded repository."""
 
-    def __init__(self, names):
+    def __init__(self, names, declared_aliases):
         self.names = {project_name(name) for name in names} - {''}
         self.repos = defaultdict(set)
         for name in self.names:
             if '/' in name:
                 self.repos[name.split('/')[1]].add(name)
+        for alias, repos in declared_aliases.items():
+            self.repos[alias].update(repos)
+        self.by_repo = defaultdict(set)
+        for alias, targets in self.repos.items():
+            if len(targets) == 1:
+                self.by_repo[next(iter(targets))].add(alias)
 
     def resolve(self, name):
         name = project_name(name)
-        if not name:
-            return set()
-        short = name.split('/')[-1]
-        repos = self.repos.get(short, ())
-        if len(repos) <= 1:
-            return {short}
-        return {name} if '/' in name else set(repos)
+        return set(self.repos.get(name, {name})) if name else set()
 
     def known(self, name):
         return name in self.names or name in self.repos
 
     def aliases(self, key):
-        return self.repos.get(key, ()) if '/' not in key else ()
+        return self.by_repo.get(key, ())
 
 
 class ProjectActivity(NamedTuple):
@@ -604,7 +702,7 @@ class ProjectActivity(NamedTuple):
     ambiguous: set
 
 
-def discover_projects(root, path, groups, rows, prefix, repos):
+def discover_projects(root, path, groups, rows, prefix, repos, aliases):
     error = None
     try:
         historical, history_files, head_rows, dirty_files, coverage = git_history(path, prefix)
@@ -619,37 +717,52 @@ def discover_projects(root, path, groups, rows, prefix, repos):
     names = set(repos)
     names.update(project for row in all_rows for project in row.projects)
     # Standalone plan/topic names can also identify a ledger row with no typed subject.
-    names.update(project_name(row.label) or topic_slug(row.label) for row in all_rows
-                 if row.kind == 'plan' and not row.projects and not lane_mentions(' '.join(row.keys), prefix))
+    names.update(title_project(row.label) for row in all_rows if row.kind == 'plan' and not row.projects
+                 and not lane_mentions(' '.join(row.keys), prefix))
+    primary, titles = defaultdict(set), defaultdict(set)
     for listing in (files, history_files):
-        for projects, *_ in listing.values():
-            names.update(projects)
-    catalog = ProjectNames(names)
+        for name, (hints, *_) in listing.items():
+            lane = numbered_lane(name, prefix)
+            primary[lane].update(hints.projects)
+            titles[lane].update(hints.titles)
+    for row in all_rows:
+        if row.kind == 'lane':
+            primary[row.lane].update(row.projects)
+    qualified = {}
+    for lane, hints in primary.items():
+        names.update(hints)
+        qualified[lane] = {name for name in map(project_name, hints) if '/' in name}
+        if len(qualified[lane]) == 1:
+            # A qualified repo and explicit bare launch project on the same
+            # lane can connect STATE-only lanes to that repo. Conflicts stay ambiguous.
+            for alias in (project_name(name) for name in hints if '/' not in name):
+                if alias:
+                    aliases[alias].update(qualified[lane])
+    for hints in titles.values():
+        names.update(hints)
+    catalog = ProjectNames(names, aliases)
     lanes = defaultdict(set)
 
     def resolve(values):
         return set().union(*(catalog.resolve(value) for value in values))
 
-    for name in all_files:
-        projects = files.get(name, (set(), None))[0] | history_files.get(name, (set(), None, None))[0]
-        lanes[numbered_lane(name, prefix)].update(resolve(projects))
-    for row in all_rows:
-        if row.kind == 'lane':
-            label = project_name(row.label)
-            lanes[row.lane].update(resolve(row.projects or ((label,) if catalog.known(label) else ())))
+    for lane in known_lanes:
+        lanes[lane].update(resolve(qualified.get(lane) or primary[lane]))
     # A typed ledger task can identify an otherwise unmapped lane. Do not join a
     # task in another project to a known lane solely because their numbers match.
-    fallback = defaultdict(set)
+    ledger_hints = defaultdict(set)
     for row in all_rows:
         if row.kind == 'ledger' and row.lane in known_lanes and not lanes[row.lane]:
-            fallback[row.lane].update(catalog.resolve(waiting_task(row.record.subject).project))
-    lanes.update(fallback)
+            ledger_hints[row.lane].update(catalog.resolve(waiting_task(row.record.subject).project))
+    for lane in known_lanes:
+        if not lanes[lane]:
+            lanes[lane].update(ledger_hints[lane] or resolve(titles[lane]))
 
     result = defaultdict(lambda: ProjectActivity(set(), set(), set(), set(), set()))
     unattributed = set()
     for row in all_rows:
         pointer = rows.get(row) or (historical[row][1] if row in historical else '')
-        label = project_name(row.label) or topic_slug(row.label)
+        label = title_project(row.label)
         linked = set(lane.casefold() for lane in lane_mentions(' '.join(row.keys), prefix))
         if row.kind == 'lane':
             projects = lanes[row.lane]
@@ -695,11 +808,11 @@ def discover_projects(root, path, groups, rows, prefix, repos):
         projects = lanes[lane]
         if len(projects) != 1:
             unattributed.add(name)
-        _, date = files.get(name, (set(), None))
-        _, committed, explicit = history_files.get(name, (set(), None, None))
+        current_hints, date = files.get(name, (LaneHints(), None))
+        past_hints, committed, explicit = history_files.get(name, (LaneHints(), None, None))
         for key in projects:
             activity = result[key]
-            activity.keys.update((lane, name))
+            activity.keys.update((lane, name), current_hints.references, past_hints.references)
             activity.lanes.add(lane)
             if len(projects) > 1:
                 activity.ambiguous.add(name)
@@ -759,12 +872,12 @@ def audit(args, today, lane_prefix):
                         for key, source in args.pin)
             groups, unknown_entries = reports(root, prefix)
             rows = state_activity(state, prefix) | ledger_activity(items, prefix)
-            repos = coordination_repos(config, settings)
+            repos, repo_aliases = coordination_repos(config, settings)
             try:
                 automatic, unattributed, catalog, coverage, activity_error = discover_projects(
-                    root, root_path.absolute(), groups, rows, prefix, repos)
+                    root, root_path.absolute(), groups, rows, prefix, repos, repo_aliases)
             except (OSError, ValueError) as exc:
-                automatic, unattributed, catalog, coverage, activity_error = {}, set(), ProjectNames(repos), '', str(exc)
+                automatic, unattributed, catalog, coverage, activity_error = {}, set(), ProjectNames(repos, repo_aliases), '', str(exc)
             overrides, ambiguous_overrides = {}, []
             for key, last, source in topics:
                 identities = catalog.resolve(key)
