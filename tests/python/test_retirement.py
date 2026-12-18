@@ -295,6 +295,51 @@ print(json.dumps(response))
         override = self.repositories(self.audit('--references-reviewed', '--repo-idle-days', '31'))
         self.assertIn('https://github.com/example/library/pull/2000; active', override)
 
+    def test_busy_repo_links_bare_state_pr_to_same_repo_task_branch(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        suffix = '0123456789abcdef0123456789abcdef'
+        wanted = self.pr(1357, '2026-12-15T12:41:00Z', f'lane/library-156-{suffix}',
+                         merged='2026-12-15T12:39:00Z')
+        nodes = [
+            self.pr(1362, '2026-12-15T12:51:00Z', f'lane/library-160-{suffix}'),
+            self.pr(1361, '2026-12-15T12:50:00Z', f'lane/library-999-{suffix}'),
+            self.pr(1360, '2026-12-15T12:48:00Z', f'lane/library-157-{suffix}'),
+            self.pr(1359, '2026-12-15T12:46:00Z', f'lane/library-158-{suffix}', head='other/library'),
+            self.pr(1358, '2026-12-15T12:44:00Z', 'feature'),
+            wanted,
+            self.pr(1356, '2026-12-15T12:40:00Z', f'lane/library-155-{suffix}'),
+        ]
+        for n in range(1, 94):
+            timestamp = (dt.datetime(2026, 12, 14, tzinfo=dt.timezone.utc) - dt.timedelta(hours=n)).isoformat()
+            nodes.append(self.pr(n, timestamp, 'feature'))
+        self.responses.write_text(json.dumps({'example/library': self.page(*nodes, more=True)}))
+        history = ('## Closed lanes\n| Lane | What | State | Next | Launch |\n|---|---|---|---|---|\n'
+                   + ''.join(f'| W{n} | Project: library | Closed | none | Manual |\n' for n in range(1, 290)))
+        self.state.write_text(history.replace('| W56 | Project: library |',
+                                             '| W56 | Shipped `library-156` in #1357; Project: library |'))
+        self.init_history('STATE.md')
+        legacy = self.state.read_text()
+        legacy += ('\n## Outcomes\n- **W55**: `library-155` closed in #1356.\n'
+                   '- **W58**: `library-158` landed in #1359.\n'
+                   '- **W59**: `library-159` references #1360, #1358.\n'
+                   '- **W60**: `library-160` references [#1362](https://github.com/other/library/pull/1362 "Upstream").\n'
+                   '- Note: consider library-999 and #1361 later.\n')
+        expected = '2026-12-15 UTC, https://github.com/example/library/pull/1357; active'
+        # Control: an explicit launch ID already handles this compact branch and page shape.
+        self.state.write_text(legacy.replace('Shipped `library-156` in #1357; Project: library | Closed | none | Manual',
+                                             'Project: library | Closed | none | `library-156`'))
+        self.assertIn(expected, self.repositories(self.audit('--references-reviewed')))
+        # The same PR should be found when the launch ID only appears in the older row text.
+        self.state.write_text(legacy)
+        section = self.repositories(self.audit('--references-reviewed'))
+        self.assertIn("'example/library': 289 lanes; activity: " + expected, section)
+        self.assertEqual(self.log.read_text().splitlines(), ['example/library'] * 2)
+
+        # A labeled outcome note also supplies evidence when no table row matches.
+        nodes[nodes.index(wanted)] = dict(wanted, headRefName='feature')
+        self.responses.write_text(json.dumps({'example/library': self.page(*nodes, more=True)}))
+        self.assertIn('/pull/1356; active', self.repositories(self.audit('--references-reviewed')))
+
     def test_pr_read_errors_and_call_budget_preserve_other_rows(self):
         self.config.write_text('## Repositories\n| Repo |\n|---|\n'
                                '| example/auth, example/offline, example/ok, example/skipped |\n')

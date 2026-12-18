@@ -209,7 +209,9 @@ TASK_NAME = re.compile(TASK_ID, re.ASCII)
 UUID_SUFFIX = r'[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}'
 BRANCH_SUFFIX = re.compile(rf'(?:{UUID_SUFFIX}|[A-Za-z0-9]+)', re.ASCII)
 DASHED_UUID_END = re.compile(rf'-{UUID_SUFFIX}$')
-MD_LINK = re.compile(r'\[([^\]\n]+)\]\([^\s\n]+\)')
+MD_LINK = re.compile(r'\[([^\]\n]+)\](?:\([^\)\n]*\)|\[[^\]\n]*\])')
+STATE_LANE_NOTE = re.compile(r'^\s*[-*+]\s+([^\s:]+):?\s+(.*)$')
+BARE_PR = re.compile(r'(?<![\w./#-])#([1-9][0-9]*)(?![\w/-])')
 QUALIFIED_PR = re.compile(rf'(?<![\w./-])({REPO_NAME})#([1-9][0-9]*)(?!\w)'
                           rf'|https://github\.com/({REPO_NAME})/pull/([1-9][0-9]*)(?!\w)', re.I)
 
@@ -605,6 +607,7 @@ class LanePRs:
         self.refs = {repo: set() for repo in repos}
         self.tasks = defaultdict(set)
         self.branches = defaultdict(set)
+        self.numbered_refs = defaultdict(set)
         self.aliases = aliases
 
     def task_repo(self, task):
@@ -629,6 +632,23 @@ class LanePRs:
             if repo in self.refs:
                 self.refs[repo].add(short_number or url_number)
 
+    def add_state_numbers(self, label, text, lane_label):
+        """A bare PR number is only a hint until its same-repo task branch agrees."""
+        # A link label like [#123](...) is not a bare number; its target may be another repo.
+        numbers = BARE_PR.findall(MD_LINK.sub(' ', text))
+        if not numbers:
+            return
+        if TASK_NAME.fullmatch(label):
+            tasks = {label}
+        elif lane_label.fullmatch(label):
+            tasks = {match[0] for match in TASK_IN_CELL.finditer(MD_LINK.sub(r'\1', text)) if self.task_repo(match[0])}
+        else:
+            return
+        if len(tasks) == 1:
+            task = tasks.pop()
+            if repo := self.task_repo(task):
+                self.numbered_refs[repo].update((number, task) for number in numbers)
+
     def add_state(self, text, prefix):
         section, task_columns, pr_columns = '', (), ()
         lane_label = re.compile(rf'{re.escape(prefix)}[1-9][0-9]*', re.I)
@@ -636,10 +656,15 @@ class LanePRs:
             if re.match(r'^#{1,6} ', line):
                 section = line[3:].split(' (', 1)[0].strip().casefold() if line.startswith('## ') else ''
                 task_columns, pr_columns = (), ()
-            if section not in {'tasks', 'open lanes', 'closed lanes'} or not line.startswith('|'):
+            if not line.startswith('|'):
+                if note := STATE_LANE_NOTE.fullmatch(line):
+                    self.add_state_numbers(note[1].strip(' `*'), note[2], lane_label)
                 continue
             cells = [cell.strip() for cell in line.strip()[1:].rstrip('|').split('|')]
             label = MD_LINK.sub(r'\1', cells[0]).strip(' `*')
+            self.add_state_numbers(label, ' | '.join(cells[1:]), lane_label)
+            if section not in {'tasks', 'open lanes', 'closed lanes'}:
+                continue
             task = TASK_NAME.fullmatch(label)
             if label.casefold() in {'lane', 'task', 'task id'}:
                 headers = [cell.strip(' `*').casefold() for cell in cells]
@@ -670,9 +695,10 @@ class LanePRs:
             stem, suffix = task[:uuid.start()], uuid[0][1:]
         else:
             stem, _, suffix = task.rpartition('-')
-        tasks = self.tasks[repo]
-        if (branch in self.branches[repo] or task in tasks
-                or (stem in tasks and BRANCH_SUFFIX.fullmatch(suffix) is not None)):
+        tasks, refs = self.tasks[repo], self.numbered_refs[repo]
+        pr = str(number)
+        if (branch in self.branches[repo] or task in tasks or (pr, task) in refs
+                or ((stem in tasks or (pr, stem) in refs) and BRANCH_SUFFIX.fullmatch(suffix) is not None)):
             return None if head_repo is None else head_repo.casefold() == repo
         return False
 

@@ -61,7 +61,8 @@ in [lane-rules.md](lane-rules.md).
   numbered lane records, readiness evidence and dedicated PR columns in STATE lane rows.
   It also matches same-repo lane branches recorded at launch or named for a STATE task ID
   that identifies one declared repository, including branches with dashed UUID suffixes.
-  An unknown head repository prevents dating if
+  A bare `#123` in a STATE lane row or lane note counts only when the PR's same-repo
+  branch agrees with the task ID recorded on that line. An unknown head repository prevents dating if
   that branch could be the latest lane PR and no explicit PR reference confirms it.
   Folder commits and unrelated forks do not establish lane PR activity.
   Repositories are inactive at 30 days without lane PR activity by default (override with
