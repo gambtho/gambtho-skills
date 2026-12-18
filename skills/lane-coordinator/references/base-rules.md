@@ -53,8 +53,9 @@ in [lane-rules.md](lane-rules.md).
   folder's first-parent Git history or a dated record (`Last activity:`, `Last updated:`, or
   `Date:` followed by `YYYY-MM-DD`). It does not use mtimes or due dates for topic activity.
   Only work inactive for more than 21 days is considered (`--inactive-days` changes that).
-  Check the source shown for each topic. If the history is incomplete (for example, shallow
-  or over the 256-commit scan limit), automatic topics aren't nominated. Use
+  Check the source shown for each topic. The history scan has no commit-count cutoff.
+  If history is incomplete (for example, a shallow clone or a scan that exceeds the time
+  or data limit), automatic topics aren't nominated and the output says why. Use
   `--topic <slug> <YYYY-MM-DD> <source-pointer>` to supply or replace dated evidence; it does
   not override a pin or a live reference. If newer local changes have no date or a topic
   match is ambiguous, verify the evidence rather than treating it as inactivity.

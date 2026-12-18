@@ -7,6 +7,7 @@ import pathlib
 import re
 import stat
 import subprocess
+import threading
 import time
 from collections import Counter, defaultdict
 from contextlib import contextmanager
@@ -21,8 +22,9 @@ ROW_KEYS = re.compile(r'#\d+|\bO\d+\b|\breports/[^\s`|)\]<>]+', re.I)
 REPORT_BYTES = 50_000_000
 OLD_GROUP_LIMIT = 20
 OLD_REPORT_DAYS = 90
-MAX_HISTORY = 256
-MAX_HISTORY_BYTES = 8 * MAX_DOCUMENT
+HISTORY_SECONDS = 60
+MAX_HISTORY_PATH_BYTES = 16 * MAX_DOCUMENT
+MAX_HISTORY_BYTES = 512 * MAX_DOCUMENT
 NEXT_STEP = 'Next: reconcile live and indirect references, then rerun the same retirement-audit command with --references-reviewed.'
 DAY_NS = 86_400 * 10**9
 EPOCH = dt.date(1970, 1, 1)
@@ -285,21 +287,46 @@ def numbered_artifact(path, prefix):
 
 def git_history(path, prefix):
     """Read the selected folder's first-parent changes, without updating Git's index."""
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + HISTORY_SECONDS
     env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
     env.update(LC_ALL='C', GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1', GIT_OPTIONAL_LOCKS='0')
+    command = ['git', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', '-C', str(path)]
 
-    def git(*args, missing_repo=False):
+    def time_left():
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ValueError('Git history time limit reached')
-        result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false',
-                                 '-C', str(path), *args], env=env, capture_output=True, timeout=remaining)
+        return remaining
+
+    def git(*args, missing_repo=False):
+        result = subprocess.run([*command, *args], env=env, capture_output=True, timeout=time_left())
         if result.returncode:
             if missing_repo and b'not a git repository' in result.stderr:
                 return None
             raise ValueError(f'git {args[0]} failed')
         return result.stdout
+
+    @contextmanager
+    def git_pipe(*args):
+        # Kill the child at the deadline even if a pipe read is blocked.
+        with subprocess.Popen([*command, *args], env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+            timer = threading.Timer(time_left(), child.kill)
+            timer.start()
+            try:
+                yield child
+                child.stdin.close()
+                status = child.wait(timeout=time_left())
+                if status:
+                    raise ValueError(f'git {args[0]} failed')
+            except (OSError, ValueError):
+                time_left()  # A killed child may surface first as a pipe error.
+                raise
+            finally:
+                timer.cancel()
+                if child.poll() is None:
+                    child.kill()
+                timer.join()
 
     location = git('rev-parse', '--is-shallow-repository', '--show-prefix', missing_repo=True)
     if location is None:
@@ -315,10 +342,11 @@ def git_history(path, prefix):
     for directory_name in ('reports', 'lanes'):
         for start in ('[0-9]', f'{prefix}[0-9]'):
             paths.append(f':(top,glob,icase){glob_folder}{directory_name}/{start}*')
-    raw = git('log', '--first-parent', '--diff-merges=first-parent', '--no-show-signature', '--no-renames', '--name-status',
-              '-z', '--format=%x1e%H%x00%ct', f'-{MAX_HISTORY + 1}', head, '--', *paths)
-    if len(raw) > MAX_HISTORY_BYTES:
-        raise ValueError('Git path history size limit reached')
+    with git_pipe('log', '--first-parent', '--diff-merges=first-parent', '--no-show-signature',
+                  '--no-renames', '--raw', '--no-abbrev', '-z', '--format=%x1e%H%x00%ct', head, '--', *paths) as log:
+        raw = log.stdout.read(MAX_HISTORY_PATH_BYTES + 1)
+        if len(raw) > MAX_HISTORY_PATH_BYTES:
+            raise ValueError('Git path history size limit reached')
     tokens = iter(raw.split(b'\0'))
     history = []
     for token in tokens:
@@ -327,36 +355,49 @@ def git_history(path, prefix):
             day = dt.datetime.fromtimestamp(int(next(tokens)), dt.timezone.utc).date()
             history.append((revision, day, []))
         elif token.strip():
+            _, _, _, oid, kind = token.split()
             name = os.fsdecode(next(tokens)).removeprefix(folder)
-            history[-1][2].append((token.strip(), name))
-    if len(history) > MAX_HISTORY:
-        raise ValueError(f'Git history exceeds {MAX_HISTORY} matching commits')
+            history[-1][2].append((kind, oid, name))
     versions, observations, artifacts = {}, {}, {}
     total_bytes = 0
-    for revision, day, changes in reversed(history):
-        for kind, name in changes:
-            source = f'{revision}:{folder}{name}'
-            if name in meta_paths:
-                if kind == b'D':
-                    current = {}
-                else:
-                    size = int(git('cat-file', '-s', source))
-                    total_bytes += size
-                    if size > MAX_DOCUMENT or total_bytes > MAX_HISTORY_BYTES:
-                        raise ValueError('Git STATE/ledger history size limit reached')
-                    data = git('cat-file', 'blob', source)
-                    if name == 'STATE.md':
-                        current = state_topics(data.decode('utf-8'), prefix)
+    with git_pipe('cat-file', '--batch') as batch:
+        def read_blob(oid):
+            nonlocal total_bytes
+            time_left()
+            batch.stdin.write(oid + b'\n')
+            batch.stdin.flush()
+            header = batch.stdout.readline(128).split()
+            if len(header) != 3 or header[:2] != [oid, b'blob']:
+                time_left()
+                raise ValueError('missing or invalid Git STATE/ledger blob')
+            size = int(header[2])
+            total_bytes += size
+            if not 0 <= size <= MAX_DOCUMENT or total_bytes > MAX_HISTORY_BYTES:
+                raise ValueError('Git STATE/ledger history size limit reached')
+            data = batch.stdout.read(size)
+            if len(data) != size or batch.stdout.read(1) != b'\n':
+                time_left()
+                raise ValueError('truncated Git STATE/ledger blob')
+            return data
+
+        for revision, day, changes in reversed(history):
+            for kind, oid, name in changes:
+                source = f'{revision}:{folder}{name}'
+                if name in meta_paths:
+                    if kind == b'D':
+                        current = {}
+                    elif name == 'STATE.md':
+                        current = state_topics(read_blob(oid).decode('utf-8'), prefix)
                     else:
-                        current = ledger_topics(open_items.parse(data), prefix)
-                previous = versions.get(name, {})
-                for row in current.keys() ^ previous.keys():
-                    pointer = current.get(row) or previous[row]
-                    observation = (day, f'{revision}:{folder}{pointer}')
-                    observations[row] = max(observation, observations.get(row, observation))
-                versions[name] = current
-            elif numbered_artifact(name, prefix)[0]:
-                artifacts[name] = max((day, source), artifacts.get(name, (day, source)))
+                        current = ledger_topics(open_items.parse(read_blob(oid)), prefix)
+                    previous = versions.get(name, {})
+                    for row in current.keys() ^ previous.keys():
+                        pointer = current.get(row) or previous[row]
+                        observation = (day, f'{revision}:{folder}{pointer}')
+                        observations[row] = max(observation, observations.get(row, observation))
+                    versions[name] = current
+                elif numbered_artifact(name, prefix)[0]:
+                    artifacts[name] = max((day, source), artifacts.get(name, (day, source)))
     # --name-only can report a stat-only change when index refresh is disabled.
     # --numstat makes Git compare contents without rewriting its index.
     changed = git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat',

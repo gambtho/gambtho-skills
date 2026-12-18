@@ -151,6 +151,42 @@ class RetirementTest(unittest.TestCase):
         self.assertEqual(self.audit('--topic', 'name', '2026-10-01', 'note',
                                     '--topic', 'NAME', '2026-10-01', 'note').returncode, 1)
 
+    def deep_history_fixture(self):
+        count = 4_300
+        subprocess.run(['git', 'init', '-q', '--initial-branch=fixture'], cwd=self.root, check=True)
+        start = dt.datetime(2026, 11, 3, tzinfo=dt.timezone.utc)
+        span = dt.timedelta(days=41)
+        base = ('# State\n## Open lanes\n| W8 | Held topic | Active | work | Manual |\n'
+                '## Closed lanes\n')
+        data = bytearray()
+        for i in range(count):
+            when = int((start + span * i / (count - 1)).timestamp())
+            content = base
+            if i == 0:
+                content += '| W6 | Retire me | Closed | none | Manual |\n'
+            if i < count - 1:
+                content += '| W7 | Recent work | Closed | none | Manual |\n'
+            # More than 8 MiB of snapshots without changing the unchanged rows' activity.
+            content += f'\nSnapshot {i}\n' + 'padding ' * 270 + '\n'
+            payload = content.encode()
+            data.extend(f'commit refs/heads/fixture\ncommitter Fixture <fixture@example.invalid> {when} +0000\n'
+                        f'data 6\nUpdate\nM 100644 inline STATE.md\ndata {len(payload)}\n'.encode())
+            data.extend(payload + b'\n')
+        subprocess.run(['git', 'fast-import', '--quiet'], input=data, cwd=self.root, check=True, capture_output=True)
+        subprocess.run(['git', 'checkout', 'HEAD', '--', 'STATE.md'], cwd=self.root, check=True, capture_output=True)
+        seen = subprocess.check_output(['git', 'rev-list', '--count', 'HEAD', '--', 'STATE.md'], cwd=self.root)
+        self.assertEqual(int(seen), count)
+
+    def test_thousands_of_state_commits_are_checked(self):
+        self.deep_history_fixture()
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertNotIn('Automatic topics: not checked', out.stdout)
+        self.assertRegex(out.stdout, r"'retire-me': 42 days .*; candidate")
+        self.assertRegex(out.stdout, r"'held-topic': 42 days .*; held by 'STATE.md:3'")
+        self.assertNotIn('recent-work', out.stdout)
+        self.assertIn("Mark 'retire-me'", out.stdout)
+
     def test_history_scope_and_incomplete_history(self):
         subprocess.run(['git', 'init', '-q', str(self.root.parent)], check=True)
         (self.root / 'lanes').mkdir()
@@ -161,12 +197,16 @@ class RetirementTest(unittest.TestCase):
         self.commit('2026-10-01')
         out = self.audit('--references-reviewed')
         self.assertRegex(out.stdout, r"'alpha': 75 days .* source '[a-f0-9]+:coord/lanes/X4-alpha.md'; candidate")
-        out = self.audit('--references-reviewed', '--topic', 'manual', '2026-10-01', 'note',
-                         patch='retirement.MAX_HISTORY = 0')
-        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        self.assertIn('Automatic topics: not checked', out.stdout)
-        self.assertNotIn("Mark 'alpha'", out.stdout)
-        self.assertIn("Mark 'manual'", out.stdout)
+        for limit, reason in (('MAX_HISTORY_PATH_BYTES', 'Git path history size limit reached'),
+                              ('MAX_HISTORY_BYTES', 'Git STATE/ledger history size limit reached'),
+                              ('HISTORY_SECONDS', 'Git history time limit reached')):
+            with self.subTest(limit=limit):
+                out = self.audit('--references-reviewed', '--topic', 'manual', '2026-10-01', 'note',
+                                 patch=f'retirement.{limit} = 0')
+                self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertIn(f'Automatic topics: not checked ({reason!r})', out.stdout)
+                self.assertNotIn("Mark 'alpha'", out.stdout)
+                self.assertIn("Mark 'manual'", out.stdout)
         worktree = self.root.parent / 'linked'
         subprocess.run(['git', 'worktree', 'add', '-q', '--detach', str(worktree)],
                        cwd=self.root, check=True, capture_output=True)
