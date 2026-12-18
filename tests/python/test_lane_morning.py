@@ -234,6 +234,54 @@ class MorningTests(unittest.TestCase):
         self.assertIn('unknown', out.lower())
         self.assertEqual(stamp.read_text(), '2026-01-01T00:00Z')
 
+    def test_budget_exhaustion_checkpoints_only_complete_slices_and_resumes(self):
+        # 6 searches per empty slice. Leave enough budget to start, but not finish,
+        # the second slice. The first run must not save that partially read slice.
+        now = self.m.utc_boundary('2026-01-03T00:05:00Z')
+        real_datetime = self.m.dt.datetime
+
+        class Clock(real_datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz)
+
+        stamp = self.root / '.morning-last-run'
+        stamp.write_text('2026-01-01T00:00Z')
+        self.save(sidecar={'limits': {'queries': 8}})
+        with patch.object(self.m.dt, 'datetime', Clock):
+            code, out, _ = self.main()
+            self.assertEqual(code, 0)
+            self.assertIn('budget exhausted', out)
+            self.assertIn('Activity coverage unknown from 2026-01-02T00:00:00Z onward', out)
+            self.assertIn('the checkpoint target was 2026-01-03T00:00:00Z', out)
+            self.assertEqual(stamp.read_text(), '2026-01-02T00:00:00Z\n2026-01-01T00:00:00Z')
+            self.assertEqual(len(self.calls()), 8)
+            self.assertIn('created:2026-01-01T00:00:00Z..2026-01-01T23:59:59Z', str(self.calls()))
+
+            self.log.unlink()
+            # An item whose latest update is in the second slice can still
+            # have an older comment. Read comments back to the original floor.
+            comment = {'user': {'login': 'commenter'}, 'created_at': '2026-01-01T12:00:00Z'}
+            issue = self.issue_item(71)
+            self.reply(self.empty_search(), {'body': {'items': [issue], 'total_count': 1,
+                       'incomplete_results': False}}, {'body': [comment]}, self.empty_search())
+            code, out, _ = self.main()
+        self.assertEqual(code, 0)
+        self.assertIn('updated:>=2026-01-02T00:00:00Z', str(self.calls()))
+        self.assertIn('since=2026-01-01T00:00:00Z', str(self.calls()))
+        self.assertIn('commenter: commented 2026-01-01T12:00:00Z', out)
+        self.assertNotIn('Activity coverage unknown', out)
+        self.assertEqual(stamp.read_text(), '2026-01-03T00:00:00Z')
+
+    def test_future_saved_checkpoint_is_not_reported_as_complete(self):
+        stamp = self.root / '.morning-last-run'
+        stamp.write_text('9999-01-01T00:00:00Z')
+        with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
+            self.main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(stamp.read_text(), '9999-01-01T00:00:00Z')
+        self.assertFalse(self.calls())
+
     def test_check_no_save_writes_receipts_not_stamp(self):
         self.assertEqual(self.main('--check', '--no-save')[0], 0)
         self.assertTrue((self.root / 'STATE-DRIFT.md').exists())
@@ -642,9 +690,9 @@ class MorningTests(unittest.TestCase):
     def test_space_separated_since_is_canonical_not_search_free_text(self):
         code, out, _ = self.main('--since', '2026-01-01 09:00', '--no-save')
         self.assertEqual(code, 0)
-        query_args = [arg for call in self.calls() for arg in call['args'] if arg.startswith('q=') and 'updated:>=' in arg]
+        query_args = [arg for call in self.calls() for arg in call['args'] if arg.startswith('q=') and 'updated:' in arg]
         self.assertTrue(query_args)
-        self.assertTrue(all('2026-01-01T09:00:00Z' in arg for arg in query_args))
+        self.assertIn('2026-01-01T09:00:00Z', query_args[0])
         self.assertFalse(any('09:00 ' in arg or '01-01 09:' in arg for arg in query_args))
 
     def test_null_api_user_is_reported_without_traceback(self):

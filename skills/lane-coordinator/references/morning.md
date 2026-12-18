@@ -19,7 +19,8 @@ What each writes: the wrapper writes nothing but an explicit `--json-out`. `morn
 this checker's sweep, which advances `.morning-last-run`; `eod` and `weekly` run
 `--check --no-save`, which writes the STATE-DRIFT receipts and never the sweep stamp. A
 folder without `coordination.json` shows the checker as not checked. A failed `lane brief`
-or checker run is unknown and makes the exit code 1.
+or incomplete checker run is unknown and makes the exit code 1. `weekly` prints a progress
+line to stderr before each stage and keeps the final digest on stdout.
 
 `eod` also reports how many coordinator-folder commits are ahead of the current branch's
 local upstream ref, or `no upstream`. It does not fetch, commit or push. A missing local
@@ -31,8 +32,9 @@ at `base-rules.md` and `lane-rules.md` and holds no copied base sentence), `stal
 (a name from the fleet file's `## Retired` list or `--stale`, on a line that
 doesn't say it is retired or history), `state-shape` and `state-budget` (template sections;
 words against 1,600 or the overlay's lower `STATE budget:`), `prompt-shape` (lane prompts
-inside a Git repository use their last commit date; a prompt with no commit is treated as
-current, while prompts outside a repository use mtime. Prompts in the last 7 days have `# Goal`, `# Scope`, `# Done when`, `# Report
+inside a Git repository use the date of the last change on the checked-out branch's
+first-parent history, including changes brought in by merges. A prompt with no commit is
+treated as current, while prompts outside a repository use mtime. Prompts in the last 7 days have `# Goal`, `# Scope`, `# Done when`, `# Report
 location` in order; `--prompt-days` widens this window), `launch-line`
 (`--creation-id`, `--label <prefix><n>`, `--by <project>-coord`; angle-bracket placeholders
 are templates and do not count as real values),
@@ -102,8 +104,8 @@ Five seconds are reserved for output publication. Network reads are individually
 bounded to 30 seconds; captured stdout/stderr is bounded to 16 MiB per command.
 Pagination follows `Link rel=next`, including short nonfinal notifications pages.
 Failure, malformed data, truncation or exhaustion means unknown, never clean.
-The limits are not throughput guarantees; busy windows may need explicit `--since`
-recovery. There are no automatic retries or timeout increases.
+The limits are not throughput guarantees. A slice that cannot fit in a full budget
+still needs investigation. There are no automatic retries or timeout increases.
 
 For `internal_tracker: true`, supply its target in the sidecar:
 
@@ -175,13 +177,18 @@ last run does not assert timer health; unrecognized/non-systemd output is unknow
 
 Default mode prints the sweep with a compact summary. `--since` overrides the
 root's `.morning-last-run`; otherwise the window is the preceding 24 hours.
-`--no-save` prevents advancing that checkpoint. Complete requested GitHub activity
-advances it atomically; failed/incomplete activity retains its previous bytes.
-This includes required tracked-series CSV inputs. Supplemental local health
-unknowns cannot freeze the activity window. The sole enrichment exception is the
-referenced-issues section: its 25-lookup/global-budget skips list every unchecked
-`repo#number` and count as not checked, not failed, so they cannot trap the stamp.
-A real read failure there still retains it; all other activity rules are unchanged.
+`--no-save` prevents advancing that checkpoint. The sweep reads day-sized slices from
+oldest to newest under one run budget. The stamp moves atomically to the end of the last
+complete slice, even when a later slice fails. The rest is reported as unknown. If no slice
+completes, the stamp stays where it is. The final slice reads live activity but keeps a
+five-minute overlap for search indexing delays. This overlap cannot cover longer delays.
+A partial stamp keeps the original comment lower bound on its second line: an issue or PR
+last updated in a later slice can have older comments. Some activity can be reported again.
+
+Required reads include tracked-series CSV inputs. Supplemental local health unknowns do
+not freeze the activity window. The sole enrichment exception is the referenced-issues
+section: its 25-lookup/global-budget skips list every unchecked `repo#number` and count as
+not checked, not failed. A real read failure there still makes that slice incomplete.
 
 `--check` reads STATE and writes `STATE-DRIFT.md` plus `STATE-DRIFT-folders.txt`
 under the selected root, without changing the checkpoint. **`--check --no-save`

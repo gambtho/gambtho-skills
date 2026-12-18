@@ -264,6 +264,46 @@ class AuditTests(Base):
         self.assertEqual(code, 1)
         self.assertEqual([row['check'] for row in doc['rows']], ['prompt-shape'])
 
+    def test_prompt_history_is_one_git_walk_for_all_paths(self):
+        root = self.dir / 'clean-local'
+        paths = [root / 'lanes' / name for name in ('W17-old.md', 'W18-new\nline.md', 'W19-untracked.md')]
+        for path in paths:
+            path.write_text('# malformed prompt\n')
+        subprocess.run(['git', 'init', '-q', root], env=GIT_ENV, check=True)
+        for path, date in zip(paths, ('2026-10-01T12:00:00Z', '2026-11-27T12:00:00Z')):
+            subprocess.run(['git', '-C', root, 'add', path], env=GIT_ENV, check=True)
+            subprocess.run(['git', '-C', root, 'commit', '-qm', 'add prompt'], env=dated_git_env(date), check=True)
+        module = load_script(SCRIPT)
+        with mock.patch.object(module.subprocess, 'run', wraps=subprocess.run) as run:
+            dates = module.prompt_dates(root, paths, dt.date.fromisoformat(TODAY))
+        self.assertEqual([date.isoformat() for date in dates.values()], ['2026-10-01', '2026-11-27', TODAY])
+        self.assertEqual([call.args[0][3] for call in run.call_args_list], ['rev-parse', 'log'])
+        self.assertIn('--name-only', run.call_args_list[1].args[0])
+
+    def test_merge_dates_only_prompts_changed_against_first_parent(self):
+        root = self.dir / 'clean-local'
+        old, brought_in = (root / 'lanes' / name for name in ('W20-main.md', 'W21-side.md'))
+
+        def git(*args, date='2026-10-01T12:00:00Z'):
+            subprocess.run(['git', '-C', root, *args], env=dated_git_env(date), check=True)
+
+        git('init', '-qb', 'main')
+        git('commit', '-qm', 'base', '--allow-empty')
+        git('branch', 'side')
+        old.write_text('old mainline prompt')
+        git('add', str(old))
+        git('commit', '-qm', 'main prompt')
+        git('checkout', '-q', 'side')
+        brought_in.write_text('side prompt')
+        git('add', str(brought_in))
+        git('commit', '-qm', 'side prompt')
+        git('checkout', '-q', 'main')
+        git('merge', '-q', 'side', date='2026-11-27T12:00:00Z')
+
+        module = load_script(SCRIPT)
+        dates = module.prompt_dates(root, [old, brought_in], dt.date.fromisoformat(TODAY))
+        self.assertEqual(dates, {old: dt.date(2026, 10, 1), brought_in: dt.date(2026, 11, 27)})
+
     def test_git_history_matches_prompt_path_literally(self):
         root = self.dir / 'clean-local'
         old = root / 'lanes/W12-x.md'
@@ -637,6 +677,9 @@ class RoutineTests(Base):
         self.assertNotIn('Archive candidates', result.stdout)
         self.assertNotIn('STATE.md:16: W11', result.stdout)
         self.assertEqual(json.loads(out.read_text())['date'], TODAY)
+        self.assertEqual([line for line in result.stderr.splitlines() if line.startswith('weekly: ')], [
+            'weekly: lane brief', 'weekly: shared checker', 'weekly: disk', 'weekly: open asks',
+            'weekly: coordination audit', 'weekly: private review store', 'weekly: friction lines'])
 
     def configure_review_store(self, path):
         root = self.dir / 'clean-local'

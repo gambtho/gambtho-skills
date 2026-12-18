@@ -57,11 +57,18 @@ elif args[:2] == ['pr', 'checks']:
     if mode == 'check-error':
         print('fixture check lookup failed', file=sys.stderr)
         sys.exit(2)
+    if mode == 'no-checks':
+        kind = 'required ' if '--required' in args else ''
+        print(f"no {kind}checks reported on the 'feature' branch", file=sys.stderr)
+        sys.exit(1)
     checks = data['checks']
     if mode == 'check-failure':
         checks = [dict(checks[0], bucket='fail', state='FAILURE')]
+    if mode == 'check-second-page-error' and '--required' in args:
+        print(json.dumps(checks))
+        print('fixture required checks page 2 failed', file=sys.stderr)
+        sys.exit(1)
     print(json.dumps(checks))
-    sys.exit(1 if mode == 'check-failure' else 0)
 elif args[:2] == ['api', 'graphql'] and any('commits(last:1)' in value for value in args):
     print(data['pr']['headRefOid'])
 elif args[:2] == ['api', 'graphql']:
@@ -177,17 +184,33 @@ class SnapshotTests(unittest.TestCase):
         checks = [dict(example, name=f'Integration shard {i} (Python 3.13, ubuntu-latest)',
                        link=f'https://github.com/example/project/actions/runs/1234567890/job/9876543{i:03}?pr=123')
                   for i in range(500)]
+        checks[-1].update(bucket='fail', state='FAILURE')
         self.data_file.write_text(json.dumps({'pr': self.pr, 'checks': checks}))
         for output in (None, '--compact', '--summary'):
             with self.subTest(output=output):
                 text, _ = self.run_snapshot(output=output)
                 if output == '--summary':
-                    self.assertIn('Required checks: total=500 pass=500', text)
-                    self.assertIn('All checks: total=500 pass=500', text)
+                    self.assertIn('Required checks: total=500 pass=499 pending=0 fail=1', text)
+                    self.assertIn('All checks: total=500 pass=499 pending=0 fail=1', text)
                 else:
-                    snapshot = json.loads(text)['checks']
-                    self.assertEqual(len(snapshot['items']), 500)
-                    self.assertEqual(len(snapshot['requiredItems']), 500)
+                    snapshot = json.loads(text)
+                    self.assertEqual(len(snapshot['checks']['items']), 500)
+                    self.assertEqual(len(snapshot['checks']['requiredItems']), 500)
+                    self.assertTrue(snapshot['blockers']['failingChecks'])
+
+    def test_partial_check_output_does_not_hide_a_later_page_error(self):
+        text, _ = self.run_snapshot('check-second-page-error')
+        snapshot = json.loads(text)
+        self.assertTrue(snapshot['blockers']['checksLookupFailed'])
+        self.assertTrue(snapshot['checks']['requiredLookupFailed'])
+        self.assertIn('page 2 failed', snapshot['checks']['requiredCommandError'])
+
+    def test_no_checks_diagnostic_is_not_a_lookup_failure(self):
+        text, _ = self.run_snapshot('no-checks')
+        checks = json.loads(text)['checks']
+        self.assertFalse(checks['lookupFailed'])
+        self.assertTrue(checks['allNoChecksReported'])
+        self.assertTrue(checks['requiredNoChecksReported'])
 
     def test_changed_metadata_blocks_mixed_evidence(self):
         for mode in ('head', 'base', 'closed', 'draft', 'review', 'merge', 'final-wrong-number', 'final-wrong-url'):
