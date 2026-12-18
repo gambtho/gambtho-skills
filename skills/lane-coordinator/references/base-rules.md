@@ -37,7 +37,7 @@ in [lane-rules.md](lane-rules.md).
 - Keep decisions in an append-only ledger (`DECISIONS.md`, one dated row each; for a
   changed decision add a row, the last row wins). STATE lists only those in force.
 
-## Retire inactive projects, not just old rows
+## Audit retirement candidates and declared repositories
 
 - Weekly, on explicit close, or when the disk or STATE budget is breached, run
   `coordinator.py retirement-audit --root <folder>` privately. It ranks report groups over
@@ -45,29 +45,20 @@ in [lane-rules.md](lane-rules.md).
   prefix, or single files. `Unknown entries` lists links and unreadable or special entries;
   affected report groups stay out of the checklist. `Old small groups` lists up to 20 groups
   of 50 MB or less whose newest file is at least 90 days old. That view is advisory only.
-- The project view lists each declared repository once, with active/inactive status,
-  last activity, evidence pointer, and count of distinct lane IDs. Declare `owner/repo`
-  in the COORDINATION `## Repositories` table: its first cell accepts a comma-separated
-  list and optional `owner/repo (Alias)` labels. STATE plan and retired-topic rows can
-  also name a repository or refer to its alias. No repository table means the project
-  view is `not checked`.
-- Numbered records link to declared repositories through `prs:` references like
-  `owner/repo#123`, explicit metadata, or `<project>-<number>` task IDs. STATE and
-  ledger references to a declared repo or its unambiguous alias also count. Prompts
-  and reports without project fields inherit from the matching lane number. The audit
-  never creates a project from a title, filename, or undeclared PR. Unmatched evidence
-  appears in one `unattributed` summary and never becomes a nomination. Old lanes of
-  active projects aren't nominations; closed STATE rows have their own archive section.
-- An attributed STATE or ledger row change, or added or edited prompt, record, or numbered
-  report, resets inactivity for the whole project. File deletions and unchanged renames or
-  archive moves do not count as work; a deleted lane retains its last work date. The audit
-  uses this folder's first-parent Git history or an explicit activity date (`Last activity:`,
-  `Last updated:`, or `Date:` followed by `YYYY-MM-DD`), not mtime or due dates. The default is strictly more than 21
-  days (`--inactive-days` changes it). If history is incomplete or over budget, automatic
-  projects are `not checked`. Verify ambiguous attribution or undated local changes before
-  nominating anything. Use `--topic <alias-or-owner/repo> <YYYY-MM-DD> <source-pointer>` to
-  supply or override dated evidence for a declared repository; it does not declare a
-  project or override a pin or a live reference.
+- `Declared repositories` lists each `owner/repo` from the COORDINATION `## Repositories`
+  table once, with a count of distinct associated lane IDs. Its first column accepts
+  comma-separated repositories and optional `owner/repo (Alias)` labels. Numbered records
+  link through `prs:` references or explicit metadata; STATE lane rows can link through
+  launch task IDs such as `<project>-<number>`. Prompts and reports without project fields can
+  inherit a repository from the matching lane number. Titles, filenames, and undeclared PRs
+  never create repositories. Unmatched evidence appears in one `unattributed` summary.
+- Bounded, first-parent Git history supplements lane counts, including lanes no longer on
+  disk. If history cannot be read completely, lane counts are `not checked` with the reason.
+  Repository activity is `not checked (see #82)` and never adds a checklist item.
+  Empty sections distinguish `none found` from `not checked`.
+- Use `--topic <slug> <YYYY-MM-DD> <source-pointer>` to give the date of a manual topic's
+  last substantive work, not its file mtime. At 90 days it can be considered, not retired by
+  age alone. This is independent of the declared repositories inventory.
 - Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
   ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
   memory/lookup pointers. The first pass exits 1 and tells you to reconcile those references

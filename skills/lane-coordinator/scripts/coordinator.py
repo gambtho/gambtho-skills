@@ -50,7 +50,6 @@ MIN_WORDS = 8
 FRICTION_DAYS = 14
 LANE_REVIEW_DAYS = 7
 PROMPT_DAYS = 7
-INACTIVE_DAYS = 21
 TIMEOUT = 60
 REVIEW_PR_LIMIT = 200
 STORE_DAYS = 7
@@ -1277,10 +1276,8 @@ def main(argv: list[str] | None = None) -> int:
     retirement.add_argument('--root', type=pathlib.Path, required=True, help='coordinator folder')
     retirement.add_argument('--today', type=dt.date.fromisoformat, help='UTC date for age checks')
     retirement.add_argument('--lane-prefix', help='override coordination.json or COORDINATION.md (fallback: W)')
-    retirement.add_argument('--inactive-days', type=int, default=INACTIVE_DAYS,
-                            help=f'nominate projects inactive for more than this many days (default: {INACTIVE_DAYS})')
-    retirement.add_argument('--topic', nargs=3, metavar=('PROJECT', 'LAST-WORK-DATE', 'SOURCE'),
-                            action='append', default=[], help='supply or override dated evidence for a declared repository (repeatable)')
+    retirement.add_argument('--topic', nargs=3, metavar=('SLUG', 'LAST-WORK-DATE', 'SOURCE'),
+                            action='append', default=[], help='inspect a topic with dated evidence (repeatable)')
     retirement.add_argument('--pin', nargs=2, metavar=('KEY', 'SOURCE'), action='append', default=[],
                             help='protect a topic, lane, report group or path with an indirect reference (repeatable)')
     retirement.add_argument('--references-reviewed', action='store_true',
@@ -1311,12 +1308,10 @@ def main(argv: list[str] | None = None) -> int:
 
         return open_items.view(args.root.expanduser())
     if args.command == 'retirement-audit':
-        if args.inactive_days < 0:
-            retirement.error('--inactive-days must not be negative')
         sys.dont_write_bytecode = True
-        import retirement as retirement_inventory
+        import retirement
 
-        return retirement_inventory.audit(args, args.today or utc_now().date(), lane_prefix)
+        return retirement.audit(args, args.today or utc_now().date(), lane_prefix)
     if args.command in ('morning', 'eod', 'weekly'):
         return routine(args, args.command)
     roots = [root.expanduser() for root in args.root]
