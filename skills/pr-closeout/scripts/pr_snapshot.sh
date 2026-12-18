@@ -139,6 +139,7 @@ if [[ "$resolved_pr_url" =~ ^https?://[^/]+/([^/]+)/([^/]+)/pull/[0-9]+ ]]; then
 fi
 pr_number="$(jq -r '.number' <<<"$pr_json")"
 pr_state="$(jq -r '.state // ""' <<<"$pr_json")"
+pr_draft="$(jq -r '.isDraft == true' <<<"$pr_json")"
 head_ref="$(jq -r '.headRefName // ""' <<<"$pr_json")"
 head_oid="$(jq -r '.headRefOid // ""' <<<"$pr_json")"
 review_decision="$(jq -r '.reviewDecision // ""' <<<"$pr_json")"
@@ -196,10 +197,16 @@ while :; do
       -f query='query($owner:String!, $repo:String!, $number:Int!) { repository(owner:$owner, name:$repo) { pullRequest(number:$number) { reviewThreads(first:100) { nodes { id isResolved isOutdated comments(last:1) { nodes { author { login } path line url createdAt } } } pageInfo { hasNextPage endCursor } } } } }')"
   fi
 
-  page_nodes="$(jq '.data.repository.pullRequest.reviewThreads.nodes' <<<"$page_json")"
+  if ! thread_page="$(jq -ce 'select((.errors // []) == []) | .data.repository.pullRequest.reviewThreads
+      | select((.nodes | type) == "array" and all(.nodes[]; (.isResolved | type) == "boolean")
+        and (.pageInfo.hasNextPage | type) == "boolean")' <<<"$page_json")"; then
+    echo "review thread data incomplete on page $threads_pages; aborting snapshot" >&2
+    exit 1
+  fi
+  page_nodes="$(jq '.nodes' <<<"$thread_page")"
   threads_json="$(jq -s '.[0] + .[1]' <(printf '%s' "$threads_json") <(printf '%s' "$page_nodes"))"
-  has_next_page="$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage' <<<"$page_json")"
-  threads_cursor="$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor // ""' <<<"$page_json")"
+  has_next_page="$(jq -r '.pageInfo.hasNextPage' <<<"$thread_page")"
+  threads_cursor="$(jq -r '.pageInfo.endCursor | strings' <<<"$thread_page")"
   [[ "$has_next_page" == "true" ]] || break
   if [[ -z "$threads_cursor" ]]; then
     echo "review thread pagination reported more pages but no cursor; aborting snapshot" >&2
@@ -335,7 +342,7 @@ case "$merge_state" in
     merge_blocking=true
     ;;
   *)
-    merge_blocking=false
+    merge_blocking="$pr_draft"
     ;;
 esac
 if [[ "$failing_count" -gt 0 ]]; then

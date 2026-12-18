@@ -24,6 +24,8 @@ data = json.loads(Path(os.environ['FIXTURE_DATA']).read_text())
 mode = os.environ.get('FIXTURE_MODE', 'stable')
 if args[:2] == ['pr', 'view']:
     pr = data['pr'].copy()
+    if mode == 'draft-clean':
+        pr['isDraft'] = True
     final = any(call[:2] == ['pr', 'view'] for call in previous)
     if final:
         if mode == 'final-error':
@@ -71,6 +73,15 @@ elif args[:2] == ['api', 'graphql']:
     nodes = [node] if mode == 'threads' or (mode == 'pagination' and second) else []
     page = {'nodes': nodes, 'pageInfo': {'hasNextPage': mode == 'pagination' and not second,
                                         'endCursor': 'cursor' if not second else None}}
+    if mode == 'null-threads':
+        page = None
+    elif mode == 'missing-page-info' or (mode == 'bad-second-page' and second):
+        del page['pageInfo']
+    elif mode == 'bad-second-page':
+        page['pageInfo']['hasNextPage'] = True
+    elif mode == 'missing-thread-resolution':
+        del node['isResolved']
+        page['nodes'] = [node]
     print(json.dumps({'data': {'repository': {'pullRequest': {'reviewThreads': page}}}}))
 else:
     print('unexpected gh call: ' + repr(args), file=sys.stderr)
@@ -121,13 +132,16 @@ class SnapshotTests(unittest.TestCase):
         return subprocess.check_output(['git', '-C', str(self.repo), *args],
                                        input=input, text=True, env=self.env).strip()
 
-    def run_snapshot(self, mode='stable', output=None):
+    def snapshot_result(self, mode, output):
         self.calls_file.unlink(missing_ok=True)
         args = ['bash', str(HELPER), '--repo', str(self.repo), '--github-repo', 'example/project', '--pr', '123']
         if output:
             args.append(output)
-        result = subprocess.run(args, env=dict(self.env, FIXTURE_MODE=mode), text=True,
-                                capture_output=True, timeout=10, check=False)
+        return subprocess.run(args, env=dict(self.env, FIXTURE_MODE=mode), text=True,
+                              capture_output=True, timeout=10, check=False)
+
+    def run_snapshot(self, mode='stable', output=None):
+        result = self.snapshot_result(mode, output)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         if output != '--summary':
             self.assertIn('observation', json.loads(result.stdout), 'snapshot must expose collection consistency')
@@ -209,6 +223,21 @@ class SnapshotTests(unittest.TestCase):
                 if mode == 'pagination':
                     self.assertEqual(len([c for c in calls if c[:2] == ['api', 'graphql']
                                          and not any('commits(last:1)' in v for v in c)]), 2)
+
+    def test_incomplete_thread_pages_never_report_zero(self):
+        for mode in ('null-threads', 'missing-page-info', 'bad-second-page', 'missing-thread-resolution'):
+            with self.subTest(mode=mode):
+                result = self.snapshot_result(mode, '--summary')
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('review thread data incomplete', result.stderr)
+                self.assertEqual(result.stdout, '')
+
+    def test_draft_blocks_even_when_merge_state_is_clean(self):
+        text, _ = self.run_snapshot('draft-clean')
+        snapshot = json.loads(text)
+        self.assertTrue(snapshot['observation']['consistent'])
+        self.assertEqual(snapshot['pr']['mergeStateStatus'], 'CLEAN')
+        self.assertTrue(snapshot['blockers']['mergeStateBlocking'])
 
     def test_summary_identifies_consistent_changed_and_unknown_observations(self):
         for mode, label in (('stable', 'consistent'), ('head', 'changed'), ('final-error', 'unknown')):
