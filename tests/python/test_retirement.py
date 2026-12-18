@@ -464,15 +464,30 @@ retirement.current_lane_hints = move_head
             'example/cinder': self.page(self.pr(8, '2026-12-10T00:00:00Z', head=None),
                                         self.pr(9, '2026-12-10T00:00:00Z', head=None)),
         }))
-        before = {p: p.stat().st_mtime_ns for p in self.root.rglob('*')}
+
+        def snapshot():
+            # Check coordinator data, refs and index, not filesystem timestamps.
+            worktree = {}
+            for path in self.root.rglob('*'):
+                relative = path.relative_to(self.root)
+                if relative.parts[0] == '.git':
+                    continue
+                if path.is_symlink():
+                    worktree[relative] = path.readlink()
+                else:
+                    worktree[relative] = None if path.is_dir() else path.read_bytes()
+            refs = self.git('show-ref', '--head', capture_output=True).stdout
+            return worktree, refs, (self.root / '.git/index').read_bytes()
+
+        before = snapshot()
         out = self.audit('--references-reviewed')
+        self.assertEqual(before, snapshot())
         self.assertIn('2026-09-16 UTC, https://github.com/example/library/pull/900; inactive (retirement candidate only)',
                       self.repositories(out))
         self.assertIn('2026-12-14 UTC, https://github.com/example/beacon/pull/20; active', out.stdout)
         self.assertIn('2026-12-10 UTC, https://github.com/example/cinder/pull/9; active', out.stdout)
         self.assertNotIn('example/library', out.stdout.split('Exact-list approval checklist', 1)[1])
         self.assertEqual(self.log.read_text().splitlines(), ['example/beacon', 'example/cinder', 'example/library'])
-        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.root.rglob('*')})
         self.assertIn('/pull/900; active', self.audit('--repo-idle-days', '91').stdout)
         self.assertEqual(self.audit('--repo-idle-days', '0').returncode, 2)
 
