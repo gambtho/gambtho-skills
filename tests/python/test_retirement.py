@@ -301,6 +301,25 @@ class RetirementTest(unittest.TestCase):
                 out = self.audit('--references-reviewed', '--pin', pin, 'active lookup')
                 self.assertRegex(out.stdout, r"'example/beacon': .*; 31 lanes; held by 'active lookup'")
 
+    def test_unused_record_title_does_not_attribute_untyped_ledger_history(self):
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.state.write_text('# State\n')
+        lanes = self.root / 'lanes'
+        lanes.mkdir()
+        (lanes / 'W1.record.md').write_text('lane: W1\ntitle: Migration: refresh evidence\nprs: example/tools#9\n')
+        ledger = self.root / 'OPEN-ITEMS.json'
+        item = dict(id='migration-review', kind='owner', topic='migration', actor='owner', action='review',
+                    subject={'key': 'review', 'wait': 'decision', 'evidence': 'Decide whether to continue'})
+        ledger.write_text(json.dumps(dict(version=2, items=[item])))
+        self.commit('2026-10-01')
+        ledger.write_text('{"version":2,"items":[]}')
+        self.commit('2026-11-03')
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("unattributed: 1 (examples: 'OPEN-ITEMS.json:migration-review')", out.stdout)
+        self.assertIn("Mark 'example/tools'", out.stdout)
+        self.assertNotIn("Mark 'migration'", out.stdout)
+
     def test_colliding_repo_names_do_not_merge_and_ambiguous_lanes_are_not_nominated(self):
         self.state.write_text('# State\n')
         self.config.write_text('## Repositories\n| `one/atlas` | checkout |\n| `two/atlas` | checkout |\n')

@@ -738,8 +738,7 @@ def discover_projects(root, path, groups, rows, prefix, repos, aliases):
             for alias in (project_name(name) for name in hints if '/' not in name):
                 if alias:
                     aliases[alias].update(qualified[lane])
-    for hints in titles.values():
-        names.update(hints)
+    # Record titles are lane-local fallbacks, never catalog entries for unrelated evidence.
     catalog = ProjectNames(names, aliases)
     lanes = defaultdict(set)
 
