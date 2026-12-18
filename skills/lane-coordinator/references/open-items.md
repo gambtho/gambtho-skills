@@ -29,6 +29,8 @@ summarized turn, even if the summary says nothing changed.
    the current ledger, then reread it. A failed live read keeps the affected row unknown;
    don't close it or act as if its evidence were verified. Exit 1 can mean either a ledger
    error or a view with unknown rows; read the diagnostic and the rows, not just the exit code.
+   An empty ledger exits 0 but says it is empty and when the file was last written (UTC).
+   This is not evidence that every wait was recorded. Check live attention as usual.
 3. Read pending attention from scratch, without `--cursor`:
    `lane wait --attention --by "$coord" --timeout 0 --json`. If the controller can't be
    read, mark attention coverage unknown. Inspect exact cards, reports and uncertain start
@@ -36,8 +38,13 @@ summarized turn, even if the summary says nothing changed.
    neither does a missing card. A replacement card hash is a different decision target.
    Read `STATE-archive.md` or legacy history only for a lookup or closure reconciliation.
 4. Recheck exact evidence before acting. Don't restore approvals from a summary or from
-   the ledger. For a PR ask, use the full `asks.py` check and current head, CI and gate
-   evidence; a queue observation alone is not a merge recommendation.
+   the ledger. An open PR can show CI failing, CI running, open review threads or
+   other blockers. More than one can appear. A PR with a matching head, passing CI,
+   complete thread coverage and no visible blocker is ready for the owner to look at,
+   even in a repo without a merge queue. Missing CI (including no rollup), incomplete
+   threads or other missing evidence stay unknown. Queued and merged describe lifecycle,
+   not readiness. A changed head needs reverification before acting on the row. For a
+   PR ask, use the full `asks.py` check and current head, CI and gate evidence.
 
 In ledger mode, use `--open-items` on morning, end-of-day and weekly commands so they
 require the file. Add `--open-items-root "$root"` to the existing `watch --by "$coord"`
@@ -54,15 +61,8 @@ Don't claim the interval while offline or without the running stream.
    obligations in the **trial** folder's `OPEN-ITEMS.json`, not the transcript or closed
    history. Don't invent a PR head, card hash or prerequisite. If a wait can't be
    represented or reconciled, leave STATE in charge and defer the switch.
-2. Use version 1 (`{"version": 1, "items": []}`). Each row needs a stable `id`, `kind`,
-   `subject`, `actor` and `action`; `topic` and UTC `not_before` are optional. Use these
-   subjects (see [the schema](../scripts/open_items.py) for all fields):
-   - `pr`: `repo` (`owner/repo`), `number`, `head` (full commit SHA).
-   - `gate`: `task` (`project`, `number`, optional `host`), `card_hash` (exact SHA-256).
-   - `dependency`: `waiting` (task) and `requires` (for example,
-     `{"kind":"accepted_outcome","id":"O1"}` or
-     `{"kind":"merged_pr","repo":"owner/repo","number":42}`). Name the exact
-     Outcomes ID for recorded acceptance; task completion alone can't prove it.
+2. Use version 2 (`{"version": 2, "items": []}`) and the [row formats](#ledger-format)
+   below. Existing version 1 files still work.
 
    Validate the whole candidate with `python3 "$checker" open-items --root "$trial"`
    (`trial` is the private trial folder). Compare both views against the fresh evidence:
@@ -78,8 +78,9 @@ Don't claim the interval while offline or without the running stream.
    by same-directory atomic rename, rechecking the revision you read before replacing
    any existing ledger. Record `Open items: ledger`
    and update the watch and routine invocations. Then replace migrated waits in STATE
-   with ledger IDs or a link to the full view. Keep all five cells and launch identity
-   of every required `state-row@1`. Don't keep two editable lists. If interrupted,
+   with ledger IDs or a link to the full view. Include waits in `Waiting on others` and
+   pending actions in the Outcomes table, but keep the Outcomes facts. Keep all five
+   cells and launch identity of every required `state-row@1`. Don't keep two editable lists. If interrupted,
    reread the setting, ledger and STATE and finish reconciling before acting.
 
 Only the coordinator writes the ledger. Record an obligation before handing it off.
@@ -89,6 +90,75 @@ was read at the start of the edit. If they differ, reread and reconcile. Otherwi
 replace by same-directory atomic rename. Store no live status, approvals or answers.
 Remove a row only after positive resolution or explicit cancellation; keep material
 decisions in their usual home. Use the bundled closure procedure for completed task rows.
+
+## Ledger format
+
+Each row needs a stable slug `id`, `kind`, `subject`, `actor` and `action`. `topic`
+(a slug) and `not_before` (UTC `YYYY-MM-DDTHH:MM:SSZ`) are optional. Parking a
+row does not hide it. Numbers are positive integers. A task reference has `project`,
+`number` and optional `host`.
+
+- `pr` subject: `repo` (`owner/repo`), `number`, `head` (full lowercase commit SHA).
+  Optionally add `after_merge: {"task": ..., "actor": ..., "action": ...}` for a
+  close-after-merge step. The view marks it due when the recorded head is merged.
+  Confirm the follow-up separately before removing the row. The main `action` is
+  what was recorded, not a live verdict; use the live status to spot new blockers.
+- `gate` subject: `task` and `card_hash` (exact SHA-256). Use this when there is
+  a real lane card, not as a placeholder for a no-card decision.
+- `owner` subject: stable slug `key`, `wait` (`decision`, `try`, `command`, or `reply`),
+  and `evidence`. State what would settle it and where to verify that (e.g. `Owner
+  approves a design in the review record`). Set the owner and requested step in
+  `actor` and `action`. The checker shows the criterion; it does not run the command,
+  inspect the referenced source or treat its existence as a reply or approval.
+- `dependency` subject: `waiting` names what is blocked, and `requires` is a nonempty
+  array. **All** prerequisites must be met. `waiting` is a tagged reference:
+  `{ "kind": "step", "id": "upgrade-window" }`, `task` with `task`, `pr` with
+  `repo` and `number`, `gate` with `task` and `card_hash`, or `owner` with `key`. These
+  references label the waiting target; they don't look up other rows by ID.
+
+Each prerequisite is a tagged object:
+
+| `kind` | Other fields | What settles it |
+|---|---|---|
+| `merged_pr` | `repo`, `number` | The PR merged. |
+| `delivered_gate` | `task`, `card_hash` | Verified delivery of the answer for that exact card. |
+| `accepted_outcome` | `id` | The named STATE outcome records `works` with evidence and a try date. |
+| `accepted_task_outcome` | `task` | Legacy predicate; task completion by itself does not settle it. Use a named outcome when available. |
+| `verified_evidence` | `evidence` | The coordinator manually checks the stated criterion, e.g. a try result or another coordinator's reply. |
+
+For example, a rollout pause can wait for two merges and a recorded try:
+
+```json
+{
+  "id": "rollout-window",
+  "kind": "dependency",
+  "subject": {
+    "waiting": { "kind": "step", "id": "rollout-window" },
+    "requires": [
+      { "kind": "merged_pr", "repo": "example/service", "number": 42 },
+      { "kind": "merged_pr", "repo": "example/client", "number": 8 },
+      { "kind": "accepted_outcome", "id": "O1" }
+    ]
+  },
+  "actor": "coordinator",
+  "action": "Schedule the rollout window"
+}
+```
+
+The view lists every prerequisite. It can report a resolved candidate only when it
+can verify them all. Manual evidence stays open in the view; reconcile it against
+its source and confirm all other prerequisites before doing the dependent action.
+
+### Moving from version 1 to 2
+
+No change is required to keep using a version 1 file. To use the new fields, update
+all installs that read the same ledger before switching it to version 2. In a staged
+copy, change `version` to `2`. For each existing dependency, wrap its `requires`
+object in an array and replace its `waiting` task with
+`{ "kind": "task", "task": <the original task object> }`. Existing PR and gate
+rows don't need changes. Validate the staged copy and replace the live file using
+the same checked write as above. An older checker cannot read version 2. Before
+downgrading to one, roll back to STATE as below; don't restore a stale copy of the ledger.
 
 ## Roll back without losing waits
 

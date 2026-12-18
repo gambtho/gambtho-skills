@@ -58,6 +58,7 @@ per approved multi-PR plan until its last piece merges or the human drops the pl
 Cite the IDs of the Outcomes rows it moves. A plan without an outcome is off-goal:
 stop and ask the human. When the last piece merges, try each linked outcome next or
 record the pending try, owner and date against it before removing the plan row.
+In ledger mode, keep the outcome and date here and link to the owner-try item for the action.
 Link to the approved plan and keep its pieces named and ordered at the source, including
 issues folded into the plan. Name the first piece not yet started, or use `none unstarted`
 if all remaining pieces are in progress.
@@ -83,14 +84,17 @@ Parked: <links to paused lane rows, without repeating their facts>.
 ## Needs the human
 
 Legacy: priority-ordered one-liners; link to a lane row rather than repeating its facts.
-In ledger mode, point to `OPEN-ITEMS.json` or its item IDs instead of copying migrated waits.
-A lane's next-action cell can point to the same ID; keep all five cells.
+In ledger mode, point to `OPEN-ITEMS.json` or its item IDs instead of copying waits.
+Use owner rows for no-card decisions, tries, commands and replies. Put a published
+lane's close-after-merge action on its PR row. Point the lane's next-action cell to
+the ledger ID; keep all five cells and the launch identity.
 
 1. <decision or action and link, or none>
 
 ## Waiting on others
 
-Only waits not already a lane row's next actor.
+Legacy: only waits not already a lane row's next actor. In ledger mode, point to
+ledger IDs instead of repeating prerequisites, people or actions.
 
 - **<person>:** <question or action and link>
 

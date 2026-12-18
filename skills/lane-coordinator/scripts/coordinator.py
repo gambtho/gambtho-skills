@@ -1223,7 +1223,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     now = sub.add_parser('now', help='print the current UTC time; use it for every time you write')
     now.add_argument('--stamp', action='store_true', help='print `YYYY-MM-DD HH:MM UTC` instead of ISO 8601')
-    ledger = sub.add_parser('open-items', help='read-only view of OPEN-ITEMS.json')
+    ledger = sub.add_parser('open-items', help='read-only wait and PR status view of OPEN-ITEMS.json',
+                            description='Show every ledger wait and its evidence; PR readiness is not merge approval.')
     ledger.add_argument('--root', type=pathlib.Path, required=True, help='coordinator folder')
     watch = sub.add_parser('watch', help='watch all lanes and print rows when one changes')
     watch.add_argument('--by', required=True, help='only watch tasks started with this coordinator name')
