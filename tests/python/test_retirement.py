@@ -102,7 +102,10 @@ class RetirementTest(unittest.TestCase):
             data.extend(payload + b'\n')
             if i == 0:
                 for root, lane in (('coord/', 9), ('', 10)):
-                    record = f'lane: W{lane}\nprs: example/library#10\n'.encode()
+                    record = f'lane: W{lane}\nprs: example/library#10\n\n'.encode()
+                    if root:
+                        # The deleted Markdown record's header still identifies it.
+                        record += b'x' * (1024 * 1024)
                     data.extend(f'M 100644 inline {root}lanes/W{lane}.record.md\ndata {len(record)}\n'.encode() + record + b'\n')
             if i == count - 1:
                 data.extend(b'D coord/lanes/W9.record.md\n')
@@ -118,6 +121,10 @@ class RetirementTest(unittest.TestCase):
         self.assertIn("'example/library': lane count not checked", section)
         self.assertIn('Git path history size limit reached', section)
         self.assertIn('Archive STATE.md:3', out.stdout)
+        out = self.audit('--references-reviewed', patch='retirement.MAX_HISTORY_BYTES = 1024 * 1024')
+        section = self.repositories(out)
+        self.assertIn("'example/library': lane count not checked", section)
+        self.assertIn('Git attribution history size limit reached', section)
 
     def test_empty_sections_and_reference_review_guidance(self):
         self.state.write_text('# State\n')

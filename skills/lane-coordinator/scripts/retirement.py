@@ -453,26 +453,39 @@ def historical_lane_hints(path, prefix):
             raise ValueError('Git path history size limit reached')
     total_bytes, seen = 0, set()
     with git_pipe('cat-file', '--batch-command') as batch:
-        def request(op, oid):
+        def read_bytes(size):
             time_left()
-            batch.stdin.write(op + b' ' + oid + b'\n')
+            data = batch.stdout.read(size)
+            if len(data) != size:
+                raise ValueError('truncated Git attribution blob')
+            return data
+
+        def blob(oid, name):
+            nonlocal total_bytes
+            time_left()
+            batch.stdin.write(b'contents ' + oid + b'\n')
             batch.stdin.flush()
             header = batch.stdout.readline(128).split()
             if len(header) != 3 or header[:2] != [oid, b'blob']:
                 raise ValueError('missing or invalid Git attribution blob')
-            return int(header[2])
-
-        def blob(oid, artifact=False):
-            nonlocal total_bytes
-            if artifact and request(b'info', oid) > MAX_DOCUMENT:
-                return b''
-            size = request(b'contents', oid)
+            size = int(header[2])
             total_bytes += size
-            if not 0 <= size <= MAX_DOCUMENT or total_bytes > MAX_HISTORY_BYTES:
+            if size < 0 or total_bytes > MAX_HISTORY_BYTES:
                 raise ValueError('Git attribution history size limit reached')
-            data = batch.stdout.read(size)
-            if len(data) != size or batch.stdout.read(1) != b'\n':
-                raise ValueError('truncated Git attribution blob')
+            # Numbered Markdown carries identity in its header. Read that header
+            # even from large files, but charge every byte drained to the budget.
+            markdown_header = name != 'STATE.md' and name.lower().endswith('.md')
+            if size > MAX_DOCUMENT and not markdown_header:
+                raise ValueError(f'{name}: Git attribution document size limit reached')
+            length = min(size, METADATA_BYTES + 1) if markdown_header else size
+            data = read_bytes(length)
+            remaining = size - length
+            while remaining:
+                chunk = min(remaining, MAX_DOCUMENT)
+                read_bytes(chunk)
+                remaining -= chunk
+            if read_bytes(1) != b'\n':
+                raise ValueError('invalid Git attribution blob terminator')
             return data
 
         tokens = iter(raw.split(b'\0'))
@@ -488,13 +501,13 @@ def historical_lane_hints(path, prefix):
                 continue
             seen.add((name, oid))
             if name == 'STATE.md':
-                for lane, hints in state_lane_hints(blob(oid).decode('utf-8'), prefix).items():
+                for lane, hints in state_lane_hints(blob(oid, name).decode('utf-8'), prefix).items():
                     state[lane].update(hints)
             elif name == 'OPEN-ITEMS.json':
-                for lane, hints in ledger_lane_hints(open_items.parse(blob(oid)), prefix):
+                for lane, hints in ledger_lane_hints(open_items.parse(blob(oid, name)), prefix):
                     ledger[lane].update(hints)
             elif numbered_lane(name, prefix):
-                hints = artifact_hints(name, blob(oid, artifact=True), prefix) if metadata_file(name) else ()
+                hints = artifact_hints(name, blob(oid, name), prefix) if metadata_file(name) else ()
                 artifacts[name].add(frozenset(hints))
     if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
         raise ValueError('Git HEAD changed during scan')
@@ -515,7 +528,9 @@ def current_lane_hints(root, groups, prefix):
                 if not stat.S_ISREG(info.st_mode):
                     continue
                 markdown = path.lower().endswith('.md')
-                if metadata_file(path) and (markdown or info.st_size <= MAX_DOCUMENT):
+                if metadata_file(path):
+                    if not markdown and info.st_size > MAX_DOCUMENT:
+                        raise ValueError(f'{path}: attribution document size limit reached')
                     size = METADATA_BYTES + 1 if markdown else MAX_DOCUMENT
                     with os.fdopen(os.open(name, FILE, dir_fd=fd), 'rb') as stream:
                         if stamp(info) != stamp(os.fstat(stream.fileno())):
