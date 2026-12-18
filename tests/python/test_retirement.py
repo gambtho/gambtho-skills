@@ -241,7 +241,7 @@ class RetirementTest(unittest.TestCase):
         out = self.audit('--references-reviewed')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         projects = out.stdout.split('Declared projects:')[1].split('Closed STATE rows:')[0]
-        self.assertRegex(projects, r"'example/catalog': inactive; 42 days .* source '[a-f0-9]+\^:lanes/202-catalog-cleanup.md'; 3 lanes; candidate")
+        self.assertRegex(projects, r"'example/catalog': inactive; 75 days .* source '[a-f0-9]+:lanes/203-launch.json'; 3 lanes; candidate")
         self.assertEqual(projects.count('unattributed:'), 1)
         self.assertIn("unattributed: 2 (examples: 'lanes/501-signal-lookalike.md', 'lanes/502-no-metadata.md')", projects)
         for key in ('example/signal', 'example/botany', 'example/lighthouse'):
@@ -396,6 +396,61 @@ class RetirementTest(unittest.TestCase):
         self.assertIn("unattributed: 1 (examples: 'OPEN-ITEMS.json:migration-review')", out.stdout)
         self.assertIn("Mark 'example/tools'", out.stdout)
         self.assertNotIn("Mark 'migration'", out.stdout)
+
+    def test_bulk_cleanup_keeps_deleted_lanes_at_their_last_work_date(self):
+        self.declare('library')
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.state.write_text('# State\n')
+        (self.root / 'OPEN-ITEMS.json').write_text('{"version":1,"items":[]}')
+        lanes = self.root / 'lanes'
+        lanes.mkdir()
+        for i in range(1, 468):
+            (lanes / f'W{i}.record.md').write_text(f'lane: W{i}\nprs: example/library#{i}\n')
+            (lanes / f'W{i}-prompt.md').write_text(f'Work for lane {i}.\n')
+        report = self.root / 'reports/W1-REPORT.md'
+        report.write_text('Initial report.\n')
+        self.commit('2026-10-01')
+        report.write_text('Last substantive result.\n')
+        self.commit('2026-11-10')
+        last_work = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=self.root, text=True).strip()
+        for path in sorted(lanes.iterdir())[:787]:
+            path.unlink()
+        self.commit('2026-12-15')
+        for path in lanes.iterdir():
+            path.unlink()
+        report.unlink()
+        self.commit('2026-12-15')
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("'example/library': inactive; 35 days since substantive work; last activity 2026-11-10; "
+                      f"source '{last_work}:reports/W1-REPORT.md'; 467 lanes; candidate", out.stdout)
+        self.assertNotIn('^:lanes/', out.stdout)
+
+    def test_exact_moves_do_not_reset_activity_but_edited_moves_do(self):
+        self.declare('ledger', 'canvas')
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.state.write_text('# State\n')
+        (self.root / 'OPEN-ITEMS.json').write_text('{"version":1,"items":[]}')
+        lanes, reports, archive = (self.root / name for name in ('lanes', 'reports', 'archive'))
+        lanes.mkdir()
+        archive.mkdir()
+        (lanes / 'W1-prompt.md').write_text('Project: ledger\nDate: 2026-11-06\n')
+        (reports / 'W1-REPORT.md').write_text('Completed work for the ledger.\n')
+        (archive / 'W2-prompt.md').write_text('Project: ledger\nRestored unchanged.\n')
+        (lanes / 'W3-prompt.md').write_text('Project: canvas\nDraft.\n')
+        subprocess.run(['git', 'add', 'archive'], cwd=self.root, check=True)
+        self.commit('2026-11-03')
+        (lanes / 'W1-prompt.md').rename(lanes / 'W1-renamed.md')
+        (reports / 'W1-REPORT.md').rename(archive / 'W1-REPORT.md')
+        (archive / 'W2-prompt.md').rename(lanes / 'W2-restored.md')
+        (lanes / 'W3-prompt.md').unlink()
+        (lanes / 'W3-edited.md').write_text('Project: canvas\nNew recommendation with supporting evidence.\n')
+        subprocess.run(['git', 'add', '-A', 'archive'], cwd=self.root, check=True)
+        self.commit('2026-12-15')
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertRegex(out.stdout, r"'example/ledger': inactive; 39 days .*2026-11-06; source '[^']+'; 2 lanes; candidate")
+        self.assertRegex(out.stdout, r"'example/canvas': active; 0 days .*:lanes/W3-edited.md'; 1 lane")
 
     def test_colliding_repo_names_do_not_merge_and_ambiguous_lanes_are_not_nominated(self):
         self.state.write_text('# State\n')

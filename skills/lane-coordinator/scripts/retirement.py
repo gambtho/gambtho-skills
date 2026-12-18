@@ -551,7 +551,7 @@ def git_history(path, prefix):
 
     location = git('rev-parse', '--is-shallow-repository', '--show-prefix', missing_repo=True)
     if location is None:
-        return {}, {}, None, set(), 'no Git history'
+        return {}, {}, None, set(), set(), 'no Git history'
     shallow, _, folder = os.fsdecode(location).partition('\n')
     folder = folder.removesuffix('\n')
     if shallow != 'false':
@@ -565,11 +565,22 @@ def git_history(path, prefix):
             paths.append(f':(top,glob,icase){glob_folder}{directory_name}/{start}*')
             if directory_name == 'reports':
                 paths.append(f':(top,glob,icase){glob_folder}{directory_name}/{start}*/**')
+    # Paths still select commits. Diff the full selected commit so Git can pair
+    # exact moves across the audit boundary, then discard unscoped entries.
     with git_pipe('log', '--first-parent', '--diff-merges=first-parent', '--no-show-signature',
-                  '--no-renames', '--raw', '--no-abbrev', '-z', '--format=%x1e%H%x00%ct', head, '--', *paths) as log:
+                  '--full-diff', '--find-renames=100%', '--raw', '--no-abbrev', '-z',
+                  '--format=%x1e%H%x00%ct', head, '--', *paths) as log:
         raw = log.stdout.read(MAX_HISTORY_PATH_BYTES + 1)
         if len(raw) > MAX_HISTORY_PATH_BYTES:
             raise ValueError('Git path history size limit reached')
+    def scoped(raw_name):
+        name = os.fsdecode(raw_name)
+        if name.startswith(folder):
+            name = name[len(folder):]
+            if name in meta_paths or numbered_lane(name, prefix):
+                return name
+        return ''
+
     tokens = iter(raw.split(b'\0'))
     history = []
     for token in tokens:
@@ -578,11 +589,19 @@ def git_history(path, prefix):
             day = dt.datetime.fromtimestamp(int(next(tokens)), dt.timezone.utc).date()
             history.append((revision, day, []))
         elif token.strip():
-            _, mode, _, oid, kind = token.split()
-            name = os.fsdecode(next(tokens)).removeprefix(folder)
-            history[-1][2].append((kind, mode, oid, name))
+            _, mode, old_oid, oid, kind = token.split()
+            name = scoped(next(tokens))
+            changes = history[-1][2]
+            if kind == b'R100':
+                if name:
+                    changes.append((b'D', mode, oid, name))
+                name = scoped(next(tokens))
+                if name:
+                    changes.append((b'A' if name in meta_paths else b'R', mode, oid, name))
+            elif name and (name in meta_paths or old_oid != oid):
+                changes.append((kind, mode, oid, name))
     versions, observations = {}, {}
-    artifact_last = {}
+    tracked_artifacts = set()
     artifact_versions = defaultdict(dict)
     total_bytes = 0
     with git_pipe('cat-file', '--batch-command') as batch:
@@ -631,15 +650,18 @@ def git_history(path, prefix):
                         observation = (day, f'{revision}{"" if added else "^"}:{folder}{pointer}')
                         observations[row] = max(observation, observations.get(row, observation))
                     versions[name] = current
-                elif numbered_lane(name, prefix):
-                    hints, date = LaneHints(), None
+                else:
                     if kind == b'D':
-                        hints = artifact_last.pop(name, LaneHints())
-                    elif mode.startswith(b'100') and metadata_file(name):
-                        hints, date = artifact_metadata(name, read_blob(oid, artifact=True), prefix)
-                        artifact_last[name] = hints
-                    else:
-                        artifact_last.pop(name, None)
+                        tracked_artifacts.discard(name)
+                        continue
+                    if not mode.startswith(b'100'):
+                        tracked_artifacts.discard(name)
+                        continue
+                    tracked_artifacts.add(name)
+                    if kind == b'R':
+                        continue
+                    hints, date = (artifact_metadata(name, read_blob(oid, artifact=True), prefix)
+                                   if metadata_file(name) else (LaneHints(), None))
                     # Keep the dates of distinct explicit identities separate. A
                     # later rewrite by a foreign repo is not declared activity.
                     previous, committed, explicit = artifact_versions[name].get(hints.projects, (LaneHints(), None, None))
@@ -657,7 +679,7 @@ def git_history(path, prefix):
     if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
         raise ValueError('Git HEAD changed during scan')
     head_rows = versions.get('STATE.md', {}) | versions.get('OPEN-ITEMS.json', {})
-    return observations, artifact_versions, head_rows, dirty_artifacts, 'first-parent Git HEAD history'
+    return observations, artifact_versions, head_rows, dirty_artifacts, tracked_artifacts, 'first-parent Git HEAD history'
 
 
 def current_artifacts(root, reports_groups, prefix):
@@ -759,9 +781,9 @@ class ProjectActivity(NamedTuple):
 def discover_projects(root, path, groups, rows, prefix, catalog):
     error = None
     try:
-        historical, history_files, head_rows, dirty_files, coverage = git_history(path, prefix)
+        historical, history_files, head_rows, dirty_files, tracked_files, coverage = git_history(path, prefix)
     except (OSError, ValueError, OverflowError, RecursionError, StopIteration, subprocess.TimeoutExpired) as exc:
-        historical, history_files, head_rows, dirty_files, coverage = {}, {}, None, set(), ''
+        historical, history_files, head_rows, dirty_files, tracked_files, coverage = {}, {}, None, set(), set(), ''
         error = 'Git history time limit reached' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
     files = dict(current_artifacts(root, groups, prefix))
     all_rows = rows.keys() | historical.keys()
@@ -858,12 +880,9 @@ def discover_projects(root, path, groups, rows, prefix, catalog):
                 activity.dates.update(value for value in (committed, explicit) if value)
                 if committed:
                     committed_by_repo[key] = max(committed[0], committed_by_repo.get(key, committed[0]))
-                elif ((name in files and not (explicit or key in committed_by_repo)) or
-                      (name in dirty_files and (not explicit or explicit[0] <= committed_by_repo.get(key, dt.date.min)))):
+                elif name in files and ((not explicit and name not in tracked_files) or
+                        (name in dirty_files and (not explicit or explicit[0] <= committed_by_repo.get(key, dt.date.min)))):
                     activity.undated.add(name)
-        if name in dirty_files and name not in files:
-            for key in committed_by_repo:
-                result[key].undated.add(name)
     return result, unattributed, coverage, error
 
 

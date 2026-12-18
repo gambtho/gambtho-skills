@@ -58,10 +58,11 @@ in [lane-rules.md](lane-rules.md).
   never creates a project from a title, filename, or undeclared PR. Unmatched evidence
   appears in one `unattributed` summary and never becomes a nomination. Old lanes of
   active projects aren't nominations; closed STATE rows have their own archive section.
-- An edit to any attributed STATE or ledger row, prompt, record, or numbered report resets
-  inactivity for the whole project. The audit uses the newest change in this folder's
-  first-parent Git history or a dated record (`Last activity:`, `Last updated:`, or `Date:`
-  followed by `YYYY-MM-DD`), not mtime or due dates. The default is strictly more than 21
+- An attributed STATE or ledger row change, or added or edited prompt, record, or numbered
+  report, resets inactivity for the whole project. File deletions and unchanged renames or
+  archive moves do not count as work; a deleted lane retains its last work date. The audit
+  uses this folder's first-parent Git history or an explicit activity date (`Last activity:`,
+  `Last updated:`, or `Date:` followed by `YYYY-MM-DD`), not mtime or due dates. The default is strictly more than 21
   days (`--inactive-days` changes it). If history is incomplete or over budget, automatic
   projects are `not checked`. Verify ambiguous attribution or undated local changes before
   nominating anything. Use `--topic <alias-or-owner/repo> <YYYY-MM-DD> <source-pointer>` to
