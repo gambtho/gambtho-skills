@@ -220,9 +220,23 @@ QUALIFIED_PR = re.compile(rf'(?<![\w./-])({REPO_NAME})#([1-9][0-9]*)(?!\w)'
 def uncommented_lines(text):
     fence, comment = None, False
     for line in text.splitlines():
-        if comment or '<!--' in line:
-            comment = '-->' not in line
-            continue
+        if not fence and (comment or '<!--' in line):
+            parts, cursor = [], 0
+            while True:
+                if comment:
+                    end = line.find('-->', cursor)
+                    if end < 0:
+                        break
+                    cursor, comment = end + 3, False
+                start = line.find('<!--', cursor)
+                if start < 0:
+                    parts.append(line[cursor:])
+                    break
+                parts.append(line[cursor:start])
+                cursor, comment = start + 4, True
+            line = ''.join(parts)
+            if not line.strip():
+                continue
         if marker := re.match(r'^ {0,3}(`{3,}|~{3,})', line):
             if fence is None or marker[1].startswith(fence):
                 fence = marker[1] if fence is None else None
@@ -330,25 +344,33 @@ def metadata_file(path):
 
 def artifact_hints(path, data, prefix, activity):
     if path.lower().endswith('.json'):
+        is_evidence = path.startswith('reports/') and path.casefold().endswith('-evidence.json')
         try:
             record = json.loads(data, object_pairs_hook=open_items.unique_keys)
         except (ValueError, RecursionError):
-            return set()
+            record = None
         if not isinstance(record, dict):
+            if is_evidence:
+                activity.add_malformed_evidence(())
             return set()
-        if path.startswith('reports/') and path.casefold().endswith('-evidence.json'):
+        objects = [record, *(record.get(key) for key in ('lane', 'task'))]
+        hints = {project_name(obj.get(field)) for obj in objects if isinstance(obj, dict)
+                 for field in ('project', 'repo', 'repository')} - {''}
+        if is_evidence:
             evidence = record.get('evidence')
-            if isinstance(evidence, dict) and isinstance(evidence.get('pr'), str):
-                activity.add_refs(evidence['pr'])
+            pr = evidence.get('pr') if isinstance(evidence, dict) else None
+            if isinstance(pr, str) and QUALIFIED_PR.fullmatch(pr):
+                activity.add_refs(pr)
+            elif not (isinstance(evidence, dict) and 'pr' not in evidence
+                      and isinstance(evidence.get('summary'), str) and evidence['summary'].strip()):
+                activity.add_malformed_evidence(hints)
         elif path.startswith('lanes/') and path.casefold().endswith('-launch.json'):
             branch, task = record.get('branch'), record.get('name')
             if isinstance(task, str) and TASK_NAME.fullmatch(task) and isinstance(branch, str):
                 stem = 'lane/' + task
                 if branch == stem or (branch.startswith(stem + '-') and BRANCH_SUFFIX.fullmatch(branch[len(stem) + 1:])):
                     activity.add_launch(task, branch, record.get('controller_base'))
-        objects = [record, *(record.get(key) for key in ('lane', 'task'))]
-        return {project_name(obj.get(field)) for obj in objects if isinstance(obj, dict)
-                for field in ('project', 'repo', 'repository')} - {''}
+        return hints
     text = data[:METADATA_BYTES].decode('utf-8', errors='replace')
     if len(data) > METADATA_BYTES:
         text = text.rpartition('\n')[0]
@@ -398,6 +420,7 @@ def artifact_hints(path, data, prefix, activity):
     return names
 
 
+@contextmanager
 def historical_lane_hints(path, prefix, activity):
     """Read historical identity, not dates, in one path log and one blob batch."""
     deadline = time.monotonic() + HISTORY_SECONDS
@@ -411,8 +434,9 @@ def historical_lane_hints(path, prefix, activity):
             raise ValueError('Git history time limit reached')
         return remaining
 
-    def git(*args, missing_repo=False, missing_head=False):
-        result = subprocess.run([*command, *args], env=env, capture_output=True, timeout=time_left())
+    def git(*args, missing_repo=False, missing_head=False, timeout=None):
+        result = subprocess.run([*command, *args], env=env, capture_output=True,
+                                timeout=time_left() if timeout is None else timeout)
         if result.returncode:
             if missing_head and result.returncode == 1 and not result.stderr:
                 return None
@@ -462,7 +486,7 @@ def historical_lane_hints(path, prefix, activity):
             paths.append(f':(top,glob,icase){glob_folder}{directory_name}/{start}*')
             if directory_name == 'reports':
                 paths.append(f':(top,glob,icase){glob_folder}{directory_name}/{start}*/**')
-    with git_pipe('log', '--first-parent', '--diff-merges=first-parent', '--no-show-signature', '--format=',
+    with git_pipe('log', '--root', '--first-parent', '--diff-merges=first-parent', '--no-show-signature', '--format=',
                   '--no-relative', '--no-renames', '--raw', '--no-abbrev', '-z', head, '--', *paths) as log:
         raw = log.stdout.read(MAX_HISTORY_PATH_BYTES + 1)
         if len(raw) > MAX_HISTORY_PATH_BYTES:
@@ -524,14 +548,15 @@ def historical_lane_hints(path, prefix, activity):
             elif numbered_lane(name, prefix):
                 hints = artifact_hints(name, blob(oid, name), prefix, activity) if metadata_file(name) else ()
                 artifacts[name].add(frozenset(hints))
-    if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
+    yield state, artifacts
+    # Pin HEAD across both the historical and worktree reads. The latter has its own deadline.
+    if git('rev-parse', '--verify', '--quiet', 'HEAD', missing_head=True, timeout=5) != revision:
         raise ValueError('Git HEAD changed during scan')
-    return state, artifacts
 
 
 def current_lane_hints(root, groups, prefix, activity):
     def entries(fd, dirname, names):
-        for i, name in enumerate(names):
+        for i, (name, expected) in enumerate(names):
             if i >= MAX_ENTRIES or time.monotonic() >= deadline:
                 raise ValueError('numbered artifact traversal limit reached')
             path = f'{dirname}/{name}'
@@ -540,6 +565,8 @@ def current_lane_hints(root, groups, prefix, activity):
             hints = ()
             if '/' not in name:
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if stamp(info) != expected:
+                    raise ValueError(f'{path}: changed since {dirname.removesuffix("s")} inventory')
                 if not stat.S_ISREG(info.st_mode):
                     continue
                 markdown = path.lower().endswith('.md')
@@ -555,26 +582,56 @@ def current_lane_hints(root, groups, prefix, activity):
                             raise ValueError(f'{path}: changed during read')
             yield path, frozenset(hints)
 
+    def lanes_snapshot():
+        try:
+            with directory('lanes', root) as fd, os.scandir(fd) as listing:
+                before = stamp(os.fstat(fd))
+                files = {}
+                for i, entry in enumerate(listing):
+                    if i >= MAX_ENTRIES or time.monotonic() >= deadline:
+                        raise ValueError('numbered artifact traversal limit reached')
+                    if numbered_lane(f'lanes/{entry.name}', prefix):
+                        files[entry.name] = stamp(entry.stat(follow_symlinks=False))
+                if stamp(os.fstat(fd)) != before:
+                    raise ValueError('lanes: directory changed during scan')
+                return before, files
+        except FileNotFoundError as exc:
+            if exc.filename != 'lanes':
+                raise
+            return None
+
     deadline = time.monotonic() + 10
     with directory('reports', root) as fd:
         # The report inventory already checked nested files without following links.
-        yield from entries(fd, 'reports', (path[8:] for files in groups.values() for path, _ in files))
-    try:
-        with directory('lanes', root) as fd, os.scandir(fd) as listing:
-            yield from entries(fd, 'lanes', (entry.name for entry in listing))
-    except FileNotFoundError as exc:
-        if exc.filename != 'lanes':
-            raise
+        yield from entries(fd, 'reports', ((path[8:], meta) for files in groups.values() for path, meta in files))
+    initial = lanes_snapshot()
+    if initial is not None:
+        with directory('lanes', root) as fd:
+            if stamp(os.fstat(fd)) != initial[0]:
+                raise ValueError('lanes: directory changed during scan')
+            yield from entries(fd, 'lanes', initial[1].items())
+    if lanes_snapshot() != initial:
+        raise ValueError('numbered lane entries changed during scan')
+
+
+def numbered_reports(groups, prefix):
+    return {path: meta for files in groups.values() for path, meta in files if numbered_lane(path, prefix)}
 
 
 def repository_lanes(root, path, groups, state, prefix, repos, aliases, activity):
     # Ledger task numbers are not coordinator lane IDs. The ledger is still
     # checked independently for reference protections on manual topics/files.
-    history_state, artifacts = historical_lane_hints(path, prefix, activity)
-    for lane, hints in state_lane_hints(state, prefix).items():
-        history_state[lane].update(hints)
-    for name, hints in current_lane_hints(root, groups, prefix, activity):
-        artifacts[name].add(hints)
+    with historical_lane_hints(path, prefix, activity) as (history_state, artifacts):
+        for lane, hints in state_lane_hints(state, prefix).items():
+            history_state[lane].update(hints)
+        for name, hints in current_lane_hints(root, groups, prefix, activity):
+            artifacts[name].add(hints)
+        # Catch additions, deletions and post-read edits, including in report subdirectories.
+        latest, unknown = reports(root, prefix)
+        if any(numbered_lane(name, prefix) for name, _, _ in unknown):
+            raise ValueError('unknown numbered report entries')
+        if numbered_reports(latest, prefix) != numbered_reports(groups, prefix):
+            raise ValueError('numbered report entries changed during scan')
 
     def resolve(hints):
         names = {project_name(value) for value in hints}
@@ -609,6 +666,7 @@ class LanePRs:
         self.branches = defaultdict(set)
         self.numbered_refs = defaultdict(set)
         self.state_ref_overflow = set()
+        self.malformed_pr_repos = set()
         self.aliases = aliases
 
     def task_repo(self, task):
@@ -632,6 +690,17 @@ class LanePRs:
             repo = (short_repo or url_repo).casefold()
             if repo in self.refs:
                 self.refs[repo].add(short_number or url_number)
+
+    def add_malformed_evidence(self, hints):
+        scopes = set()
+        for hint in hints:
+            if hint in self.refs:
+                scopes.add(hint)
+            else:
+                candidates = self.aliases.get(hint, ())
+                scopes.add(next(iter(candidates)) if len(candidates) == 1 else None)
+        # If we couldn't parse and unambiguously attribute it, any repo could be affected.
+        self.malformed_pr_repos.add(scopes.pop() if len(scopes) == 1 else None)
 
     def add_state_numbers(self, label, text, lane_label):
         """A bare PR number is only a hint until its same-repo task branch agrees."""
@@ -737,6 +806,8 @@ def pr_time(value):
 
 
 def repository_activity(repo, lane_prs, budget, today, idle_days, reviewed):
+    if None in lane_prs.malformed_pr_repos or repo in lane_prs.malformed_pr_repos:
+        return 'not checked (malformed numbered PR evidence)'
     if repo in lane_prs.state_ref_overflow:
         return 'not checked (STATE PR evidence limit reached)'
     if not budget.request():
@@ -863,6 +934,8 @@ def audit(args, today, lane_prefix):
             activity = LanePRs(repos, aliases)
             if repos:
                 try:
+                    if any(numbered_lane(path, prefix) for path, _, _ in unknown_entries):
+                        raise ValueError('unknown numbered report entries')
                     counts, unattributed = repository_lanes(root, root_path.absolute(), groups, state,
                                                             prefix, repos, aliases, activity)
                 except (OSError, ValueError, RecursionError, StopIteration, subprocess.TimeoutExpired) as exc:

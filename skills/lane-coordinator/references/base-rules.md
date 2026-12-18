@@ -55,12 +55,14 @@ in [lane-rules.md](lane-rules.md).
   Ledger tasks remain reference protections, not lane IDs: a task number need not match
   its coordinator lane number.
 - Bounded, first-parent Git history supplements lane counts, including lanes no longer on
-  disk. If history cannot be read completely, lane counts are `not checked` with the reason.
-  The activity column shows the latest lane PR and its UTC date, using the newest of its
+  disk. If history or numbered report entries cannot be checked completely, lane counts and
+  the unattributed total are `not checked` with the reason. The activity column shows the latest lane PR and its UTC date, using the newest of its
   opening, update and merge times on GitHub. It matches qualified PR references in
   numbered lane records, readiness evidence and dedicated PR columns in STATE lane rows.
   It also matches same-repo lane branches recorded at launch or named for a STATE task ID
   that identifies one declared repository, including branches with dashed UUID suffixes.
+  Malformed numbered PR evidence leaves activity `not checked` for the affected repository,
+  or for all repositories when its scope is unknown.
   A bare `#123` in a lane row or note is checked only in the current STATE snapshot.
   The PR's same-repo branch must agree with the task ID on that line. If a repository
   exceeds 4,096 distinct bare-number and task pairs, only its activity is `not checked`;

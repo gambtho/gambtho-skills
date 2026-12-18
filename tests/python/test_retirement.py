@@ -183,6 +183,7 @@ print(json.dumps(response))
                 data.extend(b'D coord/lanes/W9.record.md\n')
             data.extend(b'\n')
         subprocess.run(['git', 'fast-import', '--quiet'], input=data, cwd=parent, check=True, capture_output=True)
+        subprocess.run(['git', 'config', 'log.showRoot', 'false'], cwd=parent, check=True)
         index = parent / '.git/index'
         self.assertFalse(index.exists())
         out = self.audit('--references-reviewed')
@@ -206,6 +207,156 @@ print(json.dumps(response))
         section = self.repositories(out)
         self.assertIn("'example/library': lane count not checked", section)
         self.assertIn('Git attribution history size limit reached', section)
+
+    def test_repository_declarations_keep_text_outside_html_comments(self):
+        self.config.write_text('## Repositories <!-- declaration -->\n| Repo | Checkout |\n|---|---|\n'
+                               '<!-- | example/hidden | ignored | -->\n'
+                               '| example/library | checkout <!-- ignored | extra --> |\n'
+                               '<!-- multi\n| example/hidden | ignored |\n'
+                               '-->| example/beacon | checkout | <!-- trailing -->\n'
+                               '```md\n<!-- unclosed comment inside code\n'
+                               '| example/hidden | ignored |\n```\n'
+                               '## Repositories\n| Repo |\n|---|\n| example/atlas |\n')
+        self.init_history()
+        section = self.repositories(self.audit('--references-reviewed'))
+        for repo in ('example/library', 'example/beacon', 'example/atlas'):
+            self.assertIn(f"'{repo}': 0 lanes", section)
+        self.assertNotIn('hidden', section)
+
+    def test_numbered_report_changes_after_inventory_are_not_counted(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        self.init_history()
+        report = self.root / 'reports/W9-REPORT.md'
+        report.write_text('Project: library\n')
+        self.assertIn("'example/library': 1 lane;", self.repositories(self.audit('--references-reviewed')))
+        self.log.unlink()
+        out = self.audit('--references-reviewed', patch=f'''
+from pathlib import Path
+original = retirement.reports
+def change(*args):
+    inventory = original(*args)
+    Path({str(report)!r}).write_text('Project: unrelated\\n')
+    return inventory
+retirement.reports = change
+''')
+        section = self.repositories(out)
+        self.assertIn('lane count not checked; activity: not checked (lane evidence incomplete)', section)
+        self.assertIn('reports/W9-REPORT.md: changed since report inventory', section)
+        self.assertFalse(self.log.exists())
+
+    def test_numbered_worktree_evidence_added_during_scan_invalidates_inventory(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        self.init_history()
+        (self.root / 'lanes').mkdir()
+        (self.root / 'lanes/W8.record.md').write_text('lane: W8\nprs: example/library#8\n')
+        for dirname, filename, detail in (
+                ('reports', '9-evidence.json', 'numbered report entries changed during scan'),
+                ('lanes', '9.record.md', 'numbered lane entries changed during scan')):
+            with self.subTest(dirname=dirname):
+                new = self.root / dirname / filename
+                out = self.audit('--references-reviewed', patch=f'''
+from pathlib import Path
+original = retirement.artifact_hints
+def add_during_read(path, *args):
+    hints = original(path, *args)
+    if path == 'lanes/W8.record.md':
+        Path({str(new)!r}).write_text('new lane evidence')
+    return hints
+retirement.artifact_hints = add_during_read
+''')
+                section = self.repositories(out)
+                self.assertIn('lane count not checked; activity: not checked (lane evidence incomplete)', section)
+                self.assertIn(detail, section)
+                self.assertFalse(self.log.exists())
+                new.unlink()
+
+    def test_unknown_numbered_reports_make_counts_and_activity_unchecked(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        self.init_history()
+        (self.root / 'reports/9-run').mkdir()
+        self.state.write_text('## Tasks\n| Task | PR |\n|---|---|\n| library-7 | example/library#7 |\n')
+        self.responses.write_text(json.dumps({'example/library': self.page(self.pr(7, '2026-11-01T00:00:00Z'))}))
+        self.assertIn('/pull/7; inactive', self.repositories(self.audit('--references-reviewed')))
+        self.log.unlink()
+        out = self.audit('--references-reviewed', patch='''
+original = retirement.directory
+def deny(name, parent):
+    if name == '9-run':
+        raise PermissionError(name)
+    return original(name, parent)
+retirement.directory = deny
+''')
+        self.assertIn("'reports/9-run': unreadable directory", out.stdout)
+        (self.root / 'reports/10-evidence.json').symlink_to('missing')
+        linked = self.audit('--references-reviewed')
+        self.assertIn("'reports/10-evidence.json': symlink", linked.stdout)
+        for scan in (out, linked):
+            section = self.repositories(scan)
+            self.assertIn('lane count not checked; activity: not checked (lane evidence incomplete)', section)
+            self.assertIn("unattributed: not checked ('unknown numbered report entries')", section)
+            self.assertNotIn('/pull/7', section)
+        self.assertFalse(self.log.exists())
+
+    def test_malformed_numbered_pr_evidence_blocks_an_older_activity_claim(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        self.state.write_text('## Tasks\n| Task | PR |\n|---|---|\n| library-7 | example/library#7 |\n')
+        evidence = self.root / 'reports/9-evidence.json'
+        evidence.write_text('{"evidence":{"summary":"No PR yet"}}')
+        self.responses.write_text(json.dumps({'example/library': self.page(
+            self.pr(9, '2026-12-15T00:00:00Z'), self.pr(8, '2026-12-14T00:00:00Z'),
+            self.pr(7, '2026-11-01T00:00:00Z'))}))
+        self.init_history('reports/9-evidence.json')
+        self.assertIn('/pull/7; inactive', self.repositories(self.audit('--references-reviewed')))
+        self.log.unlink()
+        evidence.write_text('{"evidence":{"summary":"No PR yet","pr":null}}')
+        self.assertIn('not checked (malformed numbered PR evidence)', self.repositories(self.audit('--references-reviewed')))
+        evidence.write_text('{"evidence":{"pr":"example/library#8"},"evidence":{"pr":"example/library#9"}}')
+        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                        'commit', '-qam', 'Ambiguous evidence'], cwd=self.root, check=True)
+        for exists in (True, False):
+            if not exists:
+                evidence.unlink()
+            section = self.repositories(self.audit('--references-reviewed'))
+            self.assertIn("'example/library': 0 lanes; activity: not checked (malformed numbered PR evidence)", section)
+            self.assertNotIn('/pull/7', section)
+        self.assertFalse(self.log.exists())
+
+    def test_attributed_malformed_evidence_only_blocks_its_repository(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library, example/beacon |\n')
+        self.state.write_text('## Tasks\n| Task | PR |\n|---|---|\n| beacon-7 | example/beacon#7 |\n')
+        (self.root / 'reports/9-evidence.json').write_text('{"project":"library","evidence":{"pr":null}}')
+        self.init_history()
+        self.responses.write_text(json.dumps({'example/beacon': self.page(
+            self.pr(7, '2026-12-15T00:00:00Z', head='example/beacon'))}))
+        section = self.repositories(self.audit('--references-reviewed'))
+        self.assertIn("'example/library': 1 lane; activity: not checked (malformed numbered PR evidence)", section)
+        self.assertIn("'example/beacon': 0 lanes; activity: 2026-12-15 UTC, https://github.com/example/beacon/pull/7; active",
+                      section)
+        self.assertEqual(self.log.read_text().splitlines(), ['example/beacon'])
+
+    def test_head_is_rechecked_after_reading_worktree_lane_evidence(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        self.init_history()
+        (self.root / 'lanes').mkdir()
+        out = self.audit('--references-reviewed', patch=f'''
+from pathlib import Path
+import subprocess
+root = Path({str(self.root)!r})
+original = retirement.current_lane_hints
+def move_head(*args):
+    yield from original(*args)
+    record = root / 'lanes/W9.record.md'
+    record.write_text('lane: W9\\nprs: example/library#9\\n')
+    subprocess.run(['git', 'add', str(record)], cwd=root, check=True)
+    subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                    'commit', '-qm', 'Add lane'], cwd=root, check=True)
+    record.unlink()
+retirement.current_lane_hints = move_head
+''')
+        section = self.repositories(out)
+        self.assertIn('lane count not checked; activity: not checked (lane evidence incomplete)', section)
+        self.assertIn('Git HEAD changed during scan', section)
+        self.assertFalse(self.log.exists())
 
     def test_unavailable_history_does_not_report_a_complete_lane_count(self):
         self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
