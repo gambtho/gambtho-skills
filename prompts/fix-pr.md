@@ -159,9 +159,11 @@ Group inline comments into threads using `in_reply_to_id`. For each thread:
          repository(owner: "{OWNER}", name: "{REPO}") {
            pullRequest(number: {PR_NUMBER}) {
              reviewThreads(first: 100) {
+               pageInfo { hasNextPage }
                nodes {
                  isResolved
                  comments(first: 10) {
+                   pageInfo { hasNextPage }
                    nodes {
                      id
                      databaseId
@@ -178,7 +180,11 @@ Group inline comments into threads using `in_reply_to_id`. For each thread:
        }
      '
      ```
-   - Only include **unresolved threads** in the plan
+   - Only include **unresolved threads** in the plan.
+   - If `reviewThreads.pageInfo.hasNextPage` or any unresolved thread's `comments.pageInfo.hasNextPage`
+     is true (or the pagination data is missing), mark the plan as incomplete. Say which data was
+     truncated or unavailable at the top of the plan and in the final summary; don't claim every
+     unresolved thread was reviewed.
 
 ### 2e: Summarize Collected Comments
 
@@ -209,14 +215,15 @@ Parse the output to identify checks with status `fail` or `error`. Also note che
 
 For each failing check, get the details. First list the check runs:
 ```
-gh api repos/{OWNER}/{REPO}/commits/{HEAD_SHA}/check-runs --jq '.check_runs[] | select(.conclusion == "failure" or .conclusion == "action_required" or .conclusion == "timed_out") | {name: .name, conclusion: .conclusion, output_title: .output.title, output_summary: .output.summary, details_url: .details_url, html_url: .html_url}'
+gh api repos/{OWNER}/{REPO}/commits/{HEAD_SHA}/check-runs --jq '.check_runs[] | select(.conclusion == "failure" or .conclusion == "action_required" or .conclusion == "timed_out") | {id: .id, name: .name, conclusion: .conclusion, output_title: .output.title, output_summary: .output.summary, details_url: .details_url, html_url: .html_url}'
 ```
 
 ### 3c: Get CI Log Excerpts
 
 For each failing check run, attempt to get the failure logs:
 
-1. First try the check run annotations (these often contain the exact error):
+1. First try the check run annotations (these often contain the exact error).
+   Use the `id` from Phase 3b as `{CHECK_RUN_ID}`:
    ```
    gh api repos/{OWNER}/{REPO}/check-runs/{CHECK_RUN_ID}/annotations
    ```
@@ -367,7 +374,7 @@ Next steps:
 - Do NOT run builds, tests, or linters — just analyze existing CI results.
 - Use `gh` for all GitHub interactions, never web fetch.
 - **Shell escaping**: Never use `!=` in jq filters inside bash command substitutions. Always use `select(.field == "value" | not)` instead of `select(.field != "value")` to avoid zsh/bash history expansion issues with `!` inside `$()`.
-- If the PR has no open comments AND all CI checks pass, say so clearly and skip plan generation.
+- Only skip plan generation when coverage is complete, the PR has no open comments, and all CI checks pass.
 - When quoting comments, preserve them exactly — do not paraphrase reviewer feedback.
 - If a comment thread shows the issue was already addressed (author replied with a fix commit), note it in the plan as "Likely resolved — verify" rather than omitting it.
 - Be specific about file paths and line numbers. Vague instructions like "fix the tests" are not acceptable — say exactly which test, which assertion, and what the expected behavior should be.

@@ -298,18 +298,34 @@ SH
   [ "$(wc -l <"$TEST_ROOT/pi-attempts")" -eq 1 ]
 }
 
-@test "Pi fallback uses the selected repository as its working directory" {
+@test "all review routes use the selected repository as their working directory" {
+  set_review_mode open-source
+  mkdir -p "$TEST_ROOT/caller"
+  cp "$TEST_ROOT/prompt.md" "$TEST_ROOT/caller/"
+  stub_command claude 'pwd >"$TEST_ROOT/claude-cwd"; cat >"$TEST_ROOT/claude-prompt"; printf '\''%s\n'\'' '\''{"type":"system","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"success","result":"body"}'\'''
+  stub_command codex 'pwd >"$TEST_ROOT/codex-cwd"; cat >"$TEST_ROOT/codex-prompt"; printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"body"}}'\'' '\''{"type":"turn.completed"}'\'''
   stub_command pi '
     if [ "$1" = auth ]; then printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''; exit 0; fi
     pwd >"$TEST_ROOT/pi-cwd"
+    cat >"$TEST_ROOT/pi-prompt"
     model=""
     while [ "$#" -gt 0 ]; do if [ "$1" = --model ]; then model=$2; break; fi; shift; done
     bare=${model#github-copilot/}
     printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
   '
-  (cd "$TEST_ROOT" && REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
-    bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out")
-  [ "$(cat "$TEST_ROOT/pi-cwd")" = "$TEST_ROOT/repo" ]
+  for route in pi claude codex; do
+    local args=()
+    if [[ "$route" == pi ]]; then args+=(mai); fi
+    (
+      cd "$TEST_ROOT/caller"
+      DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT=../repo PATH="$STUB_BIN:$REVIEW_BIN" \
+        bash "$SKILL_DIR/scripts/$route-review.sh" "${args[@]}" prompt.md "out-$route"
+    )
+    [ "$(cat "$TEST_ROOT/$route-cwd")" = "$TEST_ROOT/repo" ]
+    [ "$(cat "$TEST_ROOT/$route-prompt")" = 'find bugs' ]
+    [ "$(cat "$TEST_ROOT/caller/out-$route.md")" = body ]
+    [ ! -e "$TEST_ROOT/repo/out-$route.md" ]
+  done
 }
 
 @test "Pi fallback removes raw output when body publication fails" {
@@ -424,15 +440,35 @@ SH
   [ ! -e "$TEST_ROOT/next-route" ]
 }
 
-@test "Codex cancellation beats provider-unavailability fallback" {
+@test "personal routes do not fall back when terminal error text mixes cancellation and rate limit" {
   set_review_mode open-source
-  stub_command codex 'cat >/dev/null; printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"request cancelled; service unavailable"}}'\''; exit 1'
-  stub_command pi 'echo pi-called >>"$TEST_ROOT/next-route"; exit 0'
-  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
-    PATH="$STUB_BIN:$REVIEW_BIN" \
-    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -ne 0 ]
-  [ ! -e "$TEST_ROOT/next-route" ]
+  stub_command claude 'printf '\''%s\n'\'' '\''{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Request canceled after rate limit"}'\''; exit 1'
+  stub_command codex 'echo codex >>"$TEST_ROOT/attempts"; printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"Request canceled after rate limit"}}'\''; exit 1'
+  stub_command pi 'echo pi >>"$TEST_ROOT/attempts"; exit 1'
+  for route in claude codex; do
+    DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" REVIEW_MODEL_AUTHOR_FAMILY=mai \
+      PATH="$STUB_BIN:$REVIEW_BIN" \
+      run bash "$SKILL_DIR/scripts/$route-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+    [ "$status" -eq 1 ]
+    if [[ "$route" == claude ]]; then
+      [ ! -e "$TEST_ROOT/attempts" ]
+    else
+      [ "$(cat "$TEST_ROOT/attempts")" = codex ]
+    fi
+  done
+}
+
+@test "Pi does not fall back when terminal error text mixes cancellation and rate limit" {
+  stub_command pi '
+    if [ "$1" = auth ]; then printf '\''%s\n'\'' '\''{"status":"ready","provider":"github-copilot"}'\''; exit 0; fi
+    echo pi >>"$TEST_ROOT/attempts"
+    printf '\''%s\n'\'' '\''{"type":"message_end","message":{"role":"assistant","provider":"github-copilot","model":"gpt-6.1-sol","stopReason":"error","errorMessage":"Request canceled after rate limit"}}'\''
+    exit 1
+  '
+  REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 70 ]
+  [ "$(cat "$TEST_ROOT/attempts")" = pi ]
 }
 
 @test "Codex structured sandbox failure cannot produce a success record" {
@@ -553,6 +589,13 @@ assert "Other nonzero results stop" in adversarial
 assert "do not dispatch a replacement subagent" in polish
 PY
   [ "$status" -eq 0 ]
+}
+
+@test "review docs distinguish the prompt input from the review output" {
+  for doc in references/review-model-routing.md skills/cold-read/SKILL.md skills/second-opinion-core/SKILL.md; do
+    grep -Eq '`--prompt-file` is the input' "$REPO_ROOT/$doc"
+    grep -Eq '`--body-file` is the output' "$REPO_ROOT/$doc"
+  done
 }
 
 @test "review workflows consume the shared ordered routing contract" {

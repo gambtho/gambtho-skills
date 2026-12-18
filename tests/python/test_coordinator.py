@@ -37,13 +37,14 @@ if row is None:
     sys.stderr.write('unexpected call')
     sys.exit(9)
 sys.stdout.write(row['out'])
+sys.stderr.write(row.get('err', ''))
 sys.exit(row.get('exit', 0))
 '''
 
 
-def load_real_asks():
+def load_script(path):
     import importlib.util
-    spec = importlib.util.spec_from_file_location('asks_for_tests', SCRIPT.parent / 'asks.py')
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -405,24 +406,74 @@ class RoutineTests(Base):
         state.write_text(state.read_text()
                          .replace('1. none', '1. Merge W12 (row below), then other/project#12 and #12.')
                          .replace('reports/W12-REPORT.md | Active', 'reports/W12-REPORT.md; #9 | Active'))
-        sys.path.insert(0, str(SCRIPT.parent))
-        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
-        spec = __import__('importlib.util').util.spec_from_file_location('coord_under_test', SCRIPT)
-        module = __import__('importlib.util').util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        seen = []
+        module = load_script(SCRIPT)
+        asks = module.load_asks()
+        with mock.patch.object(module, 'load_asks', return_value=asks), mock.patch.object(asks, 'check') as check:
+            module.open_asks(root)
+        self.assertEqual(check.call_args_list, [mock.call('other/project', 12),
+                                                mock.call('example/project', 12), mock.call('example/project', 9)])
 
-        class FakeAsks:
-            REF = load_real_asks().REF
-            parse_ref = staticmethod(load_real_asks().parse_ref)
+    def test_drift_and_open_asks_agree_on_qualified_refs(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_text(json.dumps({
+            'repos': ['one/core', 'two/core'], 'aliases': {'engine': 'one/core'},
+        }))
+        module = load_script(SCRIPT)
+        morning, asks = module.load_morning(), module.load_asks()
+        morning.configure(root)
+        for text, expected in (
+            ('engine#12/#13', [('one/core', 12), ('one/core', 13)]),
+            ('two/core#12/#13', [('two/core', 12), ('two/core', 13)]),
+            ('https://github.com/one/core/pull/7', [('one/core', 7)]),
+            ('core#12', []),
+        ):
+            with self.subTest(text=text):
+                state = f'## Needs the human\n1. Merge {text}.\n'
+                (root / 'STATE.md').write_text(state)
+                client = mock.Mock()
+                client.failures = []
+                client.gh.return_value = None
+                with mock.patch.object(morning, 'run_read', return_value='head'), \
+                     mock.patch.object(morning, 'old_folders', return_value=[]):
+                    drift, _ = morning.drift(client, state, module.utc_now(), None)
+                with mock.patch.object(module, 'load_asks', return_value=asks), mock.patch.object(asks, 'check') as check:
+                    rows, note = module.open_asks(root)
+                self.assertIsNone(note)
+                self.assertEqual(check.call_args_list, [mock.call(repo, num) for repo, num in expected])
+                self.assertEqual(client.gh.call_args_list, [mock.call('api', f'repos/{repo}/issues/{num}')
+                                                            for repo, num in expected])
+                if not expected:
+                    self.assertIn('- core#12: unknown', drift)
+                    self.assertEqual(rows[0]['ref'], 'core#12')
+                    self.assertTrue(rows[0]['reason'].startswith('unknown:'))
 
-            @staticmethod
-            def run(refs, default):
-                seen.append((refs, default))
-                return []
-        module.load_asks = lambda: FakeAsks
-        module.open_asks(root)
-        self.assertEqual(seen, [(['other/project#12', '#12', '#9'], 'example/project')])
+    def test_object_repo_is_unknown_in_asks_and_store_discovery(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_text('{"repos": [{"repo": "example/project"}]}')
+        (root / 'STATE.md').write_text('## Needs the human\n1. Merge #7.\n')
+        module = load_script(SCRIPT)
+        rows, note = module.open_asks(root)
+        self.assertFalse(rows)
+        self.assertIn('repos must be a nonempty owner/name list', note)
+        repos, notes = module.coordination_repos(root)
+        self.assertNotIn('example/project', repos)
+        self.assertIn('repos must be a nonempty owner/name list', notes[0])
+
+    def test_invalid_utf8_config_is_reported_as_unknown(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_bytes(b'\xff')
+        result = self.run_script('weekly', '--root', 'clean-local')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('unknown: cannot load project configuration:', result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
+
+    def test_unknown_activity_in_title_does_not_mark_checker_incomplete(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').touch()
+        module = load_script(SCRIPT)
+        stdout = '## PRs\n- Activity unknown after refresh\n- Failed queries: 0\n'
+        with mock.patch.object(module.subprocess, 'run', return_value=types.SimpleNamespace(returncode=0, stdout=stdout)):
+            self.assertEqual(module.run_checker(root, 'morning'), (stdout.strip(), True))
 
     def test_unknown_ask_and_incomplete_checker_are_not_clean(self):
         root = self.dir / 'clean-local'
@@ -433,12 +484,76 @@ class RoutineTests(Base):
         self.assertEqual(result.returncode, 1)
         self.assertIn("DON'T ASK example/project#7: unknown: gh exited 1", result.stdout)
 
-    def test_brief_failure_is_unknown_not_clean(self):
-        self.respond({'lane brief example': {'out': 'not json', 'exit': 2}})
-        result = self.run_script('eod', '--root', 'clean-local', '--project', 'example')
+    def test_brief_failure_shows_exit_and_command_diagnostic(self):
+        for stream in ('out', 'err'):
+            with self.subTest(stream=stream):
+                response = {'out': '', 'exit': 2, stream: 'project not registered\nmore details'}
+                self.respond({'lane brief example': response})
+                result = self.run_script('weekly', '--root', 'clean-local', '--project', 'example')
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('- example: unknown (lane brief exited 2: project not registered)', result.stdout)
+                self.assertNotIn('JSONDecodeError', result.stdout)
+                self.assertIn('no floor', result.stdout)
+
+    def test_weekly_checker_reports_config_error_instead_of_usage(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_text('{"repos": ["example/project"], "lane_prefix": "F"}')
+        self.respond({'gh pr list': {'out': '[]'}})
+        result = self.run_script('weekly', '--root', 'clean-local')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('- example: unknown (lane brief failed', result.stdout)
-        self.assertIn('no floor', result.stdout)
+        self.assertIn('unknown: morning.py exited 2 morning.py: error: Cannot load project configuration:', result.stdout)
+        self.assertIn('lane_prefix must be W or lowercase letters followed by -w', result.stdout)
+        self.assertNotIn('usage:', result.stdout)
+
+    def test_disk_floor_uses_local_paths_not_machines(self):
+        module = load_script(SCRIPT)
+        root = self.dir / 'clean-local'
+        fleet_file = self.dir / 'fleet.md'
+        for syntax, target in (
+            ('Disk floor: 50 GiB', root),
+            ('Disk floor: 50 GiB free on `/mnt/example.data`.', pathlib.Path('/mnt/example.data')),
+            ('Disk floor on worker-a: 50 GiB', None),
+            ('Disk floor: 50 GiB free on worker-a', None),
+        ):
+            with self.subTest(syntax=syntax):
+                fleet_file.write_text(syntax + '\n')
+                with mock.patch.object(module.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=10 * 2**30)) as usage:
+                    line, confirmed = module.disk_line(root, module.fleet_info(fleet_file))
+                self.assertFalse(confirmed)
+                if target is None:
+                    usage.assert_not_called()
+                    self.assertIn('unknown: unsupported disk floor', line)
+                    self.assertNotIn('below the floor', line)
+                else:
+                    usage.assert_called_once_with(target)
+                    self.assertIn('floor 50 GiB (fleet file)', line)
+                    self.assertIn('below the floor', line)
+
+    def test_disk_unknown_makes_an_otherwise_clean_routine_incomplete(self):
+        fleet_file = self.dir / 'fleet.md'
+        for syntax in ('Disk floor on worker-a: 50 GiB', 'Disk floor 50 GiB',
+                       'Disk floor: 50 GiB\nDisk floor: 70 GiB'):
+            with self.subTest(syntax=syntax):
+                fleet_file.write_text(syntax + '\n')
+                result = self.run_script('morning', '--root', 'clean-local', '--fleet', 'fleet.md')
+                self.assertIn('unknown: unsupported disk floor', result.stdout)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    def test_disk_below_floor_is_a_known_failure(self):
+        fleet_file = self.dir / 'fleet.md'
+        fleet_file.write_text('Disk floor: 50 GiB\n')
+        module = load_script(SCRIPT)
+        with mock.patch.object(module.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=10 * 2**30)):
+            line, ok = module.disk_line(self.dir / 'clean-local', module.fleet_info(fleet_file))
+        self.assertIn('below the floor', line)
+        self.assertNotIn('unknown', line)
+        self.assertFalse(ok)
+
+    def test_fleet_template_names_supported_disk_floor_syntax(self):
+        template = (SCRIPT.parent.parent / 'references/fleet-template.md').read_text()
+        self.assertIn('`Disk floor: <N> GiB`', template)
+        self.assertIn('Disk floor: <N> GiB free on `<absolute-path>`', template)
+        self.assertIn('Host names are not supported', template)
 
     def test_eod_reports_unpushed_commits_from_local_upstream(self):
         root = self.dir / 'clean-local'
@@ -483,10 +598,10 @@ class RoutineTests(Base):
         root = self.dir / 'clean-local'
         fake = self.tmp / 'scripts'
         shutil.copytree(SCRIPT.parent, fake)
-        (fake / 'morning.py').write_text(
-            'import json, os, sys\n'
-            'WORD_BUDGETS = {"STATE": 1600}\n'
+        checker = (fake / 'morning.py').read_text().rsplit('if __name__', 1)[0]
+        (fake / 'morning.py').write_text(checker +
             'if __name__ == "__main__":\n'
+            '    import sys\n'
             '    open(os.environ["FAKE_LOG"], "a").write(json.dumps(["morning.py", *sys.argv[1:]]) + "\\n")\n'
             '    print("checker ran")\n')
         (root / 'coordination.json').write_text('{"repos": ["example/project"]}')
@@ -503,7 +618,8 @@ class RoutineTests(Base):
         self.assertEqual(modes, [[], ['--check', '--no-save'], ['--check', '--no-save']])
         self.assertEqual(sorted(p.relative_to(root) for p in root.rglob('*')), before)
         # Exit 0 with failed queries is still unknown, not a clean read.
-        (fake / 'morning.py').write_text('WORD_BUDGETS = {"STATE": 1600}\nprint("## Failed queries\\n- `x`: timeout")\n')
+        (fake / 'morning.py').write_text(checker +
+            'if __name__ == "__main__":\n    print("## Failed queries\\n- `x`: timeout")\n')
         result = subprocess.run([sys.executable, str(fake / 'coordinator.py'), 'eod', '--root', str(root)],
                                 capture_output=True, text=True, timeout=60, check=False,
                                 env={**os.environ, 'FAKE_LOG': str(self.log)})

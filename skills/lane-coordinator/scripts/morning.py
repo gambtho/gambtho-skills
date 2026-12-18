@@ -28,9 +28,8 @@ ROOT = pathlib.Path.cwd()
 STAMP = ROOT / '.morning-last-run'
 ME = None
 NOTIFICATIONS = INTERNAL_TRACKER = False
-DECISION_PREFIX, LANE_PREFIX = 'D', 'W'
+LANE_PREFIX = 'W'
 LEGACY_LANE_PREFIXES = ()
-RECORD_FILES = ()
 SHARED_ROOT = ROOT
 TRACKED_SERIES = []
 CHECK_SETTINGS = {}
@@ -104,19 +103,29 @@ def workspace_root(root):
     return pathlib.Path(root if root is not None else pathlib.Path.cwd()).expanduser().resolve()
 
 
-def configure(root):
-    """Validate base and optional supplemental settings before publishing globals."""
-    global ROOT, STAMP, REPOS, WATCH, OWN_ONLY, OURS, ALIASES, NOTIFICATIONS, INTERNAL_TRACKER
-    global ME, RECORD_FILES, SHARED_ROOT, DECISION_PREFIX, LANE_PREFIX, TRACKED_SERIES
-    global CHECK_SETTINGS, INTERNAL_SOURCE, LIMITS, LEGACY_LANE_PREFIXES
+def repo_name(value):
+    return isinstance(value, str) and re.fullmatch(r'[\w.-]+/[\w.-]+', value)
+
+
+def read_project_config(root):
+    """Read the base settings and validate their keys and repository list."""
     config = json.loads(read_text(root / 'coordination.json'))
-    repo_name = lambda x: isinstance(x, str) and re.fullmatch(r'[\w.-]+/[\w.-]+', x)
-    path_name = lambda x: isinstance(x, str) and bool(x.strip())
     if not isinstance(config, dict) or set(config) - BASE_KEYS:
         raise ValueError('coordination.json: expected object with existing project keys')
     repos = config.get('repos')
     if not isinstance(repos, list) or not repos or not all(repo_name(r) for r in repos):
         raise ValueError('repos must be a nonempty owner/name list')
+    return config
+
+
+def configure(root):
+    """Validate base and optional supplemental settings before publishing globals."""
+    global ROOT, STAMP, REPOS, WATCH, OWN_ONLY, OURS, ALIASES, NOTIFICATIONS, INTERNAL_TRACKER
+    global ME, SHARED_ROOT, LANE_PREFIX, TRACKED_SERIES
+    global CHECK_SETTINGS, INTERNAL_SOURCE, LIMITS, LEGACY_LANE_PREFIXES
+    config = read_project_config(root)
+    repos = config['repos']
+    path_name = lambda x: isinstance(x, str) and bool(x.strip())
     for key in ('ours', 'own_only'):
         group = config.get(key, [])
         if not isinstance(group, list) or not all(isinstance(r, str) and r in repos for r in group):
@@ -205,11 +214,15 @@ def configure(root):
     ROOT, STAMP = root, root / '.morning-last-run'
     REPOS, WATCH = tuple(repos), tuple(map(tuple, watch))
     OWN_ONLY, OURS, ALIASES = set(config.get('own_only', [])), set(config.get('ours', [])), aliases.copy()
-    # Explicit aliases determine display; missing repository basenames remain usable refs.
-    ALIASES.update({r.split('/')[-1]: r for r in repos if r.split('/')[-1] not in ALIASES})
+    # Only unambiguous basenames become implicit aliases; explicit aliases win.
+    by_basename = {}
+    for repo in repos:
+        by_basename.setdefault(repo.split('/')[-1], set()).add(repo)
+    for basename, targets in by_basename.items():
+        if len(targets) == 1:
+            ALIASES.setdefault(basename, next(iter(targets)))
     NOTIFICATIONS, INTERNAL_TRACKER = config.get('notifications', False), config.get('internal_tracker', False)
-    ME, RECORD_FILES, SHARED_ROOT = me, tuple(resolve(p) for p in files), shared
-    DECISION_PREFIX, LANE_PREFIX = config.get('decision_prefix', 'D'), prefix
+    ME, SHARED_ROOT, LANE_PREFIX = me, shared, prefix
     LEGACY_LANE_PREFIXES = tuple(dict.fromkeys(legacy_prefixes))
     TRACKED_SERIES, CHECK_SETTINGS, INTERNAL_SOURCE = series, settings, source
     LIMITS = {'seconds': limits.get('seconds', 300), 'queries': limits.get('queries', 600)}
@@ -347,22 +360,27 @@ def lane_pattern(legacy=True):
     return rf"(?:{alternatives})\d+"
 
 
-def lane_number(lane):
-    return int(lane.removeprefix(LANE_PREFIX).removeprefix("W"))
-
-
-def parse_pr_refs(text):
-    """Qualified shorthand and GitHub PR URLs; inherit only adjacent /#N lists."""
+def parse_pr_refs(text, *, include_bare=False):
+    """Qualified shorthand and GitHub PR URLs, plus bare asks when requested."""
     pattern = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)"
-                         r"|\b([\w.-]+(?:/[\w.-]+)?)#(\d+)((?:/#\d+)*)")
+                         r"|\b([\w.-]+(?:/[\w.-]+)?)#(\d+)((?:/#\d+)*)"
+                         r"|(?<![\w/#])#(\d+)\b")
+    default_repo = REPOS[0] if len(REPOS) == 1 else None
     refs = []
     for lineno, line in enumerate(text.splitlines(), 1):
         for match in pattern.finditer(line):
-            repo = match[1] or (match[3] if "/" in match[3] else ALIASES.get(match[3]))
-            numbers = [int(match[2] or match[4])]
-            numbers += [int(n) for n in re.findall(r"#(\d+)", match[5] or "")]
+            url_repo, url_num, name, short_num, suffix, bare = match.groups()
+            if bare:
+                if not include_bare:
+                    continue
+                repo, alias, numbers = default_repo, '', [int(bare)]
+            else:
+                repo = url_repo or (name if "/" in name else ALIASES.get(name))
+                alias = name or repo
+                numbers = [int(url_num or short_num)]
+                numbers += [int(n) for n in re.findall(r"#(\d+)", suffix or "")]
             for number in numbers:
-                refs.append(dict(repo=repo, number=number, alias=match[3] or repo,
+                refs.append(dict(repo=repo, number=number, alias=alias,
                                  line=line, lineno=lineno, start=match.start(), end=match.end()))
     return refs
 

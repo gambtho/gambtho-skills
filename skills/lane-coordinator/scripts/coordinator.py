@@ -64,7 +64,7 @@ LEDGER_PASS_SECONDS = 30
 WATCH_IDLE_RECHECK_SECONDS = 10
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
-INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
+INCOMPLETE = re.compile(r'^(?:#+ Failed queries\b|Activity unknown(?:\.$|:)|- Failed queries: [1-9])', re.M)
 LEGACY_ARCHIVE_TEXT = r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md'
 LEGACY_ARCHIVE = re.compile(LEGACY_ARCHIVE_TEXT, re.I)
 ARCHIVE_VERBS = r'append|archive|copy|create|fold|migrate|move|put|save|store|write'
@@ -131,7 +131,7 @@ def year_date(year: str | None, month: str, day: str, today: dt.date) -> dt.date
 
 def fleet_info(path: pathlib.Path | None) -> dict:
     info = {'path': str(path) if path else None, 'retired': [], 'floor_gib': None, 'filesystem': None,
-            'writer': None, 'text': None, 'error': None}
+            'floor_error': None, 'writer': None, 'text': None, 'error': None}
     if path is None:
         return info
     text = read(path)
@@ -147,10 +147,18 @@ def fleet_info(path: pathlib.Path | None) -> dict:
             bare = re.sub(r'^\s*-\s*', '', line).split(' (')[0].split(':')[0].strip()
             names = [bare] if bare else []
         info['retired'] += [name for name in names if not name.startswith('<')]
-    floor = re.search(r'Disk floor:\s*(\d+(?:\.\d+)?)\s*GiB(?:\s+free)?(?:\s+on\s+`?([^`\s.]+)`?)?', text)
-    if floor:
-        info['floor_gib'] = float(floor[1])
-        info['filesystem'] = floor[2]
+    floor_lines = re.findall(r'^[ \t]*(?:[-*][ \t]+)?(Disk floor\b.*)$', text, re.M)
+    if floor_lines:
+        floor = re.fullmatch(r'Disk floor:[ \t]*(\d+(?:\.\d+)?)[ \t]+GiB(?:[ \t]+free)?'
+                             r'(?:[ \t]+on[ \t]+(?:`([^`]+)`|([^`\s]+)))?',
+                             floor_lines[0].rstrip().removesuffix('.'))
+        filesystem = (floor[2] or floor[3]) if floor else None
+        if (len(floor_lines) == 1 and floor and 0 < float(floor[1]) < float('inf')
+                and (filesystem is None or filesystem.startswith(('/', '~/')))):
+            info['floor_gib'] = float(floor[1])
+            info['filesystem'] = filesystem
+        else:
+            info['floor_error'] = 'unsupported disk floor; use `Disk floor: <N> GiB` with an optional local filesystem path'
     writer = re.search(r'^Writer:\s*([^.\n]+)', text, re.M)
     info['writer'] = writer[1].strip() if writer else None
     return info
@@ -836,9 +844,17 @@ def lane_brief(project: str) -> tuple[str, bool]:
     try:
         result = subprocess.run(['lane', 'brief', project, '--json'], capture_output=True, text=True,
                                 timeout=TIMEOUT * 2, stdin=subprocess.DEVNULL, check=False)
-        data = json.loads(result.stdout)
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return f'- {project}: unknown (lane brief failed: {error.__class__.__name__})', False
+    try:
+        data = json.loads(result.stdout)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        detail = (lines or ['no output'])[0][:200]
+        why = f'exited {result.returncode}: {detail}' if result.returncode else 'returned invalid JSON'
+        return f'- {project}: unknown (lane brief {why})', False
     counts = data.get('counts', {})
     text = ', '.join(f'{key} {value}' for key, value in counts.items())
     line = f'- {project}: {text or "no counts"}'
@@ -867,23 +883,28 @@ def run_checker(root: pathlib.Path, mode: str) -> tuple[str, bool]:
         return f'unknown: morning.py did not finish ({error.__class__.__name__})', False
     output = result.stdout.strip() or '(no output)'
     if result.returncode != 0:
-        first = (result.stderr.strip().splitlines() or [''])[0][:200]
-        return f'unknown: morning.py exited {result.returncode} {first}\n{output}', False
+        lines = result.stderr.strip().splitlines()
+        diagnostic = next((line for line in lines if line.startswith('morning.py: error:')),
+                          lines[0] if lines else 'no stderr')
+        return f'unknown: morning.py exited {result.returncode} {diagnostic[:200]}\n{output}', False
     if INCOMPLETE.search(output):
         return f'unknown: some reads failed (see Failed queries)\n{output}', False
     return output, True
 
 
-def disk_line(root: pathlib.Path, fleet: dict) -> str:
-    target = pathlib.Path(fleet['filesystem']).expanduser() if fleet['filesystem'] and fleet['filesystem'].startswith(('/', '~')) else root
+def disk_line(root: pathlib.Path, fleet: dict) -> tuple[str, bool]:
+    if fleet['error'] or fleet['floor_error']:
+        return fleet['error'] or f'unknown: {fleet["floor_error"]}', False
+    target = pathlib.Path(fleet['filesystem']) if fleet['filesystem'] else root
     try:
+        target = target.expanduser()
         free = shutil.disk_usage(target).free / 2**30
-    except OSError as error:
-        return f'unknown: cannot read free space on {target} ({error.__class__.__name__})'
+    except (OSError, RuntimeError) as error:
+        return f'unknown: cannot read free space on {target} ({error.__class__.__name__})', False
     if fleet['floor_gib'] is None:
-        return f'{free:.0f} GiB free on {target}; no floor (no fleet file or no `Disk floor:` line), so not called healthy'
+        return f'{free:.0f} GiB free on {target}; no floor (no fleet file or no `Disk floor:` line), so not called healthy', True
     flag = ' — below the floor: **Needs the human**' if free < fleet['floor_gib'] else ''
-    return f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}'
+    return f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}', not flag
 
 
 def table_value(value: str) -> str | None:
@@ -900,9 +921,8 @@ def valid_github_repo(value: str) -> bool:
 
 
 def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | None], list[str]]:
-    """Resolve repository/store pairs from COORDINATION.md, with JSON overrides."""
+    """Resolve repository/store pairs from the table and configured repository list."""
     repos: dict[str, pathlib.Path | None] = {}
-    notes: list[str] = []
     coordination = read(root / 'COORDINATION.md') or ''
     headers = []
     inside = False
@@ -934,36 +954,15 @@ def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Non
             repos[repo] = None
 
     try:
-        config = json.loads(read(root / 'coordination.json') or '{}')
-    except json.JSONDecodeError as error:
-        return repos, [f'coordination.json is unreadable: {error.msg}']
-    if not isinstance(config, dict):
-        return repos, ['coordination.json is not an object']
-    configured_paths = config.get('review_stores') or config.get('review_store_paths') or config.get('store_paths') or {}
-    if isinstance(configured_paths, dict):
-        for repo, value in configured_paths.items():
-            if isinstance(repo, str) and valid_github_repo(repo) and isinstance(value, str):
-                path = pathlib.Path(value).expanduser()
-                repos[repo] = path if path.is_absolute() else root / path
-    values = config.get('repos') or []
-    if isinstance(values, list):
-        for value in values:
-            if isinstance(value, str):
-                if valid_github_repo(value):
-                    repos.setdefault(value, None)
-                continue
-            if not isinstance(value, dict):
-                continue
-            repo = value.get('repo') or value.get('name')
-            if not isinstance(repo, str) or not valid_github_repo(repo):
-                continue
-            configured = value.get('review_store') or value.get('store_path') or value.get('review_profile')
-            if isinstance(configured, str) and configured.strip():
-                path = pathlib.Path(configured).expanduser()
-                repos[repo] = path if path.is_absolute() else root / path
-            else:
-                repos.setdefault(repo, None)
-    return repos, notes
+        config = load_morning().read_project_config(root)
+    except FileNotFoundError:
+        return repos, []
+    except (OSError, ValueError) as error:
+        return repos, [f'coordination.json is unreadable: {error}']
+    for repo in config['repos']:
+        if valid_github_repo(repo):
+            repos.setdefault(repo, None)
+    return repos, []
 
 
 def aliased_review_repo(repo: str, store_root: pathlib.Path) -> tuple[str, str | None]:
@@ -1086,22 +1085,31 @@ def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:
     state = read(root / 'STATE.md')
     if state is None:
         return [], 'unknown: no STATE.md'
-    asks = load_asks()
+    morning, asks = load_morning(), load_asks()
+    if (root / 'coordination.json').exists():
+        try:
+            morning.configure(root.resolve())
+        except (OSError, ValueError) as error:
+            return [], f'unknown: cannot load project configuration: {error}'
     text = '\n'.join(line for _, line in section(state, 'Needs the human'))
     # An item that links to a lane row ("see W12") asks about that row's PRs.
     rows = {re.sub(r'[`*\[\]]', '', line.split('|')[1]).strip(): line
             for _, line in section(state, 'Open lanes') if line.startswith('|') and line.count('|') > 2}
     text += ''.join('\n' + rows[lane] for lane in dict.fromkeys(re.findall(r'\b([A-Za-z][A-Za-z-]*\d+)\b', text))
                     if lane in rows)
-    refs = list(dict.fromkeys(match[0] for match in asks.REF.finditer(text)))
-    bare = [f'#{n}' for n in dict.fromkeys(re.findall(r'(?<![\w/#])#(\d+)\b', text))]
-    try:
-        repos = json.loads(read(root / 'coordination.json') or '{}').get('repos') or []
-    except (json.JSONDecodeError, AttributeError):
-        repos = []
-    default = repos[0] if len(repos) == 1 else None
-    covered = {f'#{number}' for repo, number in (asks.parse_ref(ref, None) for ref in refs) if repo == default}
-    return asks.run(refs + [ref for ref in bare if ref not in covered], default), None
+    results, seen = [], set()
+    for ref in morning.parse_pr_refs(text, include_bare=True):
+        repo, number, alias = ref['repo'], ref['number'], ref['alias']
+        key = (repo or alias, number)
+        if key in seen:
+            continue
+        seen.add(key)
+        if repo:
+            results.append(asks.check(repo, number))
+        else:
+            detail = f'unresolved repository alias {alias}' if alias else 'no single default repository'
+            results.append({'ref': f'{alias}#{number}', 'verdict': "DON'T ASK", 'reason': f'unknown: {detail}'})
+    return results, None
 
 
 def friction_lines(root: pathlib.Path, today: dt.date) -> list[str]:
@@ -1178,11 +1186,14 @@ def routine(args, mode: str) -> int:
         out.append(line)
         ok = ok and confirmed
     out.append('\n## Disk')
-    out.append(fleet['error'] or disk_line(root, fleet))
+    line, disk_ok = disk_line(root, fleet)
+    out.append(line)
+    ok = ok and disk_ok
     out.append('\n## Open asks in STATE (re-checked live)')
     rows, note = open_asks(root)
     if note:
         out.append(note)
+        ok = False
     elif not rows:
         out.append('none found in "Needs the human"')
     else:

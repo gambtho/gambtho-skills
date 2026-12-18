@@ -8,7 +8,7 @@ if [[ $# -ne 2 ]]; then
   echo "usage: codex-review.sh <prompt-file> <out-prefix>" >&2
   exit 2
 fi
-prompt=$1 out=$2
+prompt=$1 out=$2 repo_root=''
 if [[ ! -f "$prompt" || ! -r "$prompt" ]]; then
   echo "codex-review.sh: prompt file not readable: $prompt" >&2
   exit 2
@@ -25,15 +25,8 @@ if [[ ! -d "$(dirname -- "$out")" ]]; then
 fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-repo_root=${REVIEW_MODEL_REPO_ROOT:-}
-if [[ -z "$repo_root" ]]; then
-  if command -v git >/dev/null; then
-    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-  else
-    repo_root=$(pwd -P)
-  fi
-fi
 source "$script_dir/review-mode.sh"
+review_resolve_paths
 helper=${REVIEW_MODEL_HELPER:-${DOTFILES:-$HOME/.dotfiles}/libexec/review-model}
 selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
 explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
@@ -102,7 +95,7 @@ fi
 raw=$(mktemp "${TMPDIR:-/tmp}/codex-review.XXXXXX")
 trap 'rm -f -- "$raw"' EXIT
 classified_advance=0
-"${codex_cmd[@]}" exec --skip-git-repo-check --sandbox read-only \
+review_in_repo "${codex_cmd[@]}" exec --skip-git-repo-check --sandbox read-only \
   --model gpt-6.1-sol --json -- - <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
 if ((status >= 128)); then
   echo "codex-review.sh: review process terminated by signal $((status - 128))" >>"$out.stderr"
@@ -145,6 +138,8 @@ if ((status == 69)); then
   echo 69 >"$out.exit"
   exit 69
 fi
+# A provider that emitted a receipt did run; classify that receipt, not exit 127.
+if ((status == 127)) && [[ -s "$raw" ]]; then status=70; fi
 if ((status == 127)); then
   if [[ -n "$selected_model" && "$explicit_model" == 1 ]]; then
     ((status == 75)) && status=70
@@ -160,7 +155,7 @@ if ((status == 127)); then
 fi
 if ((status != 0)); then
   cat -- "$raw" >"$out.md"
-  advance=$(python3 - "$raw" <<'PY'
+  advance=$(review_with_error_classifier "$raw" <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -172,11 +167,7 @@ if not events or events[-1].get("type") != "turn.failed":
     raise SystemExit(1)
 error = events[-1].get("error")
 if isinstance(error, dict): error = error.get("message")
-text = error.lower() if isinstance(error, str) else ""
-if any(term in text for term in ("request cancelled", "request canceled", "aborted", "cancelled", "canceled")):
-    raise SystemExit(1)
-if any(term in text for term in ("usage limit", "quota", "rate limit", "authentication required", "not logged in", "not signed in", "provider unavailable", "service unavailable", "temporarily unavailable")):
-    print("advance")
+print(review_error(error))
 PY
   ) || true
   [[ "$advance" == advance ]] && classified_advance=1
