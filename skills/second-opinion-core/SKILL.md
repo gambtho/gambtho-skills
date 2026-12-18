@@ -33,7 +33,8 @@ Prefer `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` when it is executable
 the review request privately, pass the author/current family, and run the first eligible
 route with fallback handled by the helper. If it is unavailable, apply the contract's
 identical ordered table and Pi-role fallback. A Microsoft repository never reaches
-personal Claude or Codex CLIs.
+personal Claude or Codex CLIs. `--prompt-file` is the input: include the full material
+being reviewed. `--body-file` is the output path for the review, not the material.
 
 MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the current model's family is unknown, report the conflict rather than guessing.
 

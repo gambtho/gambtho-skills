@@ -591,6 +591,13 @@ PY
   [ "$status" -eq 0 ]
 }
 
+@test "review docs distinguish the prompt input from the review output" {
+  for doc in references/review-model-routing.md skills/cold-read/SKILL.md skills/second-opinion-core/SKILL.md; do
+    grep -Eq '`--prompt-file` is the input' "$REPO_ROOT/$doc"
+    grep -Eq '`--body-file` is the output' "$REPO_ROOT/$doc"
+  done
+}
+
 @test "review workflows consume the shared ordered routing contract" {
   for skill in second-opinion-core adversarial-review cold-read pr-closeout polish-core; do
     run python3 - "$REPO_ROOT/skills/$skill/SKILL.md" <<'PY'

@@ -80,6 +80,9 @@ workflow needs candidates, or run the full review with:
   --body-file <private-body>
 ```
 
+`--prompt-file` is the input: put the full document or diff to review in it.
+`--body-file` is the output path where the helper writes the review, not the material to review.
+
 The helper falls forward only for a missing executable or a structured terminal result
 classified as unavailable, usage cap, quota, rate limit, or authentication absent.
 Cancellation, permission/sandbox denial, malformed or mismatched output, an unsupported

@@ -30,6 +30,8 @@ Input: `/cold-read FILE` plus who the intended reader is. Ask only for missing i
    [review-model routing contract](../../references/review-model-routing.md). Prefer the
    installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` with
    `--profile cold-read`; otherwise use the contract's Pi-only no-tools fallback in order.
+   `--prompt-file` is the input: include the audience description and full document.
+   `--body-file` is the output path for the reader's response, not the document.
    Resolve the actual model from the completed assistant JSON message, not just the
    configured role, and report the `REVIEW_MODEL_RECORD` or equivalent observed identity.
 
