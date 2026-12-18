@@ -6,9 +6,11 @@ import os
 import pathlib
 import re
 import stat
+import subprocess
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import contextmanager
+from typing import NamedTuple
 
 import open_items
 
@@ -18,7 +20,10 @@ PR_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)', re.I)
 ROW_KEYS = re.compile(r'#\d+|\bO\d+\b|\breports/[^\s`|)\]<>]+', re.I)
 REPORT_BYTES = 50_000_000
 OLD_GROUP_LIMIT = 20
-IDLE_DAYS = 90
+OLD_REPORT_DAYS = 90
+MAX_HISTORY = 256
+MAX_HISTORY_BYTES = 8 * MAX_DOCUMENT
+NEXT_STEP = 'Next: reconcile live and indirect references, then rerun the same retirement-audit command with --references-reviewed.'
 DAY_NS = 86_400 * 10**9
 EPOCH = dt.date(1970, 1, 1)
 DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -136,6 +141,10 @@ def reports(root, prefix):
 
 
 def ledger_references(raw, prefix):
+    return item_references(open_items.parse(raw), prefix)
+
+
+def item_references(items, prefix):
     def subject_refs(value):
         if isinstance(value, open_items.Task):
             return f'{prefix}{value.number} {value.project}-{value.number}'
@@ -147,7 +156,7 @@ def ledger_references(raw, prefix):
             return value.criterion
         return open_items.label(value)
 
-    for item in open_items.parse(raw):
+    for item in items:
         subject = item.subject
         if isinstance(subject, open_items.PullRequest):
             refs = [subject.pr]
@@ -182,6 +191,273 @@ def state_rows(state, prefix):
             # Includes pending tries, plans, decisions, active lanes and retired markers.
             references.append((source, f'{line} {pr_numbers}'))
     return closed, references
+
+
+class TopicRow(NamedTuple):
+    slug: str
+    label: str
+    lane: str
+    keys: tuple
+    date: dt.date | None
+    record: tuple
+
+
+ACTIVITY_DATE = re.compile(r'(?:^|[;|])\s*(?:Last activity|Last updated|Date):\s*(\d{4}-\d{2}-\d{2})\s*(?=$|[;|])', re.I | re.M)
+TOPIC_FIELD = re.compile(rf'^(?:Topic|Project):\s*({open_items.SLUG})[ \t]*$', re.I | re.M)
+
+
+def activity_date(text):
+    dates = []
+    for value in ACTIVITY_DATE.findall(text):
+        try:
+            dates.append(dt.date.fromisoformat(value))
+        except ValueError:
+            continue
+    return max(dates, default=None)
+
+
+def topic_slug(label):
+    label = label.strip(' `*').lower()
+    if label.isascii():
+        return re.sub(r'[^a-z0-9_.-]+', '-', label).strip('._-')
+    return ''
+
+
+def lane_mentions(text, prefix):
+    return re.findall(rf'(?<!\w){re.escape(prefix)}[1-9][0-9]*(?!\w)', text, re.I)
+
+
+def state_topics(text, prefix):
+    rows, section, fence, comment = {}, '', None, False
+    for number, line in enumerate(text.splitlines(), 1):
+        if comment or '<!--' in line:
+            comment = '-->' not in line
+            continue
+        if marker := re.match(r'^ {0,3}(`{3,}|~{3,})', line):
+            if fence is None or marker[1].startswith(fence):
+                fence = marker[1] if fence is None else None
+            continue
+        if fence:
+            continue
+        if re.match(r'^#{1,6} ', line):
+            section = re.sub(r'\s+\([^)]*\)\s*$', '', line[3:]).strip().casefold() if line.startswith('## ') else ''
+        if not (line.startswith('|') and line.rstrip().endswith('|')):
+            continue
+        cells = tuple(cell.strip() for cell in line.strip()[1:-1].split('|'))
+        lane = ''
+        if section == 'plans in flight' and len(cells) == 6 and cells[0].casefold() != 'plan':
+            label = re.sub(r'^\[([^]]+)\]\([^)]+\)$', r'\1', cells[0]).strip(' `*')
+        elif (section in {'open lanes', 'closed lanes'} and len(cells) == 5
+              and re.fullmatch(rf'{re.escape(prefix)}[1-9][0-9]*', cells[0].strip('`'), re.I)):
+            lane = cells[0].strip('`').casefold()
+            label = cells[1].split(';', 1)[0].strip(' `*')
+        else:
+            continue
+        slug = topic_slug(label)
+        if not slug or not re.search(r'[a-z]', slug) or label.startswith('<'):
+            continue
+        links = ROW_KEYS.findall(line) + lane_mentions(line, prefix) + [f'#{n}' for n in PR_URL.findall(line)]
+        if not lane:
+            source = re.search(r'\]\(([^)]+)\)', cells[1])
+            path = source[1] if source else cells[1].strip('`')
+            if re.fullmatch(r'(?:https://[^\s]+|[^\s]+\.md(?:#[^\s]+)?)', path):
+                links.append(path.split('#', 1)[0])
+        rows[TopicRow(slug, label, lane, tuple(dict.fromkeys(links)), activity_date(line), cells)] = f'STATE.md:{number}'
+    return rows
+
+
+def ledger_topics(items, prefix):
+    return {TopicRow(item.topic.casefold(), item.topic, '', tuple(ROW_KEYS.findall(text) + lane_mentions(text, prefix)),
+                     None, item): source
+            for item, (source, text) in zip(items, item_references(items, prefix)) if item.topic}
+
+
+def numbered_artifact(path, prefix):
+    match = re.fullmatch(rf'(reports|lanes)/(?:{re.escape(prefix)})?([1-9][0-9]*)[-.]([^/]+)', path, re.I)
+    if not match:
+        return '', ''
+    slug = ''
+    if match[1] == 'lanes' and (name := re.fullmatch(rf'({open_items.SLUG})\.md', match[3], re.I)):
+        if name[1].casefold() not in {'prompt', 'task'}:
+            slug = name[1].casefold()
+    return (prefix + match[2]).casefold(), slug
+
+
+def git_history(path, prefix):
+    """Read the selected folder's first-parent changes, without updating Git's index."""
+    deadline = time.monotonic() + 10
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    env.update(LC_ALL='C', GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1', GIT_OPTIONAL_LOCKS='0')
+
+    def git(*args, missing_repo=False):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError('Git history time limit reached')
+        result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false',
+                                 '-C', str(path), *args], env=env, capture_output=True, timeout=remaining)
+        if result.returncode:
+            if missing_repo and b'not a git repository' in result.stderr:
+                return None
+            raise ValueError(f'git {args[0]} failed')
+        return result.stdout
+
+    location = git('rev-parse', '--is-shallow-repository', '--show-prefix', missing_repo=True)
+    if location is None:
+        return {}, {}, None, set(), 'no Git history'
+    shallow, _, folder = os.fsdecode(location).partition('\n')
+    folder = folder.removesuffix('\n')
+    if shallow != 'false':
+        raise ValueError('shallow Git history')
+    head = git('rev-parse', '--verify', 'HEAD').decode().strip()
+    meta_paths = ('STATE.md', 'OPEN-ITEMS.json')
+    paths = [f':(top,literal){folder}{name}' for name in meta_paths]
+    glob_folder = re.sub(r'([\\*?\[])', r'\\\1', folder)
+    for directory_name in ('reports', 'lanes'):
+        for start in ('[0-9]', f'{prefix}[0-9]'):
+            paths.append(f':(top,glob,icase){glob_folder}{directory_name}/{start}*')
+    raw = git('log', '--first-parent', '--diff-merges=first-parent', '--no-show-signature', '--no-renames', '--name-status',
+              '-z', '--format=%x1e%H%x00%ct', f'-{MAX_HISTORY + 1}', head, '--', *paths)
+    if len(raw) > MAX_HISTORY_BYTES:
+        raise ValueError('Git path history size limit reached')
+    tokens = iter(raw.split(b'\0'))
+    history = []
+    for token in tokens:
+        if token.startswith(b'\x1e'):
+            revision = token[1:].decode('ascii')
+            day = dt.datetime.fromtimestamp(int(next(tokens)), dt.timezone.utc).date()
+            history.append((revision, day, []))
+        elif token.strip():
+            name = os.fsdecode(next(tokens)).removeprefix(folder)
+            history[-1][2].append((token.strip(), name))
+    if len(history) > MAX_HISTORY:
+        raise ValueError(f'Git history exceeds {MAX_HISTORY} matching commits')
+    versions, observations, artifacts = {}, {}, {}
+    total_bytes = 0
+    for revision, day, changes in reversed(history):
+        for kind, name in changes:
+            source = f'{revision}:{folder}{name}'
+            if name in meta_paths:
+                if kind == b'D':
+                    current = {}
+                else:
+                    size = int(git('cat-file', '-s', source))
+                    total_bytes += size
+                    if size > MAX_DOCUMENT or total_bytes > MAX_HISTORY_BYTES:
+                        raise ValueError('Git STATE/ledger history size limit reached')
+                    data = git('cat-file', 'blob', source)
+                    if name == 'STATE.md':
+                        current = state_topics(data.decode('utf-8'), prefix)
+                    else:
+                        current = ledger_topics(open_items.parse(data), prefix)
+                previous = versions.get(name, {})
+                for row in current.keys() ^ previous.keys():
+                    pointer = current.get(row) or previous[row]
+                    observation = (day, f'{revision}:{folder}{pointer}')
+                    observations[row] = max(observation, observations.get(row, observation))
+                versions[name] = current
+            elif numbered_artifact(name, prefix)[0]:
+                artifacts[name] = max((day, source), artifacts.get(name, (day, source)))
+    # --name-only can report a stat-only change when index refresh is disabled.
+    # --numstat makes Git compare contents without rewriting its index.
+    changed = git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat',
+                  '-z', head, '--', *paths[2:])
+    dirty_artifacts = {os.fsdecode(row.split(b'\t', 2)[2]).removeprefix(folder)
+                       for row in changed.split(b'\0') if row}
+    if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
+        raise ValueError('Git HEAD changed during scan')
+    head_rows = versions.get('STATE.md', {}) | versions.get('OPEN-ITEMS.json', {})
+    return observations, artifacts, head_rows, dirty_artifacts, 'first-parent Git HEAD history'
+
+
+def current_artifacts(root, reports_groups, prefix):
+    """Read only the metadata prefix of regular numbered Markdown, never an entire report."""
+    def read_entries(fd, dirname, names):
+        for i, name in enumerate(names):
+            if i >= MAX_ENTRIES or time.monotonic() >= deadline:
+                raise ValueError('numbered artifact traversal limit reached')
+            path = f'{dirname}/{name}'
+            lane, slug = numbered_artifact(path, prefix)
+            if not lane or not name.lower().endswith('.md'):
+                continue
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            with os.fdopen(os.open(name, FILE, dir_fd=fd), 'rb') as stream:
+                if stamp(info) != stamp(os.fstat(stream.fileno())):
+                    raise ValueError(f'{path}: changed before read')
+                text = stream.read(4096).decode('utf-8', errors='replace')
+                if stamp(info) != stamp(os.fstat(stream.fileno())):
+                    raise ValueError(f'{path}: changed during read')
+            slugs = set(match.casefold() for match in TOPIC_FIELD.findall(text))
+            yield path, lane, slugs or ({slug} if slug else set()), activity_date(text)
+
+    deadline = time.monotonic() + 10
+    with directory('reports', root) as fd:
+        names = [path[8:] for files in reports_groups.values() for path, _ in files if path.count('/') == 1]
+        yield from read_entries(fd, 'reports', names)
+    try:
+        with directory('lanes', root) as fd, os.scandir(fd) as entries:
+            yield from read_entries(fd, 'lanes', (entry.name for entry in entries))
+    except FileNotFoundError as exc:
+        if exc.filename != 'lanes':
+            raise
+
+
+def discover_topics(root, path, groups, rows, prefix):
+    activity_error = None
+    try:
+        historical, artifact_dates, head_rows, dirty_artifacts, coverage = git_history(path, prefix)
+    except (OSError, ValueError, OverflowError, RecursionError, StopIteration, subprocess.TimeoutExpired) as exc:
+        historical, artifact_dates, head_rows, dirty_artifacts, coverage = {}, {}, None, set(), ''
+        activity_error = 'Git history time limit reached' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
+    evidence, keys, by_lane, inferred, named, undated = (defaultdict(set) for _ in range(6))
+    for row in rows.keys() | historical.keys():
+        key = row.slug
+        keys[key].update((row.label, *row.keys))
+        for linked_lane in lane_mentions(' '.join(row.keys), prefix):
+            by_lane[linked_lane.casefold()].add(key)
+        if row.lane:
+            inferred[key].add(row.lane)
+        else:
+            named[key].add(row.label.casefold())
+        if row.date:
+            evidence[key].add((row.date, rows.get(row) or historical[row][1]))
+        if row in historical:
+            evidence[key].add(historical[row])
+        if row in rows and not row.date and (head_rows is None or row not in head_rows):
+            undated[key].add(rows[row])
+        if head_rows is not None and row in head_rows and row not in rows:
+            undated[key].add(head_rows[row])
+    artifacts = {name: (lane, slugs, date) for name, lane, slugs, date in current_artifacts(root, groups, prefix)}
+    for name in artifact_dates.keys() - artifacts.keys():
+        lane, slug = numbered_artifact(name, prefix)
+        artifacts[name] = (lane, {slug} if slug else set(), None)
+    for name, (lane, slugs, _) in artifacts.items():
+        by_lane[lane].update(slugs)
+        for key in slugs:
+            named[key].add(key)
+    for name, (lane, _, date) in artifacts.items():
+        for key in by_lane[lane]:
+            keys[key].update((lane, name))
+            if date:
+                evidence[key].add((date, name))
+            if name in artifact_dates:
+                evidence[key].add(artifact_dates[name])
+            if (not date and name not in artifact_dates) or (
+                    name in dirty_artifacts and (not date or (name in artifact_dates and date < artifact_dates[name][0]))):
+                undated[key].add(name)
+    result = {}
+    for key in sorted(keys):
+        last, source = max(evidence[key], default=(None, ''))
+        reason = ''
+        if (len(inferred[key]) > 1 and not named[key]) or len(named[key] - {key}) > 1:
+            reason = 'ambiguous topic identity; use --topic to confirm'
+        elif undated[key]:
+            reason = 'undated evidence: ' + ', '.join(map(repr, sorted(undated[key])))
+        elif not last:
+            reason = 'no dated evidence'
+        result[key] = (last, source, keys[key], reason)
+    return result, coverage, activity_error
 
 
 def terms(value):
@@ -221,9 +497,9 @@ def audit(args, today, lane_prefix):
             closed, refs = state_rows(state, prefix)
             if any(count > 1 for count in Counter(key.casefold() for key, _, _ in closed).values()):
                 raise ValueError('STATE.md: duplicate closed lane rows')
-            if inputs[2] is not None:
-                refs.extend(ledger_references(inputs[2], prefix))
-            elif re.search(r'\bOpen items:[ \t]*ledger\b', config, re.I):
+            items = open_items.parse(inputs[2]) if inputs[2] is not None else []
+            refs.extend(item_references(items, prefix))
+            if inputs[2] is None and re.search(r'\bOpen items:[ \t]*ledger\b', config, re.I):
                 raise ValueError('required OPEN-ITEMS.json is missing')
             topics = [(open_items.text(key, 'topic', open_items.SLUG), dt.date.fromisoformat(date),
                        open_items.text(source, 'topic source')) for key, date, source in args.topic]
@@ -232,21 +508,29 @@ def audit(args, today, lane_prefix):
             refs.extend((open_items.text(source, 'pin source'), open_items.text(key, 'pin key'))
                         for key, source in args.pin)
             groups, unknown_entries = reports(root, prefix)
+            rows = state_topics(state, prefix) | ledger_topics(items, prefix)
+            try:
+                automatic, coverage, activity_error = discover_topics(root, root_path.absolute(), groups, rows, prefix)
+            except (OSError, ValueError) as exc:
+                automatic, coverage, activity_error = {}, '', str(exc)
             with root_directory(root_path) as current:
                 if stamp(os.fstat(current)) != before or inputs != snapshot(current):
                     raise ValueError('root or reference inputs changed during scan')
     except (OSError, ValueError, RecursionError) as exc:
-        print(f'Unknown: {str(exc)!r}. No nominations or approval list.')
+        print(f'Retirement inventory: not checked ({str(exc)!r}). No nominations or approval list.')
+        print('Next: correct the scan error above.')
+        print(NEXT_STEP)
         return 1
 
     print(f'Retirement audit (advisory, {today} UTC): {str(root_path.absolute())!r}')
     if not args.references_reviewed:
         print('Unknown: live and indirect references not confirmed; no nominations or approval list.')
     unknown_groups = {group for _, _, group in unknown_entries}
-    if unknown_entries:
-        print('Unknown entries:')
-        for path, kind, (_, key) in sorted(unknown_entries):
-            print(f'- {path!r}: {kind}; group {key!r} unknown')
+    print('Unknown entries:')
+    if not unknown_entries:
+        print('  none found')
+    for path, kind, (_, key) in sorted(unknown_entries):
+        print(f'- {path!r}: {kind}; group {key!r} unknown')
     checklist = []
 
     def consider(label, keys, detail, actions=None, incomplete=False):
@@ -272,6 +556,8 @@ def audit(args, today, lane_prefix):
     ranked = sorted((-sum(meta[3] for _, meta in files), group) for group, files in groups.items())
     old_small = []
     print('Report groups >50 MB (largest first, logical bytes):')
+    if not ranked or -ranked[0][0] <= REPORT_BYTES:
+        print('  none found')
     for negative_size, group in ranked:
         total = -negative_size
         files = groups[group]
@@ -285,17 +571,41 @@ def audit(args, today, lane_prefix):
         elif group not in unknown_groups:
             newest_day = max(meta[4] for _, meta in files) // DAY_NS
             age = (today - EPOCH).days - newest_day
-            if age >= IDLE_DAYS:
+            if age >= OLD_REPORT_DAYS:
                 old_small.append((key, files, f'{detail}; newest file {age} days old'))
     print(f'Old small groups (advisory, largest first, showing {min(len(old_small), OLD_GROUP_LIMIT)} of {len(old_small)}):')
+    if not old_small:
+        print('  none found')
     for key, files, detail in old_small[:OLD_GROUP_LIMIT]:
         consider(key, group_keys(key, files), detail)
     print('Topics and closed STATE rows:')
-    for key, last, source in topics:
-        if (age := (today - last).days) >= IDLE_DAYS:
-            keys = (key, *terms(source), *terms(re.sub(r':\d+(?::\d+)?$', '', source) or source))
-            consider(key, keys, f'{age} days since substantive work; source {source!r}',
+    if activity_error is not None:
+        print(f'  Automatic topics: not checked ({activity_error!r})')
+    else:
+        print(f'  Activity sources: STATE, ledger, numbered reports/prompts; {coverage}.')
+    overrides = {key.casefold(): (key, last, source) for key, last, source in topics}
+    shown = False
+    auto_slugs = automatic.keys() if activity_error is None else ()
+    for slug in sorted(set(auto_slugs) | overrides.keys()):
+        last, source, aliases, reason = automatic.get(slug, (None, '', (), ''))
+        key = slug
+        if slug in overrides:
+            key, last, source = overrides[slug]
+            aliases = (*aliases, *terms(source), *terms(re.sub(r':\d+(?::\d+)?$', '', source) or source))
+            reason = ''
+        if last and last > today:
+            reason = f'future activity date {last} at {source!r}'
+        if reason:
+            print(f'- {key!r}: not checked ({reason})')
+        elif (age := (today - last).days) > args.inactive_days:
+            consider(key, (key, key.replace('-', ' '), *aliases),
+                     f'{age} days since substantive work; last activity {last}; source {source!r}',
                      lambda: [f'  - Mark {key!r} retired; keep archive pointer to {source!r} and reactivation condition'])
+        else:
+            continue
+        shown = True
+    if not shown and not closed and activity_error is None:
+        print('  none found')
     for key, source, keys in closed:
         group = ('numbered', prefix + key[len(prefix):])
         files = groups.get(group, [])
@@ -304,8 +614,10 @@ def audit(args, today, lane_prefix):
                  incomplete=group in unknown_groups)
     if args.references_reviewed:
         print('Exact-list approval checklist (not approval):')
-        print('\n'.join(checklist) if checklist else '  No candidates.')
+        print('\n'.join(checklist) if checklist else '  none found (no candidates)')
         print('  Recheck live references and exact paths. For artifacts, add retained evidence and content hashes;')
         print('  archive first and verify the copy. Any deletion needs separate owner approval of the exact list.')
         print('  Changed evidence or files require a new list. This command never changes coordinator data.')
+    else:
+        print(NEXT_STEP)
     return 0 if args.references_reviewed else 1

@@ -41,17 +41,28 @@ in [lane-rules.md](lane-rules.md).
 
 - Weekly, on explicit close, or when the disk or STATE budget is breached, run
   `coordinator.py retirement-audit --root <folder>` privately. It ranks report groups over
-  50 MB by logical bytes without reading report bodies. Groups are top-level subfolders,
-  files sharing a numeric task prefix, or single files. `Unknown entries` lists links and
-  unreadable or special entries; only the affected groups are held out of the checklist.
-  If the whole scan can't finish, there is no checklist. `Old small groups` shows up to
-  20 groups of 50 MB or less whose newest file is at least 90 days old. That view never
-  adds checklist items. Use `--topic <slug> <YYYY-MM-DD> <source-pointer>` for a topic's last
-  substantive work, not its file mtime. At 90 days it can be considered, not retired by age alone.
+  50 MB by logical bytes. Groups are top-level subfolders, files sharing a numeric task
+  prefix, or single files. `Unknown entries` lists links and unreadable or special entries;
+  affected report groups stay out of the checklist. `Old small groups` lists up to 20 groups
+  of 50 MB or less whose newest file is at least 90 days old. That view is advisory only.
+- The topic view finds work from STATE plan and lane titles, ledger `topic` slugs, and
+  numbered files in `reports/` and `lanes/`. It matches names and lane IDs, not prose meaning.
+  Plan names and lane titles (before the first semicolon) become lowercase slugs with
+  hyphens between words. A numbered prompt's filename can supply the slug; numbered Markdown
+  can supply `Topic:` or `Project:` followed by a slug near the top. It uses the newest dated change in this
+  folder's first-parent Git history or a dated record (`Last activity:`, `Last updated:`, or
+  `Date:` followed by `YYYY-MM-DD`). It does not use mtimes or due dates for topic activity.
+  Only work inactive for more than 21 days is considered (`--inactive-days` changes that).
+  Check the source shown for each topic. If the history is incomplete (for example, shallow
+  or over the 256-commit scan limit), automatic topics aren't nominated. Use
+  `--topic <slug> <YYYY-MM-DD> <source-pointer>` to supply or replace dated evidence; it does
+  not override a pin or a live reference. If newer local changes have no date or a topic
+  match is ambiguous, verify the evidence rather than treating it as inactivity.
 - Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
   ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
-  memory/lookup pointers. The audit checks direct names in STATE and the ledger, not live
-  sources or prose meaning. Add `--pin <topic-slug|lane-id|group|path> <source-pointer>` for
+  memory/lookup pointers. The first pass exits 1 and tells you to reconcile those references
+  and rerun with `--references-reviewed`. A scan error must be fixed first. Add
+  `--pin <topic-slug|lane-id|group|path> <source-pointer>` for
   each indirect link, covering every affected entry. If any source or link is unclassified,
   leave coverage unknown. Only explicit closed lane table rows are suggested for archiving.
 - Archive first and verify the private copy. Move closed rows by the bundled procedure to

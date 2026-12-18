@@ -42,6 +42,150 @@ class RetirementTest(unittest.TestCase):
                                '--today', '2026-12-15', *args], cwd=SCRIPT.parent,
                               capture_output=True, text=True, timeout=20)
 
+    def commit(self, date):
+        env = dict(os.environ, GIT_AUTHOR_DATE=f'{date}T12:00:00Z', GIT_COMMITTER_DATE=f'{date}T12:00:00Z')
+        subprocess.run(['git', 'add', '--', 'STATE.md', 'OPEN-ITEMS.json', 'lanes', 'reports'],
+                       cwd=self.root, check=True, capture_output=True)
+        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                        'commit', '-qm', 'Update activity'], cwd=self.root, env=env, check=True, capture_output=True)
+
+    def six_week_fixture(self):
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        (self.root / 'lanes').mkdir()
+        self.config.write_text('Open items: ledger\n')
+        ledger = self.root / 'OPEN-ITEMS.json'
+
+        def items(*topics):
+            ledger.write_text(json.dumps(dict(version=1, items=[
+                dict(id=topic, kind='gate', subject={'task': {'project': 'demo', 'number': 30 + i},
+                     'card_hash': 'a' * 64}, topic=topic, actor='owner', action='answer')
+                for i, topic in enumerate(topics)])))
+
+        current = ('# State\n## Plans in flight (required)\n'
+                   '| Plan | Source | Outcome | Done | In progress | Next unstarted |\n'
+                   '| Format guide | format.md | O1 | — | draft | — |\n')
+        live = ('## Open lanes\n| W11 | Export preview; reports/11-REPORT.md | Active | work | Manual |\n'
+                '## Decisions in force\n- Keep Cache map available.\n'
+                '## Outcomes\n| O2 | Try desktop | untried | pending try | — |\n')
+        self.state.write_text(current + '| Archive scan | scan.md | O3 | done | — | — |\n'
+                              '| Link index | index.md | O4 | done | — | — |\n' + live +
+                              '## Closed lanes\n'
+                              '| W12 | Setup wizard | Closed | none | Manual |\n'
+                              '| W13 | Cache map | Closed | none | Manual |\n'
+                              '| W14 | Desktop try; O2 | Closed | none | Manual |\n'
+                              '| W15 | Search view | Closed | none | Manual |\n')
+        items('release-draft', 'schema-notes')
+        (self.root / 'lanes/16-sample-pack.md').write_text('Topic: sample-pack\n# Goal\nPrepare samples.\n')
+        (self.root / 'reports/15-REPORT.md').write_text('Search work.\n')
+        self.commit('2026-11-03')
+        self.state.write_text(current + live)
+        items('release-draft')
+        self.commit('2026-11-10')
+        (self.root / 'reports/15-REPORT.md').write_text('Search follow-up tried.\n')
+        self.commit('2026-12-12')
+        self.artifact('bundle/clip', 60_000_000, '2026-11-03')
+        self.artifact('other/clip', 51_000_000, '2026-11-03')
+
+    def test_six_week_activity_and_protections(self):
+        self.six_week_fixture()
+        # Use a different stat epoch so the content comparison cannot rely on index metadata.
+        os.utime(self.root / 'lanes/16-sample-pack.md', (1_800_000_000, 1_800_000_000))
+        before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in self.root.rglob('*')}
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        after = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in self.root.rglob('*')}
+        self.assertEqual({p: meta for p, meta in before.items() if after.get(p) != meta}, {})
+        self.assertEqual(after.keys(), before.keys())
+        checklist = out.stdout.split('Exact-list approval checklist')[1]
+        self.assertEqual(set(line.split("'")[1] for line in checklist.splitlines() if line.startswith('  - Mark ')),
+                         {'archive-scan', 'link-index', 'sample-pack', 'schema-notes', 'setup-wizard'})
+        for key, date, path in (('archive-scan', '2026-11-10', 'STATE.md:'),
+                                ('format-guide', '2026-11-03', 'STATE.md:4'),
+                                ('sample-pack', '2026-11-03', 'lanes/16-sample-pack.md'),
+                                ('schema-notes', '2026-11-10', 'OPEN-ITEMS.json:schema-notes')):
+            self.assertRegex(out.stdout, rf"'{key}': .*last activity {date}; source '[a-f0-9]+:{path}")
+        for key in ('cache-map', 'desktop-try', 'export-preview', 'format-guide', 'release-draft'):
+            self.assertRegex(out.stdout, rf"'{key}': .*; held by ")
+        # It is discovered, but a recent commit to its report means it is not idle.
+        self.assertNotIn('search-view', out.stdout)
+        out = self.audit('--references-reviewed', '--inactive-days', '2')
+        self.assertRegex(out.stdout, r"'search-view': 3 days .* source '[a-f0-9]+:reports/15-REPORT.md'; candidate")
+        out = self.audit('--references-reviewed', '--topic', 'Sample-Pack', '2026-12-14', 'new.md',
+                         '--pin', 'W12', 'live lookup')
+        self.assertNotIn("Mark 'sample-pack'", out.stdout.lower())
+        self.assertRegex(out.stdout, r"'setup-wizard': .*held by 'live lookup'")
+
+    def test_new_local_activity_is_not_dated_by_an_old_commit(self):
+        self.six_week_fixture()
+        prompt = self.root / 'lanes/16-sample-pack.md'
+        prompt.write_text('Topic: sample-pack\n# Goal\nNew uncommitted work.\n')
+        self.state.write_text(self.state.read_text().replace('| Format guide | format.md | O1 | — | draft | — |\n', ''))
+        out = self.audit('--references-reviewed')
+        for key in ('sample-pack', 'format-guide'):
+            self.assertIn(f"'{key}': not checked (undated evidence:", out.stdout)
+            self.assertNotIn(f"Mark '{key}'", out.stdout)
+        (self.root / 'reports/31-REPORT.md').write_text('Updated notes for the former ledger task.\n')
+        self.commit('2026-12-13')
+        out = self.audit('--references-reviewed', '--inactive-days', '1')
+        self.assertRegex(out.stdout, r"'schema-notes': 2 days .* source '[a-f0-9]+:reports/31-REPORT.md'; candidate")
+
+    def test_explicit_dates_thresholds_and_no_mtime_without_git(self):
+        self.state.write_text('# STATE\n')
+        (self.root / 'lanes').mkdir()
+        for i, key, date in ((1, 'edge', 'Date: 2026-11-24'), (2, 'older', 'Last activity: 2026-11-23'),
+                             (3, 'undated', 'due 2026-10-01'), (4, 'invalid', 'Date: 2026-11-99'),
+                             (5, 'future', 'Date: 2026-12-16')):
+            folder = 'reports' if i % 2 else 'lanes'
+            (self.root / folder / f'{i}-note.md').write_text(f'Topic: {key}\n{date}\n')
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("'older': 22 days since substantive work; last activity 2026-11-23; source 'lanes/2-note.md'; candidate", out.stdout)
+        self.assertNotIn("'edge'", out.stdout)
+        for key in ('undated', 'future', 'invalid'):
+            self.assertIn(f"'{key}': not checked", out.stdout)
+        self.assertIn('no Git history', out.stdout)
+        for days, expected in ((21, False), (20, True)):
+            out = self.audit('--references-reviewed', '--inactive-days', str(days))
+            self.assertEqual("Mark 'edge'" in out.stdout, expected)
+        self.assertEqual(self.audit('--inactive-days', '-1').returncode, 2)
+        self.assertEqual(self.audit('--topic', 'name', '2026-10-01', 'note',
+                                    '--topic', 'NAME', '2026-10-01', 'note').returncode, 1)
+
+    def test_history_scope_and_incomplete_history(self):
+        subprocess.run(['git', 'init', '-q', str(self.root.parent)], check=True)
+        (self.root / 'lanes').mkdir()
+        (self.root / 'OPEN-ITEMS.json').write_text('{"version":1,"items":[]}')
+        self.state.write_text('# STATE\n')
+        (self.root / 'lanes/X4-alpha.md').write_text('# Goal\nWork on alpha.\n')
+        (self.root / 'coordination.json').write_text('{"lane_prefix":"X"}')
+        self.commit('2026-10-01')
+        out = self.audit('--references-reviewed')
+        self.assertRegex(out.stdout, r"'alpha': 75 days .* source '[a-f0-9]+:coord/lanes/X4-alpha.md'; candidate")
+        out = self.audit('--references-reviewed', '--topic', 'manual', '2026-10-01', 'note',
+                         patch='retirement.MAX_HISTORY = 0')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn('Automatic topics: not checked', out.stdout)
+        self.assertNotIn("Mark 'alpha'", out.stdout)
+        self.assertIn("Mark 'manual'", out.stdout)
+        worktree = self.root.parent / 'linked'
+        subprocess.run(['git', 'worktree', 'add', '-q', '--detach', str(worktree)],
+                       cwd=self.root, check=True, capture_output=True)
+        linked = worktree / 'coord'
+        (linked / 'reports').mkdir()
+        (linked / 'COORDINATION.md').write_text('Lane prefix: X\n')
+        out = self.audit('--references-reviewed', root=linked)
+        self.assertRegex(out.stdout, r"'alpha': .*candidate")
+
+    def test_topic_alias_protection_even_on_manual_override(self):
+        self.state.write_text('# STATE\n## Open lanes\n| W8 | Different title | Active | work | Manual |\n')
+        (self.root / 'reports/8-REPORT.md').write_text('Project: same-work\nDate: 2026-10-01\n')
+        opts = ('--references-reviewed', '--topic', 'Same-Work', '2026-01-01', 'pointer')
+        out = self.audit(*opts)
+        self.assertRegex(out.stdout, r"'Same-Work': .*held by 'STATE.md:3'")
+        out = self.audit(*opts, patch='def fail(*args):\n    raise ValueError("shallow")\nretirement.git_history = fail')
+        self.assertIn('Automatic topics: not checked', out.stdout)
+        self.assertRegex(out.stdout, r"'Same-Work': .*held by 'STATE.md:3'")
+
     def test_inventory_thresholds_order_exact_list_and_no_writes(self):
         self.artifact('8-REPORT.md', 30_000_000)
         self.artifact('8-evidence.json', 30_000_000)
@@ -49,7 +193,7 @@ class RetirementTest(unittest.TestCase):
         self.artifact('limit', 50_000_000)
         before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in self.root.rglob('*')}
         out = self.audit('--references-reviewed', '--topic', 'idle', '2026-09-16', 'old.md:8',
-                         '--topic', 'recent', '2026-09-17', 'work.md:3')
+                         '--topic', 'recent', '2026-09-17', 'work.md:3', '--inactive-days', '89')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertLess(out.stdout.index("'W8'"), out.stdout.index("'reports/group'"))
         self.assertIn("'idle': 90 days", out.stdout)
@@ -79,7 +223,7 @@ class RetirementTest(unittest.TestCase):
         self.assertIn("'W7': closed row at STATE.md:3; held by 'STATE.md:5'", out.stdout)
         for pointer in ('STATE.md:7', 'STATE.md:9', 'OPEN-ITEMS.json:parked', 'live lane status'):
             self.assertIn(f"held by '{pointer}'", out.stdout)
-        self.assertIn('No candidates.', out.stdout)
+        self.assertIn('none found (no candidates)', out.stdout)
 
     def test_configured_prefix_pins_numbered_reports_and_override_wins(self):
         self.artifact('8-REPORT.md', 60_000_000)
@@ -105,6 +249,8 @@ class RetirementTest(unittest.TestCase):
         out = self.audit()
         self.assertEqual(out.returncode, 1)
         self.assertIn('60000000 bytes', out.stdout)
+        self.assertIn('reconcile live and indirect references, then rerun the same retirement-audit command with --references-reviewed.', out.stdout)
+        self.assertIn('none found', out.stdout)
         self.assertNotIn('Exact-list approval checklist', out.stdout)
         ledger = self.root / 'OPEN-ITEMS.json'
         self.config.write_text('Open items: ledger\n')
@@ -114,6 +260,9 @@ class RetirementTest(unittest.TestCase):
             out = self.audit('--references-reviewed')
             self.assertEqual(out.returncode, 1)
             self.assertIn(reason, out.stdout)
+            self.assertIn('not checked', out.stdout)
+            self.assertIn('correct the scan error above', out.stdout)
+            self.assertIn('rerun the same retirement-audit command with --references-reviewed', out.stdout)
             self.assertNotIn('Exact-list approval checklist', out.stdout)
 
     def test_unknown_entries_only_hold_affected_groups(self):
@@ -178,7 +327,7 @@ retirement.os.open = open_entry
         self.assertLess(view.index('small-20.md'), view.index('small-03.md'))
         self.assertNotIn('small-02.md', view)
         self.assertNotIn('reports/mixed', out.stdout)
-        self.assertIn("'old': 90 days since substantive work; source 'topic.md'; held by 'live lookup'", out.stdout)
+        self.assertIn("'old': 90 days since substantive work; last activity 2026-09-16; source 'topic.md'; held by 'live lookup'", out.stdout)
         self.assertNotIn('stat-sha256=', out.stdout)
         self.assertNotIn('Mark ', out.stdout)
         out = self.audit(*args)
