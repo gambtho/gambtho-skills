@@ -234,17 +234,23 @@ def project_name(value):
 
 def coordination_repos(config):
     names, aliases = set(), defaultdict(set)
-    in_section, project_col = False, None
+    in_section, table, project_col = False, '', None
     for line in uncommented_lines(config):
         if line.startswith('#'):
-            in_section = bool(re.fullmatch(r'## (?:Repos|Repositories|Repository)(?: \([^)]*\))?\s*', line, re.I))
-            project_col = None
+            in_section = line.rstrip() == '## Repositories'
         if not in_section or not (line.strip().startswith('|') and line.rstrip().endswith('|')):
+            table = ''
             continue
         cells = [cell.strip() for cell in line.strip()[1:-1].split('|')]
         headers = [cell.casefold() for cell in cells]
         if headers[0] in {'repo', 'repository', 'repositories'}:
+            table = 'header'
             project_col = next((headers.index(h) for h in ('project', 'lane project') if h in headers), None)
+            continue
+        if table == 'header':
+            table = 'rows' if all(re.fullmatch(r':?-{3,}:?', cell) for cell in cells) else ''
+            continue
+        if table != 'rows':
             continue
         # Split comma lists, not Markdown link targets or parenthesized aliases.
         for entry in re.split(r',\s*(?![^()]*\))', cells[0]):
@@ -429,14 +435,14 @@ def historical_lane_hints(path, prefix):
     state, ledger, artifacts = defaultdict(set), defaultdict(set), defaultdict(set)
     location = git('rev-parse', '--is-shallow-repository', '--show-prefix', missing_repo=True)
     if location is None:
-        return state, ledger, artifacts
+        raise ValueError('no Git repository for lane history')
     shallow, _, folder = os.fsdecode(location).partition('\n')
     folder = folder.removesuffix('\n')
     if shallow != 'false':
         raise ValueError('shallow Git history')
     revision = git('rev-parse', '--verify', '--quiet', 'HEAD', missing_head=True)
     if revision is None:
-        return state, ledger, artifacts
+        raise ValueError('no Git HEAD for lane history')
     head = revision.decode().strip()
     meta_paths = ('STATE.md', 'OPEN-ITEMS.json')
     paths = [f':(top,literal){folder}{name}' for name in meta_paths]

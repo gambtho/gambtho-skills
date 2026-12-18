@@ -53,7 +53,9 @@ class RetirementTest(unittest.TestCase):
         self.config.write_text('## Repositories\n| Repo | Checkout |\n|---|---|\n'
                                '| `example/atlas` (Atlas Launch), ours | checkout |\n'
                                '| example/beacon, example/cinder, external | checkout |\n'
-                               '| example/atlas, example/delta, example/ember, example/fir | checkout |\n')
+                               '| example/atlas, example/delta, example/ember, example/fir | checkout |\n'
+                               '\n| stranger/loose-row | not part of the table |\n'
+                               '## Repos\n| Repo | Checkout |\n|---|---|\n| stranger/tool | checkout |\n')
         self.state.write_text('# State\n## Closed lanes\n| Lane | Description | State | Next | Launch |\n'
                               '| W2 | closed | Closed | none | `atlas-launch-901` |\n'
                               '| beacon-3 | done | Closed | none | Manual |\n'
@@ -69,6 +71,9 @@ class RetirementTest(unittest.TestCase):
         (lanes / 'W5.record.md').write_text('lane: W5\nprs: stranger/beacon#91\n')
         (lanes / 'W6-prompt.md').write_text('# Scope\n`docs/readme.md`\n')
         (self.root / 'reports/W11-REPORT.md').write_text('Last activity: 2026-12-15\n')
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                        'commit', '-qm', 'Start', '--allow-empty'], cwd=self.root, check=True)
         out = self.audit('--references-reviewed')
         section = self.repositories(out)
         self.assertEqual([line for line in section.splitlines() if line.startswith('- ')], [
@@ -125,6 +130,19 @@ class RetirementTest(unittest.TestCase):
         section = self.repositories(out)
         self.assertIn("'example/library': lane count not checked", section)
         self.assertIn('Git attribution history size limit reached', section)
+
+    def test_unavailable_history_does_not_report_a_complete_lane_count(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        (self.root / 'reports/W9-REPORT.md').write_text('Project: library\n')
+        for init, why in ((False, 'no Git repository for lane history'), (True, 'no Git HEAD for lane history')):
+            with self.subTest(init=init):
+                if init:
+                    subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+                out = self.audit('--references-reviewed')
+                section = self.repositories(out)
+                self.assertIn("'example/library': lane count not checked", section)
+                self.assertIn(f'unattributed: not checked ({why!r})', section)
+                self.assertIn('Archive STATE.md:3', out.stdout)
 
     def test_empty_sections_and_reference_review_guidance(self):
         self.state.write_text('# State\n')
