@@ -64,7 +64,8 @@ LEDGER_PASS_SECONDS = 30
 WATCH_IDLE_RECHECK_SECONDS = 10
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
-INCOMPLETE = re.compile(r'^(?:#+ Failed queries\b|Activity unknown(?:\.$|:)|- Failed queries: [1-9])', re.M)
+INCOMPLETE = re.compile(r'^(?:#+ Failed queries\b|Activity unknown(?:\.$|:)|Activity coverage unknown\b|'
+                        r'- Failed queries: [1-9])', re.M)
 LEGACY_ARCHIVE_TEXT = r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md'
 LEGACY_ARCHIVE = re.compile(LEGACY_ARCHIVE_TEXT, re.I)
 ARCHIVE_VERBS = r'append|archive|copy|create|fold|migrate|move|put|save|store|write'
@@ -244,26 +245,50 @@ def filesystem_date(path: pathlib.Path) -> dt.date:
     return dt.datetime.fromtimestamp(modified, dt.timezone.utc).date()
 
 
-def prompt_date(root: pathlib.Path, path: pathlib.Path, today: dt.date) -> dt.date:
-    """Use the last Git commit for prompts; use filesystem age outside a repository."""
-    relative = path.relative_to(root)
-    inside_repository = False
+def prompt_dates(root: pathlib.Path, paths: list[pathlib.Path], today: dt.date) -> dict[pathlib.Path, dt.date]:
+    """Index the last change on the checked-out line of history in one Git walk."""
+    if not paths:
+        return {}
+    env = {**git_environment(), 'GIT_NO_LAZY_FETCH': '1'}
+
+    def git(*args):
+        return subprocess.run(['git', '-C', str(root), *args], capture_output=True, timeout=TIMEOUT,
+                              stdin=subprocess.DEVNULL, env=env, check=False)
+
     try:
-        repository = subprocess.run(['git', '-C', str(root), 'rev-parse', '--is-inside-work-tree'],
-                                    capture_output=True, text=True, timeout=TIMEOUT,
-                                    stdin=subprocess.DEVNULL, env=git_environment(), check=False)
-        if repository.returncode != 0 or repository.stdout.strip() != 'true':
-            return filesystem_date(path)
-        inside_repository = True
-        commit = subprocess.run(['git', '--literal-pathspecs', '-C', str(root), 'log', '-1',
-                                 '--format=%ct', '--', str(relative)],
-                                capture_output=True, text=True, timeout=TIMEOUT,
-                                stdin=subprocess.DEVNULL, env=git_environment(), check=False)
-        if commit.returncode == 0 and commit.stdout.strip().isdigit():
-            return dt.datetime.fromtimestamp(int(commit.stdout.strip()), dt.timezone.utc).date()
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return today if inside_repository else filesystem_date(path)
-    return today
+        repository = git('rev-parse', '--is-inside-work-tree')
+        in_worktree = repository.returncode == 0 and repository.stdout.strip() == b'true'
+    except (OSError, subprocess.TimeoutExpired):
+        in_worktree = False
+    if not in_worktree:
+        return {path: filesystem_date(path) for path in paths}
+
+    dates = dict.fromkeys(paths, today)
+    pending = {os.fsencode(path.relative_to(root)): path for path in paths}
+    try:
+        history = git('log', '--first-parent', '--diff-merges=first-parent', '--relative',
+                      '--no-renames', '--no-show-signature', '--no-notes', '--format=%x00%ct',
+                      '--name-only', '-z', '--', 'lanes/')
+        if history.returncode != 0:
+            return dates
+        # Empty field starts a commit header; Git prefixes its first filename with a newline.
+        fields = iter(history.stdout.split(b'\0'))
+        date = today
+        for field in fields:
+            if not field:
+                timestamp = next(fields, b'')
+                if not timestamp:
+                    break
+                date = dt.datetime.fromtimestamp(int(timestamp), dt.timezone.utc).date()
+                field = next(fields, b'').removeprefix(b'\n')
+            path = pending.pop(field, None)
+            if path is not None:
+                dates[path] = date
+                if not pending:
+                    break
+    except (OSError, subprocess.TimeoutExpired, ValueError, OverflowError):
+        return dict.fromkeys(paths, today)
+    return dates
 
 
 def is_placeholder(value: str) -> bool:
@@ -400,12 +425,10 @@ class Audit:
             words = len(state.split())
             if words > budget:
                 self.add(rel(state_path), 1, 'state-budget', owner, f'{words}/{budget} words', key='budget')
-        lanes = root / 'lanes'
         cutoff = self.today - dt.timedelta(days=self.prompt_days)
-        for path in sorted(lanes.glob('*.md')) if lanes.is_dir() else []:
-            if not PROMPT_NAME.match(path.name) or re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
-                continue
-            if prompt_date(root, path, self.today) < cutoff:
+        paths = [root / name for name in archive_sources if name.startswith('lanes/')]
+        for path, date in prompt_dates(root, paths, self.today).items():
+            if date < cutoff:
                 continue
             lines = (read(path) or '').splitlines()
             found = [next((n for n, line in enumerate(lines, 1) if line.strip() == heading), None)
@@ -1169,6 +1192,11 @@ def routine(args, mode: str) -> int:
     fleet = fleet_info(args.fleet)
     ok = True
     out = [f'# {mode} for {root.name}', f'Observed: {utc_now().isoformat().replace("+00:00", "Z")}']
+    def progress(stage):
+        if mode == 'weekly':
+            print(f'weekly: {stage}', file=sys.stderr, flush=True)
+
+    progress('lane brief')
     out.append('\n## Lane brief')
     if not args.project:
         out.append('not checked: no --project given')
@@ -1177,6 +1205,7 @@ def routine(args, mode: str) -> int:
         out.append(line)
         ok = ok and confirmed
     out.append('\n## Shared checker (morning.py ' + ('sweep' if mode == 'morning' else '--check --no-save') + ')')
+    progress('shared checker')
     text, confirmed = run_checker(root, mode)
     out.append(text)
     ok = ok and confirmed
@@ -1186,10 +1215,12 @@ def routine(args, mode: str) -> int:
         out.append(line)
         ok = ok and confirmed
     out.append('\n## Disk')
+    progress('disk')
     line, disk_ok = disk_line(root, fleet)
     out.append(line)
     ok = ok and disk_ok
     out.append('\n## Open asks in STATE (re-checked live)')
+    progress('open asks')
     rows, note = open_asks(root)
     if note:
         out.append(note)
@@ -1200,7 +1231,9 @@ def routine(args, mode: str) -> int:
         out.extend(load_asks().render(row) for row in rows)
         ok = ok and not any(row['reason'].startswith('unknown') for row in rows)
     if mode == 'weekly':
+        progress('coordination audit')
         audit, notes = run_audit([root], args, today)
+        progress('private review store')
         store_lines, store_rows = private_review_store_check(root, today)
         store_repeat_note = mark_repeats(store_rows, args.previous)
         out.append('\n## Audit')
@@ -1218,11 +1251,13 @@ def routine(args, mode: str) -> int:
             write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows})
             out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
         out.append('\n## Friction lines (retire each: covered, mechanics, generic → the weekly skill PR, one-off)')
+        progress('friction lines')
         out.extend(friction_lines(root, today))
     print('\n'.join(out))
     if args.open_items or os.path.lexists(root / 'OPEN-ITEMS.json'):
         import open_items
 
+        progress('open-items ledger')
         print('\n## Open-items ledger')
         ok = open_items.view(root) == 0 and ok
     return 0 if ok else 1

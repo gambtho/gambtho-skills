@@ -41,6 +41,8 @@ BASE_KEYS = {'repos', 'watch', 'own_only', 'ours', 'aliases', 'notifications', '
              'legacy_lane_prefixes', 'tracked_series'}
 MAX_TEXT = 1024 * 1024
 MAX_CAPTURE = 16 * 1024 * 1024
+SWEEP_SLICE = dt.timedelta(days=1)
+SEARCH_OVERLAP = dt.timedelta(minutes=5)
 
 
 class ObservationError(ValueError):
@@ -543,10 +545,17 @@ def state_dates(state):
     return header[1] if header else "unknown", max(dates) if dates else "unknown"
 
 
+def utc_boundary(value):
+    parsed = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc)
+
+
+def iso_utc(value):
+    return value.isoformat().replace('+00:00', 'Z')
+
+
 def since_stamp(timestamp, since):
-    times = [dt.datetime.fromisoformat(value.replace("Z", "+00:00")) for value in (timestamp, since)]
-    times = [value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc) for value in times]
-    return times[0] >= times[1]
+    return utc_boundary(timestamp) >= utc_boundary(since)
 
 
 def written_head(ref):
@@ -801,9 +810,9 @@ def failure_section(failures):
 class Activity:
     """Extra actor lookups: at most 100 items, up to four paginated endpoints each.
 
-    Existing activity skips retain the old stamp, like failed queries. Only bounded
+    Activity skips and failed reads make the current slice incomplete. Only bounded
     referenced-issue enrichment may defer explicitly listed references without holding
-    the stamp; actual read failures there still retain it. Use --since for recovery.
+    the slice; actual read failures there still make it incomplete.
     """
     def __init__(self, client, since, me):
         self.client, self.since, self.me = client, since, me.lower()
@@ -890,19 +899,22 @@ def new_comments(client, items, since, host=None, activity=None, me=None):
     return lines
 
 
-def sweep(client, since, me):
+def sweep(client, since, me, *, until=None, comment_since=None):
+    comment_since = comment_since or since
+    # Search ranges are inclusive and GitHub timestamps have second precision.
+    window = f'{since}..{iso_utc(utc_boundary(until) - dt.timedelta(seconds=1))}' if until else f'>={since}'
     all_repos = " ".join(f"repo:{r}" for r in REPOS)
     wide = " ".join(f"repo:{r}" for r in REPOS if r not in OWN_ONLY)
     own = " ".join(f"repo:{r}" for r in REPOS if r in OWN_ONLY)
     queries = [
         ("Review requested from you", f"{all_repos} is:pr is:open review-requested:{me}"),
-        ("New comments or reviews on your PRs/issues", f"{all_repos} involves:{me} updated:>={since} -author:app/dependabot"),
-        ("Opened by others", f"{wide} is:pr created:>={since} -author:{me} -author:app/dependabot"),
-        ("Merged", f"{wide} is:pr is:merged merged:>={since}"),
-        ("Your upstream merges", f"{own} is:pr is:merged merged:>={since} author:{me}"),
-        ("New issues", f"{wide} is:issue created:>={since}"),
+        ("New comments or reviews on your PRs/issues", f"{all_repos} involves:{me} updated:{window} -author:app/dependabot"),
+        ("Opened by others", f"{wide} is:pr created:{window} -author:{me} -author:app/dependabot"),
+        ("Merged", f"{wide} is:pr is:merged merged:{window}"),
+        ("Your upstream merges", f"{own} is:pr is:merged merged:{window} author:{me}"),
+        ("New issues", f"{wide} is:issue created:{window}"),
     ]
-    activity = Activity(client, since, me)
+    activity = Activity(client, comment_since, me)
     output, counts, merged = [], [], {}
 
     def add_section(title, lines, count):
@@ -954,10 +966,13 @@ def sweep(client, since, me):
     add_section("Your open PRs", lines if mine is not None else ["- unknown: query failed."],
                 len(mine) if mine is not None else "unknown")
     our_repos = " ".join(f"repo:{r}" for r in REPOS if r in OURS)
-    issues = client.search(our_repos + f" is:issue updated:>={since}") if our_repos else []
-    lines = new_comments(client, issues, since, activity=activity) if issues is not None else ["- unknown: query failed."]
+    issues = client.search(our_repos + f" is:issue updated:{window}") if our_repos else []
+    lines = new_comments(client, issues, comment_since, activity=activity) if issues is not None else ["- unknown: query failed."]
     add_section("New human comments on existing issues in our repos", lines, len(lines) if issues is not None else "unknown")
-    notifications = client.pages("notifications", all="true", since=since) if NOTIFICATIONS else []
+    notification_window = {'since': iso_utc(utc_boundary(since) - dt.timedelta(seconds=1))}
+    if until:
+        notification_window['before'] = until
+    notifications = client.pages("notifications", all="true", **notification_window) if NOTIFICATIONS else []
     lines = [
         f"- {safe_text(n['repository']['full_name'])}: {safe_text(n['reason'])}: {safe_text(n['subject']['title'])} ({safe_url(n['subject']['url'])})"
         for n in notifications or [] if n["repository"]["full_name"].lower() not in {r.lower() for r in REPOS}
@@ -967,7 +982,7 @@ def sweep(client, since, me):
     internal_source = INTERNAL_SOURCE or {}
     internal_host = internal_source["host"] if INTERNAL_TRACKER else None
     internal_repo = internal_source["repo"] if INTERNAL_TRACKER else None
-    internal = client.search(f"repo:{internal_repo} updated:>={since}", host=internal_host) if INTERNAL_TRACKER else []
+    internal = client.search(f"repo:{internal_repo} updated:{window}", host=internal_host) if INTERNAL_TRACKER else []
     identity = client.gh("api", "user", host=internal_host) if internal else None
     internal_me = identity.get('login') if isinstance(identity, dict) else None
     if internal and (not isinstance(internal_me, str) or not re.fullmatch(r'[\w-]+', internal_me)):
@@ -978,7 +993,7 @@ def sweep(client, since, me):
             activity.record(item, item["user"], "opened PR" if "pull_request" in item else "opened issue",
                             item.get("created_at"), 1 if "pull_request" in item else 0, me=internal_me)
     lines = ([item_line(it) for it in internal] +
-             new_comments(client, internal, since, host=internal_host,
+             new_comments(client, internal, comment_since, host=internal_host,
                           activity=activity if internal_me else None, me=internal_me)
              if internal is not None else ["- unknown: host unavailable or query failed."])
     if INTERNAL_TRACKER:
@@ -987,7 +1002,7 @@ def sweep(client, since, me):
         add_section(f"Internal tracker ({internal_host})", lines, len(lines) if internal is not None else "unknown")
     # Run last so the new lookups cannot consume existing activity's lookup budget.
     # The upstream-merge section is author-filtered; cover the remaining PRs here too.
-    upstream = client.search(f"{own} is:pr is:merged merged:>={since} -author:{me}") if own else []
+    upstream = client.search(f"{own} is:pr is:merged merged:{window} -author:{me}") if own else []
     for item in upstream or []:
         key = (item_repo(item), item["number"])
         author = item["user"]
@@ -1033,7 +1048,36 @@ def sweep(client, since, me):
                 count = len(lines)
         add_section(f"Untriaged: {safe_text(series['title'])}", lines, count)
     output.append(failure_section(client.failures))
-    return "\n".join([f"# Morning sweep since {since}\n", activity.summary(counts), *output])
+    heading = f'# Morning sweep since {since}' + (f' (before {until})' if until else '')
+    return "\n".join([heading + '\n', activity.summary(counts), *output])
+
+
+def sweep_window(budget, start, target, me, comment_since):
+    """Print oldest-first and return the end of the contiguous complete prefix."""
+    boundary = start
+    while True:
+        end = min(boundary + SWEEP_SLICE, target)
+        # A fresh lookup cap and caches per slice, but one request/time budget per run.
+        client = GitHub(budget)
+        if budget.request_count >= budget.queries or budget.remaining() <= 0:
+            print('Activity budget exhausted before the next slice.')
+            break
+        try:
+            # Leave the live tail open-ended. An item updated while this run is in
+            # flight can move out of an earlier updated: range into the tail.
+            print(sweep(client, iso_utc(boundary), me, until=iso_utc(end) if end < target else None,
+                        comment_since=comment_since))
+        except (KeyError, TypeError, IndexError, ValueError, OSError, AttributeError) as error:
+            client.fail('observation', f'incomplete input/result: {type(error).__name__}')
+            print(failure_section(client.failures))
+        if client.activity_failures:
+            break
+        boundary = end
+        if boundary == target:
+            return boundary
+    print(f'Activity coverage unknown from {iso_utc(boundary)} onward; '
+          f'the checkpoint target was {iso_utc(target)}.')
+    return boundary
 
 
 def lane_for_ref(state, repo, number):
@@ -1463,14 +1507,23 @@ def main(argv=None):
             return 1
     else:
         try:
-            since = args.since or (read_text(STAMP).strip() if STAMP.exists() else
-                                  (now - dt.timedelta(days=1)).strftime('%Y-%m-%dT%H:%MZ'))
-            parsed = dt.datetime.fromisoformat(since.replace('Z', '+00:00'))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=dt.timezone.utc)
-            since = parsed.astimezone(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
+            saved = ([args.since] if args.since is not None else
+                     read_text(STAMP).splitlines() if STAMP.exists() else
+                     [iso_utc(now.replace(microsecond=0) - SWEEP_SLICE)])
+            if len(saved) not in (1, 2):
+                raise ValueError('invalid sweep checkpoint')
+            start = utc_boundary(saved[0].strip()).replace(microsecond=0)
+            # updated: searches partition by latest update, not by comment time.
+            # Preserve the original comment floor across partial runs so a later
+            # update cannot strand earlier comments behind the checkpoint.
+            floor = utc_boundary(saved[-1].strip()).replace(microsecond=0)
+            if floor > start:
+                raise ValueError('invalid comment boundary')
+            comment_since = iso_utc(floor)
         except (OSError, ValueError, UnicodeError) as error:
             parser.error(f'Cannot read activity boundary: {type(error).__name__}')
+        if start > now:
+            parser.error('Activity boundary is in the future; check the clock or --since.')
     if me is None:
         identity = client.gh('api', 'user')
         me = identity.get('login') if isinstance(identity, dict) else None
@@ -1496,24 +1549,30 @@ def main(argv=None):
                 return 1
             atomic_write(ROOT / 'STATE-DRIFT.md', receipt)
             return 0
-        report = sweep(client, since, me)
+        # Read the live tail but leave a little overlap for GitHub search indexing.
+        # This is not a guarantee against arbitrarily delayed indexing.
+        target = max(start, now.replace(microsecond=0) - SEARCH_OVERLAP)
+        boundary = sweep_window(client.budget, start, target, me, comment_since)
     except (KeyError, TypeError, IndexError, ValueError, OSError, AttributeError) as error:
         client.fail('observation', f'incomplete input/result: {type(error).__name__}')
         print('# Morning observation\n\nActivity unknown.\n' + failure_section(client.failures))
         print(section('Disk', ['- unknown: observation aborted before local checks.'] if CHECK_SETTINGS.get('disk') else ['- not checked: not configured.']))
         return 1 if args.check else 0
-    print(report)
     print(section('Checkout/worktrees', ['- not checked: use --check.'] if CHECK_SETTINGS.get('checkouts') else ['- not checked: not configured.']))
     print(disk_observations(client))
     print(f'\nObserved UTC: {now.isoformat()}; queries: {client.budget.request_count}/{client.budget.queries}.')
-    if client.activity_failures:
-        print('Last-run stamp unchanged: activity incomplete; repair unknown queries or narrow --since for recovery.')
-    elif not args.no_save:
+    if not args.no_save and boundary > start:
         try:
-            atomic_write(STAMP, now.strftime('%Y-%m-%dT%H:%MZ'))
+            checkpoint = iso_utc(boundary)
+            if boundary < target:
+                checkpoint += '\n' + comment_since
+            atomic_write(STAMP, checkpoint)
+            print(f'Last-run stamp advanced to {iso_utc(boundary)}.')
         except OSError:
             print('Last-run stamp publication failed; previous boundary retained.')
             return 1
+    elif not args.no_save and boundary < target:
+        print('Last-run stamp unchanged: no complete slice.')
     return 0
 
 
