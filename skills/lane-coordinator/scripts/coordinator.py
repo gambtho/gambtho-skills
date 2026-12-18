@@ -1275,8 +1275,8 @@ def main(argv: list[str] | None = None) -> int:
     retirement = sub.add_parser('retirement-audit', help='read-only retirement inventory; never applies cleanup')
     retirement.add_argument('--root', type=pathlib.Path, required=True, help='coordinator folder')
     retirement.add_argument('--today', type=dt.date.fromisoformat, help='UTC date for age checks')
-    retirement.add_argument('--repo-idle-days', type=int, default=90,
-                            help='days without lane PR activity for a repository to be inactive (default: 90)')
+    retirement.add_argument('--repo-idle-days', type=int, default=30,
+                            help='days without lane PR activity for a repository to be inactive (default: %(default)s)')
     retirement.add_argument('--lane-prefix', help='override coordination.json or COORDINATION.md (fallback: W)')
     retirement.add_argument('--topic', nargs=3, metavar=('SLUG', 'LAST-WORK-DATE', 'SOURCE'),
                             action='append', default=[], help='inspect a topic with dated evidence (repeatable)')

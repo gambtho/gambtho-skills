@@ -206,7 +206,10 @@ TASK_ID = rf'({open_items.SLUG})-([1-9][0-9]*)'
 TASK_IN_CELL = re.compile(rf'(?<![\w./-]){TASK_ID}(?![\w./-])', re.I)
 FILE_SUFFIX = re.compile(r'\.(?:md|markdown|json|ya?ml|txt|log|html)$', re.I)
 TASK_NAME = re.compile(TASK_ID, re.ASCII)
-BRANCH_SUFFIX = re.compile(r'[A-Za-z0-9]+', re.ASCII)
+UUID_SUFFIX = r'[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}'
+BRANCH_SUFFIX = re.compile(rf'(?:{UUID_SUFFIX}|[A-Za-z0-9]+)', re.ASCII)
+DASHED_UUID_END = re.compile(rf'-{UUID_SUFFIX}$')
+MD_LINK = re.compile(r'\[([^\]\n]+)\]\([^\s\n]+\)')
 QUALIFIED_PR = re.compile(rf'(?<![\w./-])({REPO_NAME})#([1-9][0-9]*)(?!\w)'
                           rf'|https://github\.com/({REPO_NAME})/pull/([1-9][0-9]*)(?!\w)', re.I)
 
@@ -635,14 +638,20 @@ class LanePRs:
                 task_columns, pr_columns = (), ()
             if section not in {'tasks', 'open lanes', 'closed lanes'} or not line.startswith('|'):
                 continue
-            cells = [cell.strip(' `*') for cell in line.strip()[1:].rstrip('|').split('|')]
-            task = TASK_NAME.fullmatch(cells[0])
-            if cells[0].casefold() in {'lane', 'task', 'task id'}:
-                task_columns = tuple(i for i, cell in enumerate(cells) if cell.casefold() in {'launch', 'lane task', 'task id'})
-                pr_columns = tuple(i for i, cell in enumerate(cells) if cell.casefold() in {'pr', 'prs'})
-            elif task or lane_label.fullmatch(cells[0]):
-                tasks = ([cells[0]] if task else []) + [
-                    cells[i] for i in task_columns if i < len(cells) and TASK_NAME.fullmatch(cells[i])]
+            cells = [cell.strip() for cell in line.strip()[1:].rstrip('|').split('|')]
+            label = MD_LINK.sub(r'\1', cells[0]).strip(' `*')
+            task = TASK_NAME.fullmatch(label)
+            if label.casefold() in {'lane', 'task', 'task id'}:
+                headers = [cell.strip(' `*').casefold() for cell in cells]
+                task_columns = tuple(i for i, cell in enumerate(headers) if cell in {'launch', 'lane task', 'task id'})
+                pr_columns = tuple(i for i, cell in enumerate(headers) if cell in {'pr', 'prs'})
+            elif task or lane_label.fullmatch(label):
+                tasks = {label} if task else set()
+                for i in task_columns:
+                    if i < len(cells):
+                        ids = {match[0] for match in TASK_IN_CELL.finditer(MD_LINK.sub(r'\1', cells[i]))}
+                        if len(ids) == 1:
+                            tasks.update(ids)
                 for task_name in tasks:
                     if repo := self.task_repo(task_name):
                         self.tasks[repo].add(task_name)
@@ -657,7 +666,10 @@ class LanePRs:
         if not branch.startswith('lane/'):
             return False
         task = branch.removeprefix('lane/')
-        stem, _, suffix = task.rpartition('-')
+        if uuid := DASHED_UUID_END.search(task):
+            stem, suffix = task[:uuid.start()], uuid[0][1:]
+        else:
+            stem, _, suffix = task.rpartition('-')
         tasks = self.tasks[repo]
         if (branch in self.branches[repo] or task in tasks
                 or (stem in tasks and BRANCH_SUFFIX.fullmatch(suffix) is not None)):

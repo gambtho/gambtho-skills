@@ -60,10 +60,11 @@ in [lane-rules.md](lane-rules.md).
   opening, update and merge times on GitHub. It matches qualified PR references in
   numbered lane records, readiness evidence and dedicated PR columns in STATE lane rows.
   It also matches same-repo lane branches recorded at launch or named for a STATE task ID
-  that identifies one declared repository. An unknown head repository prevents dating if
+  that identifies one declared repository, including branches with dashed UUID suffixes.
+  An unknown head repository prevents dating if
   that branch could be the latest lane PR and no explicit PR reference confirms it.
   Folder commits and unrelated forks do not establish lane PR activity.
-  Repositories are inactive at 90 days without lane PR activity by default (override with
+  Repositories are inactive at 30 days without lane PR activity by default (override with
   `--repo-idle-days`). They are advisory candidates after reference review, never approval
   checklist items. No matching PR is not evidence of inactivity.
 - The audit makes at most 20 read-only `gh` API calls total, one per declared repository,

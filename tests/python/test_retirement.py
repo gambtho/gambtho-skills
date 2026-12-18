@@ -212,7 +212,8 @@ print(json.dumps(response))
         lanes.mkdir()
         (lanes / 'W3.record.md').write_text('lane: W3\nprs: example/library#17\n')
         (lanes / 'W9.record.md').write_text('lane: W10\nprs: example/library#901\n')
-        (lanes / '9-launch.json').write_text(json.dumps({'name': 'build-123', 'branch': 'lane/build-123-abcd',
+        launch_branch = 'lane/build-123-abcdABCD-0abc-0abc-0abc-123456789abc'
+        (lanes / '9-launch.json').write_text(json.dumps({'name': 'build-123', 'branch': launch_branch,
                                                        'controller_base': {'origin': 'https://github.com/example/library.git'}}))
         (self.root / 'reports/5-evidence.json').write_text(json.dumps({'evidence': {
             'pr': 'https://github.com/example/cinder/pull/8'}}))
@@ -225,9 +226,9 @@ print(json.dumps(response))
                 self.pr(902, '2026-12-13T00:00:00Z', 'lane/library-42-cafe', head='other/library'),
                 self.pr(900, '2026-09-17T00:30:00+02:00', 'lane/library-42-beef'),
                 self.pr(17, '2026-09-15T00:00:00Z', head=None, merged='2026-09-15T00:00:00Z'),
-                self.pr(18, '2026-09-01T00:00:00Z', 'lane/build-123-abcd')),
+                self.pr(18, '2026-09-01T00:00:00Z', launch_branch)),
             'example/beacon': self.page(
-                self.pr(22, '2026-12-15T12:00:00Z', 'lane/build-123-abcd', head='example/beacon'),
+                self.pr(22, '2026-12-15T12:00:00Z', launch_branch, head='example/beacon'),
                 self.pr(21, '2026-12-15T00:00:00Z', 'lane/library-42-beef', head='example/beacon'),
                 self.pr(20, '2026-12-14T00:00:00Z', 'lane/beacon-3', head='example/beacon', created='2026-12-14T00:00:00Z')),
             'example/cinder': self.page(self.pr(8, '2026-12-10T00:00:00Z', head=None),
@@ -255,8 +256,44 @@ print(json.dumps(response))
         self.assertIn('2026-12-10 UTC, https://github.com/example/cinder/pull/8; active', out.stdout)
         self.assertNotIn('retirement candidate only', out.stdout)
         self.responses.write_text(json.dumps({'example/library': self.page(
-            self.pr(18, '2026-09-01T00:00:00Z', 'lane/build-123-abcd'))}))
+            self.pr(18, '2026-09-01T00:00:00Z', launch_branch))}))
         self.assertIn('2026-09-01 UTC, https://github.com/example/library/pull/18; inactive', self.audit().stdout)
+
+    def test_busy_repositories_find_lane_prs_on_first_page(self):
+        self.config.write_text('## Repositories\n| Repo | Project |\n|---|---|\n'
+                               '| example/library | library-tools |\n| example/beacon | beacon |\n')
+        suffix = '12345678-1234-1234-1234-123456789012'
+        rows, responses = [], {}
+        for repo, project, count, date, state in (
+            ('example/library', 'library-tools', 147, '2026-11-15', 'MERGED'),
+            ('example/beacon', 'beacon', 289, '2026-11-16', 'CLOSED'),
+        ):
+            if project == 'library-tools':
+                rows.extend(f'| {project}-{n} | Manual |' for n in range(1, count + 1))
+            else:
+                rows.extend(f'| W{n} | `lane start {project}-{n}` |' for n in range(1, count + 1))
+            prefix = f'lane/{project}-'
+            nodes = [
+                self.pr(2002, '2026-12-15T01:00:00Z', 'feature', head=repo),
+                self.pr(2001, '2026-12-14T01:00:00Z', f'{prefix}{count + 1}-{suffix}', head=repo),
+                dict(self.pr(2000, f'{date}T01:00:00Z', f'{prefix}{count}-{suffix}', head=repo,
+                             merged=f'{date}T00:00:00Z' if state == 'MERGED' else None), state=state),
+            ]
+            for n in range(1, 98):
+                timestamp = (dt.datetime(2026, 11, 14, tzinfo=dt.timezone.utc) - dt.timedelta(hours=n)).isoformat()
+                nodes.append(dict(self.pr(n, timestamp, f'{prefix}{n}-{suffix}', head=repo), state='CLOSED'))
+            responses[repo] = self.page(*nodes, more=True)
+        self.state.write_text('## Open lanes\n| Lane | Launch |\n|---|---|\n' + '\n'.join(rows) + '\n')
+        self.init_history('STATE.md')
+        self.responses.write_text(json.dumps(responses))
+        section = self.repositories(self.audit('--references-reviewed'))
+        self.assertIn("'example/library': 147 lanes; activity: 2026-11-15 UTC, "
+                      'https://github.com/example/library/pull/2000; inactive', section)
+        self.assertIn("'example/beacon': 289 lanes; activity: 2026-11-16 UTC, "
+                      'https://github.com/example/beacon/pull/2000; active', section)
+        self.assertEqual(self.log.read_text().splitlines(), ['example/beacon', 'example/library'])
+        override = self.repositories(self.audit('--references-reviewed', '--repo-idle-days', '31'))
+        self.assertIn('https://github.com/example/library/pull/2000; active', override)
 
     def test_pr_read_errors_and_call_budget_preserve_other_rows(self):
         self.config.write_text('## Repositories\n| Repo |\n|---|\n'
@@ -282,7 +319,8 @@ print(json.dumps(response))
 
     def test_pr_page_limit_and_invalid_data_never_guess(self):
         self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
-        self.state.write_text('## Tasks\n| Lane | Launch |\n|---|---|\n| library-7 | Manual |\n')
+        self.state.write_text('## Tasks\n| Lane | Launch |\n|---|---|\n'
+                              '| [`library-7`](records/library-17) | Manual |\n')
         self.init_history()
         lane = self.pr(1, '2026-09-10T00:00:00Z', 'lane/library-7-dead')
         foreign = self.pr(2, '2026-09-09T00:00:00Z')
