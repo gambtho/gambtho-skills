@@ -10,8 +10,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / 'skills/lane-coordinator/scripts/coordinator.py'
+
+
+def fixture_environment():
+    return {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
 
 
 class RetirementTest(unittest.TestCase):
@@ -51,15 +56,19 @@ if isinstance(response, str):
 print(json.dumps(response))
 ''')
         self.gh.chmod(0o700)
-        self.env = dict(os.environ, PATH=f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
+        self.env = dict(fixture_environment(), PATH=f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
                         FAKE_GH_LOG=str(self.log), FAKE_GH_RESPONSES=str(self.responses))
 
+    def git(self, *args, cwd=None, **kwargs):
+        return subprocess.run(['git', *args], cwd=self.root if cwd is None else cwd,
+                              check=True, env=fixture_environment(), **kwargs)
+
     def init_history(self, *paths):
-        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.git('init', '-q')
         if paths:
-            subprocess.run(['git', 'add', *paths], cwd=self.root, check=True)
-        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                        'commit', '-qm', 'Start', '--allow-empty'], cwd=self.root, check=True)
+            self.git('add', *paths)
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qm', 'Start', '--allow-empty')
 
     @staticmethod
     def pr(number, updated, branch='manual', head='example/library', created='2026-01-01T00:00:00Z', merged=None):
@@ -93,6 +102,23 @@ print(json.dumps(response))
         self.assertEqual(section.count('unattributed:'), 1)
         return section
 
+    def test_fixture_git_ignores_inherited_repository_location(self):
+        foreign = self.root.parent / 'foreign'
+        foreign.mkdir()
+        self.git('init', '-q', cwd=foreign)
+        (foreign / 'tracked').write_text('developer work\n')
+        self.git('add', 'tracked', cwd=foreign)
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qm', 'Existing work', cwd=foreign)
+        index = foreign / '.git/index'
+        before = index.read_bytes(), self.git('rev-parse', 'HEAD', cwd=foreign, capture_output=True).stdout
+        with mock.patch.dict(os.environ, GIT_DIR=str(foreign / '.git'), GIT_WORK_TREE=str(foreign),
+                             GIT_INDEX_FILE=str(index), GIT_COMMON_DIR=str(foreign / '.git')):
+            self.init_history('STATE.md')
+            self.assertEqual(self.git('ls-files', cwd=self.root, capture_output=True).stdout, b'STATE.md\n')
+            self.assertEqual(before, (index.read_bytes(), self.git('rev-parse', 'HEAD', cwd=foreign,
+                                                                   capture_output=True).stdout))
+
     def test_declared_inventory_counts_distinct_lanes_without_dating(self):
         self.config.write_text('## Repositories\n| Repo | Checkout |\n|---|---|\n'
                                '| `example/atlas` (Atlas Launch), ours | checkout |\n'
@@ -123,10 +149,7 @@ print(json.dumps(response))
                 'task': {'project': 'atlas', 'number': i}, 'card_hash': 'a' * 64},
              'actor': 'owner', 'action': 'answer'} for i in (4, 7)
         ]}))
-        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
-        subprocess.run(['git', 'add', 'OPEN-ITEMS.json'], cwd=self.root, check=True)
-        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                        'commit', '-qm', 'Start', '--allow-empty'], cwd=self.root, check=True)
+        self.init_history('OPEN-ITEMS.json')
         out = self.audit('--references-reviewed')
         section = self.repositories(out)
         self.assertEqual([line.split('; activity:')[0] for line in section.splitlines() if line.startswith('- ')], [
@@ -163,7 +186,7 @@ print(json.dumps(response))
         }))
         count = 4_823
         parent = self.root.parent
-        subprocess.run(['git', 'init', '-q', '--initial-branch=fixture'], cwd=parent, check=True)
+        self.git('init', '-q', '--initial-branch=fixture', cwd=parent)
         data = bytearray()
         for i in range(count):
             row = '| W8 | closed work; Project: library | Closed | none | Manual |\n' if i == 0 else ''
@@ -182,8 +205,8 @@ print(json.dumps(response))
             if i == count - 1:
                 data.extend(b'D coord/lanes/W9.record.md\n')
             data.extend(b'\n')
-        subprocess.run(['git', 'fast-import', '--quiet'], input=data, cwd=parent, check=True, capture_output=True)
-        subprocess.run(['git', 'config', 'log.showRoot', 'false'], cwd=parent, check=True)
+        self.git('fast-import', '--quiet', input=data, cwd=parent, capture_output=True)
+        self.git('config', 'log.showRoot', 'false', cwd=parent)
         index = parent / '.git/index'
         self.assertFalse(index.exists())
         out = self.audit('--references-reviewed')
@@ -345,8 +368,8 @@ retirement.directory = deny
             self.assertIn('not checked (malformed numbered PR evidence)', self.repositories(self.audit('--references-reviewed')))
         # A later non-object duplicate may not hide an object-shaped evidence record.
         evidence.write_text('{"evidence":{"pr":"example/library#8"},"evidence":false}')
-        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                        'commit', '-qam', 'Ambiguous evidence'], cwd=self.root, check=True)
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qam', 'Ambiguous evidence')
         for exists in (True, False):
             if not exists:
                 evidence.unlink()
@@ -381,6 +404,7 @@ def move_head(*args):
     yield from original(*args)
     record = root / 'lanes/W9.record.md'
     record.write_text('lane: W9\\nprs: example/library#9\\n')
+    assert not any(key.startswith('GIT_') for key in retirement.os.environ)
     subprocess.run(['git', 'add', str(record)], cwd=root, check=True)
     subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
                     'commit', '-qm', 'Add lane'], cwd=root, check=True)
@@ -398,7 +422,7 @@ retirement.current_lane_hints = move_head
         for init, why in ((False, 'no Git repository for lane history'), (True, 'no Git HEAD for lane history')):
             with self.subTest(init=init):
                 if init:
-                    subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+                    self.git('init', '-q')
                 out = self.audit('--references-reviewed')
                 section = self.repositories(out)
                 self.assertIn("'example/library': lane count not checked", section)
@@ -656,6 +680,51 @@ retirement.current_lane_hints = move_head
         for pointer in ('STATE.md:7', 'STATE.md:9', 'OPEN-ITEMS.json:parked', 'live lane status'):
             self.assertIn(f"held by '{pointer}'", out.stdout)
         self.assertIn('Exact-list approval checklist (not approval):\n  none found', out.stdout)
+
+    def test_manual_topic_keeps_verified_report_hold_when_another_report_is_unreadable(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        self.state.write_text('## Open lanes\n| W8 | ongoing | Active | owner | Manual |\n')
+        reports = self.root / 'reports'
+        (reports / '8-REPORT.md').write_text('Project: Same-Work\n')
+        (reports / '9-REPORT.md').write_text('Project: Other-Work\n')
+        self.init_history()
+        args = ('--references-reviewed', '--topic', 'Same-Work', '2026-01-01', 'log.md:3',
+                '--topic', 'Other-Work', '2026-01-01', 'log.md:4')
+        hold = "'Same-Work': 348 days since substantive work; source 'log.md:3'; held by 'STATE.md:2'"
+        out = self.audit(*args)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn(hold, out.stdout)
+        self.assertIn("Mark 'Other-Work' retired", out.stdout)
+        out = self.audit(*args, patch='''
+original = retirement.os.open
+def deny(path, *args, **kwargs):
+    if path == '9-REPORT.md':
+        raise PermissionError(path)
+    return original(path, *args, **kwargs)
+retirement.os.open = deny
+''')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn(hold, out.stdout)
+        self.assertIn("'Other-Work': 348 days since substantive work; source 'log.md:4'; "
+                      'not checked (incomplete report-to-topic mappings)', out.stdout)
+        self.assertNotIn('Mark ', out.stdout)
+        self.assertIn('lane count not checked', out.stdout)
+
+    def test_undecodable_numbered_topic_metadata_blocks_unheld_topics(self):
+        path = self.root / 'reports' / '8-topic.json'
+        args = ('--references-reviewed', '--topic', 'Same-Work', '2026-01-01', 'log.md')
+        for data in ('{"project":"Same-Work"',
+                     '{"project":"Same-Work","project":"Another-Topic"}',
+                     '{"project":"Same-Work","other":NaN}'):
+            with self.subTest(data=data):
+                path.write_text(data)
+                out = self.audit(*args)
+                self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertIn('not checked (incomplete report-to-topic mappings)', out.stdout)
+                self.assertNotIn("Mark 'Same-Work' retired", out.stdout)
+        path.write_text('{"unrelated":true}')
+        out = self.audit(*args)
+        self.assertIn("Mark 'Same-Work' retired", out.stdout)
 
     def test_configured_prefix_pins_numbered_reports_and_override_wins(self):
         self.artifact('8-REPORT.md', 60_000_000)

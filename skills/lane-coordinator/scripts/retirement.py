@@ -342,6 +342,10 @@ def metadata_file(path):
     return path.count('/') == 1 and path.lower().endswith(('.md', '.json'))
 
 
+def reject_json_constant(value):
+    raise ValueError(f'invalid JSON constant: {value}')
+
+
 def decode_evidence_json(data):
     """Keep enough shape to recognize records with duplicate keys, without trusting their fields."""
     duplicates = False
@@ -356,21 +360,24 @@ def decode_evidence_json(data):
                     obj[key] = value
         return obj
 
-    def reject_constant(value):
-        raise ValueError(f'invalid JSON constant: {value}')
-
-    return json.loads(data, object_pairs_hook=inspect, parse_constant=reject_constant), duplicates
+    return json.loads(data, object_pairs_hook=inspect, parse_constant=reject_json_constant), duplicates
 
 
-def artifact_hints(path, data, prefix, activity):
+def artifact_hints(path, data, prefix, activity=None):
+    # Unlike inventory hints, topic reference coverage must fail on unreadable metadata.
+    require_decodable = activity is None
     if path.lower().endswith('.json'):
-        evidence_file = path.startswith('reports/') and path.casefold().endswith('-evidence.json')
+        evidence_file = activity is not None and path.startswith('reports/') and path.casefold().endswith('-evidence.json')
         try:
             if evidence_file:
                 record, duplicates = decode_evidence_json(data)
             else:
-                record, duplicates = json.loads(data, object_pairs_hook=open_items.unique_keys), False
+                record = json.loads(data, object_pairs_hook=open_items.unique_keys,
+                                    parse_constant=reject_json_constant if require_decodable else None)
+                duplicates = False
         except (ValueError, RecursionError):
+            if require_decodable:
+                raise
             return set()
         if not isinstance(record, dict):
             return set()
@@ -388,16 +395,17 @@ def artifact_hints(path, data, prefix, activity):
                 activity.add_refs(pr)
             elif not ('pr' not in evidence and isinstance(evidence.get('summary'), str) and evidence['summary'].strip()):
                 activity.add_malformed_evidence(hints)
-        elif path.startswith('lanes/') and path.casefold().endswith('-launch.json'):
+        elif activity is not None and path.startswith('lanes/') and path.casefold().endswith('-launch.json'):
             branch, task = record.get('branch'), record.get('name')
             if isinstance(task, str) and TASK_NAME.fullmatch(task) and isinstance(branch, str):
                 stem = 'lane/' + task
                 if branch == stem or (branch.startswith(stem + '-') and BRANCH_SUFFIX.fullmatch(branch[len(stem) + 1:])):
                     activity.add_launch(task, branch, record.get('controller_base'))
         return hints
-    text = data[:METADATA_BYTES].decode('utf-8', errors='replace')
+    header = data[:METADATA_BYTES]
     if len(data) > METADATA_BYTES:
-        text = text.rpartition('\n')[0]
+        header = header.rpartition(b'\n')[0]
+    text = header.decode('utf-8', errors='strict' if require_decodable else 'replace')
     if path.startswith('lanes/') and path.casefold().endswith('.record.md'):
         fields = defaultdict(list)
         field_name = ''
@@ -414,7 +422,8 @@ def artifact_hints(path, data, prefix, activity):
         if any(value.strip(' `*\"\'').casefold() != numbered_lane(path, prefix) for value in fields['lane']):
             return set()
         prs = '\n'.join(fields['prs'])
-        activity.add_refs(prs)
+        if activity is not None:
+            activity.add_refs(prs)
         names = set(REPO_REF.findall(prs) + GITHUB_REPO.findall(prs))
         names.update(project_name(value) for key in ('project', 'repo', 'repository') for value in fields[key])
         names.update(task[1] for key in ('task', 'task_id', 'task-id') for value in fields[key]
@@ -578,6 +587,26 @@ def historical_lane_hints(path, prefix, activity):
         raise ValueError('Git HEAD changed during scan')
 
 
+def worktree_artifact_hints(fd, path, expected, prefix, activity=None):
+    dirname, name = path.split('/', 1)
+    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    if stamp(info) != expected:
+        raise ValueError(f'{path}: changed since {dirname.removesuffix("s")} inventory')
+    if not stat.S_ISREG(info.st_mode) or not metadata_file(path):
+        return set()
+    markdown = name.lower().endswith('.md')
+    if not markdown and info.st_size > MAX_DOCUMENT:
+        raise ValueError(f'{path}: attribution document size limit reached')
+    size = METADATA_BYTES + 1 if markdown else MAX_DOCUMENT
+    with os.fdopen(os.open(name, FILE, dir_fd=fd), 'rb') as stream:
+        if stamp(os.fstat(stream.fileno())) != expected:
+            raise ValueError(f'{path}: changed before read')
+        hints = artifact_hints(path, stream.read(size), prefix, activity)
+        if stamp(os.fstat(stream.fileno())) != expected:
+            raise ValueError(f'{path}: changed during read')
+    return hints
+
+
 def current_lane_hints(root, groups, prefix, activity):
     def entries(fd, dirname, names):
         for i, (name, expected) in enumerate(names):
@@ -586,24 +615,9 @@ def current_lane_hints(root, groups, prefix, activity):
             path = f'{dirname}/{name}'
             if not numbered_lane(path, prefix):
                 continue
-            hints = ()
-            if '/' not in name:
-                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                if stamp(info) != expected:
-                    raise ValueError(f'{path}: changed since {dirname.removesuffix("s")} inventory')
-                if not stat.S_ISREG(info.st_mode):
-                    continue
-                markdown = path.lower().endswith('.md')
-                if metadata_file(path):
-                    if not markdown and info.st_size > MAX_DOCUMENT:
-                        raise ValueError(f'{path}: attribution document size limit reached')
-                    size = METADATA_BYTES + 1 if markdown else MAX_DOCUMENT
-                    with os.fdopen(os.open(name, FILE, dir_fd=fd), 'rb') as stream:
-                        if stamp(info) != stamp(os.fstat(stream.fileno())):
-                            raise ValueError(f'{path}: changed before read')
-                        hints = artifact_hints(path, stream.read(size), prefix, activity)
-                        if stamp(info) != stamp(os.fstat(stream.fileno())):
-                            raise ValueError(f'{path}: changed during read')
+            if not stat.S_ISREG(expected[2]):
+                continue
+            hints = worktree_artifact_hints(fd, path, expected, prefix, activity) if '/' not in name else ()
             yield path, frozenset(hints)
 
     def lanes_snapshot():
@@ -642,6 +656,39 @@ def numbered_reports(groups, prefix):
     return {path: meta for files in groups.values() for path, meta in files if numbered_lane(path, prefix)}
 
 
+def unknown_numbered_reports(entries, prefix):
+    return any(numbered_lane(name, prefix) for name, _, _ in entries)
+
+
+def manual_topic_report_keys(root, groups, unknown, prefix, topics):
+    """Keep positive report-to-topic links even when we can't rule out other ones."""
+    keys = defaultdict(set)
+    paths = numbered_reports(groups, prefix)
+    incomplete = unknown_numbered_reports(unknown, prefix)
+    deadline = time.monotonic() + 10
+    try:
+        with directory('reports', root) as fd:
+            for path, expected in paths.items():
+                if time.monotonic() >= deadline:
+                    incomplete = True
+                    break
+                if not metadata_file(path):
+                    continue
+                try:
+                    hints = worktree_artifact_hints(fd, path, expected, prefix)
+                except (OSError, ValueError, RecursionError):
+                    incomplete = True
+                    continue
+                for topic in hints & topics:
+                    keys[topic].update((numbered_lane(path, prefix), *terms(path)))
+        if not incomplete:
+            latest, unknown = reports(root, prefix)
+            incomplete = unknown_numbered_reports(unknown, prefix) or numbered_reports(latest, prefix) != paths
+    except (OSError, ValueError, RecursionError):
+        incomplete = True
+    return keys, incomplete
+
+
 def repository_lanes(root, path, groups, state, prefix, repos, aliases, activity):
     # Ledger task numbers are not coordinator lane IDs. The ledger is still
     # checked independently for reference protections on manual topics/files.
@@ -652,7 +699,7 @@ def repository_lanes(root, path, groups, state, prefix, repos, aliases, activity
             artifacts[name].add(hints)
         # Catch additions, deletions and post-read edits, including in report subdirectories.
         latest, unknown = reports(root, prefix)
-        if any(numbered_lane(name, prefix) for name, _, _ in unknown):
+        if unknown_numbered_reports(unknown, prefix):
             raise ValueError('unknown numbered report entries')
         if numbered_reports(latest, prefix) != numbered_reports(groups, prefix):
             raise ValueError('numbered report entries changed during scan')
@@ -952,13 +999,15 @@ def audit(args, today, lane_prefix):
             refs.extend((open_items.text(source, 'pin source'), open_items.text(key, 'pin key'))
                         for key, source in args.pin)
             groups, unknown_entries = reports(root, prefix)
+            old_topics = [(key, (today - last).days, source) for key, last, source in topics
+                          if (today - last).days >= IDLE_DAYS]
             repos, aliases = coordination_repos(config)
             inventory_error = None
             counts, unattributed = {}, set()
             activity = LanePRs(repos, aliases)
             if repos:
                 try:
-                    if any(numbered_lane(path, prefix) for path, _, _ in unknown_entries):
+                    if unknown_numbered_reports(unknown_entries, prefix):
                         raise ValueError('unknown numbered report entries')
                     counts, unattributed = repository_lanes(root, root_path.absolute(), groups, state,
                                                             prefix, repos, aliases, activity)
@@ -966,6 +1015,10 @@ def audit(args, today, lane_prefix):
                     inventory_error = 'Git history time limit reached' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
                 else:
                     activity.add_state(state, prefix, current=True)
+            topic_keys, topic_incomplete = {}, False
+            if old_topics:
+                topic_keys, topic_incomplete = manual_topic_report_keys(
+                    root, groups, unknown_entries, prefix, {key.casefold() for key, _, _ in old_topics})
             with root_directory(root_path) as current:
                 if stamp(os.fstat(current)) != before or inputs != snapshot(current):
                     raise ValueError('root or reference inputs changed during scan')
@@ -986,19 +1039,21 @@ def audit(args, today, lane_prefix):
         print(f'- {path!r}: {kind}; group {key!r} unknown')
     checklist = []
 
-    def consider(label, keys, detail, actions=None, incomplete=False):
+    def consider(label, keys, detail, actions=None, incomplete=False, reference_error=None):
         if incomplete:
             print(f'- {label!r}: {detail}; unknown (see Unknown entries)')
             return
         hits = blockers(keys, refs)
         if hits:
             status = 'held by ' + ', '.join(map(repr, dict.fromkeys(hits)))
+        elif reference_error:
+            status = f'not checked ({reference_error})'
         elif not args.references_reviewed:
             status = 'unknown'
         else:
             status = 'candidate' if actions is not None else 'advisory only'
         print(f'- {label!r}: {detail}; {status}')
-        if actions is not None and not hits and args.references_reviewed:
+        if actions is not None and status == 'candidate':
             checklist.extend(actions())
 
     def group_keys(key, files):
@@ -1054,13 +1109,14 @@ def audit(args, today, lane_prefix):
         print(f'  unattributed: {len(unattributed)}' + (f' (examples: {examples})' if examples else ''))
 
     print('Manual topics and closed STATE rows:')
-    old_topics = [(key, (today - last).days, source) for key, last, source in topics if (today - last).days >= IDLE_DAYS]
     if not old_topics and not closed:
         print('  none found')
     for key, age, source in old_topics:
-        keys = (key, *terms(source), *terms(re.sub(r':\d+(?::\d+)?$', '', source) or source))
+        keys = (key, *terms(source), *terms(re.sub(r':\d+(?::\d+)?$', '', source) or source),
+                *topic_keys.get(key.casefold(), ()))
         consider(key, keys, f'{age} days since substantive work; source {source!r}',
-                 lambda: [f'  - Mark {key!r} retired; keep archive pointer to {source!r} and reactivation condition'])
+                 lambda: [f'  - Mark {key!r} retired; keep archive pointer to {source!r} and reactivation condition'],
+                 reference_error='incomplete report-to-topic mappings' if topic_incomplete else None)
     for key, source, keys in closed:
         group = ('numbered', prefix + key[len(prefix):])
         files = groups.get(group, [])

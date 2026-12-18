@@ -82,7 +82,10 @@ in [lane-rules.md](lane-rules.md).
   Empty sections distinguish `none found` from `not checked`.
 - Use `--topic <slug> <YYYY-MM-DD> <source-pointer>` to give the date of a manual topic's
   last substantive work, not its file mtime. At 90 days it can be considered, not retired by
-  age alone. This is independent of the declared repositories inventory.
+  age alone. This is independent of the declared repositories inventory. Explicit project
+  metadata in a numbered report can link its lane's references to a manual topic. An
+  incomplete report scan preserves known holds and leaves otherwise unheld topics
+  `not checked` when it can't rule out other such links.
 - Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
   ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
   memory/lookup pointers. The first pass exits 1 and tells you to reconcile those references
