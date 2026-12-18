@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.26] - 2026-12-18
+
+- `retirement-audit` shows when each declared repository last had verified lane PR activity. Inactive repositories are advisory candidates only; when the audit can't establish the latest activity, it reports `not checked`. (#83)
+- The weekly coordinator audit reads prompt history in batches and shows progress by stage. The morning sweep saves its place through the last complete slice, reports the rest as unknown, and resumes from that checkpoint. (#85)
+- `/fix-pr` reads every page of check runs and annotations, including details for cancelled and startup-failed checks. PR snapshots mark failed check reads as incomplete even when some results came back. (#85)
+
 ## [0.3.25] - 2026-12-18
 
 - Lane prompts now say to name stacked work explicitly and merge the unmerged branch into the lane worktree before starting.
