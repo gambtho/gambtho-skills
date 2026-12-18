@@ -64,7 +64,7 @@ LEDGER_PASS_SECONDS = 30
 WATCH_IDLE_RECHECK_SECONDS = 10
 WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
                                'stopped', 'failed', 'unknown'))
-INCOMPLETE = re.compile(r'^#+ Failed queries|Activity unknown|- Failed queries: [1-9]', re.M)
+INCOMPLETE = re.compile(r'^(?:#+ Failed queries\b|Activity unknown(?:\.$|:)|- Failed queries: [1-9])', re.M)
 LEGACY_ARCHIVE_TEXT = r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md'
 LEGACY_ARCHIVE = re.compile(LEGACY_ARCHIVE_TEXT, re.I)
 ARCHIVE_VERBS = r'append|archive|copy|create|fold|migrate|move|put|save|store|write'
@@ -900,9 +900,8 @@ def valid_github_repo(value: str) -> bool:
 
 
 def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | None], list[str]]:
-    """Resolve repository/store pairs from COORDINATION.md, with JSON overrides."""
+    """Resolve repository/store pairs from the table and configured repository list."""
     repos: dict[str, pathlib.Path | None] = {}
-    notes: list[str] = []
     coordination = read(root / 'COORDINATION.md') or ''
     headers = []
     inside = False
@@ -934,36 +933,15 @@ def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Non
             repos[repo] = None
 
     try:
-        config = json.loads(read(root / 'coordination.json') or '{}')
-    except json.JSONDecodeError as error:
-        return repos, [f'coordination.json is unreadable: {error.msg}']
-    if not isinstance(config, dict):
-        return repos, ['coordination.json is not an object']
-    configured_paths = config.get('review_stores') or config.get('review_store_paths') or config.get('store_paths') or {}
-    if isinstance(configured_paths, dict):
-        for repo, value in configured_paths.items():
-            if isinstance(repo, str) and valid_github_repo(repo) and isinstance(value, str):
-                path = pathlib.Path(value).expanduser()
-                repos[repo] = path if path.is_absolute() else root / path
-    values = config.get('repos') or []
-    if isinstance(values, list):
-        for value in values:
-            if isinstance(value, str):
-                if valid_github_repo(value):
-                    repos.setdefault(value, None)
-                continue
-            if not isinstance(value, dict):
-                continue
-            repo = value.get('repo') or value.get('name')
-            if not isinstance(repo, str) or not valid_github_repo(repo):
-                continue
-            configured = value.get('review_store') or value.get('store_path') or value.get('review_profile')
-            if isinstance(configured, str) and configured.strip():
-                path = pathlib.Path(configured).expanduser()
-                repos[repo] = path if path.is_absolute() else root / path
-            else:
-                repos.setdefault(repo, None)
-    return repos, notes
+        config = load_morning().read_project_config(root)
+    except FileNotFoundError:
+        return repos, []
+    except (OSError, ValueError) as error:
+        return repos, [f'coordination.json is unreadable: {error}']
+    for repo in config['repos']:
+        if valid_github_repo(repo):
+            repos.setdefault(repo, None)
+    return repos, []
 
 
 def aliased_review_repo(repo: str, store_root: pathlib.Path) -> tuple[str, str | None]:
@@ -1086,22 +1064,31 @@ def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:
     state = read(root / 'STATE.md')
     if state is None:
         return [], 'unknown: no STATE.md'
-    asks = load_asks()
+    morning, asks = load_morning(), load_asks()
+    if (root / 'coordination.json').exists():
+        try:
+            morning.configure(root.resolve())
+        except (OSError, ValueError) as error:
+            return [], f'unknown: cannot load project configuration: {error}'
     text = '\n'.join(line for _, line in section(state, 'Needs the human'))
     # An item that links to a lane row ("see W12") asks about that row's PRs.
     rows = {re.sub(r'[`*\[\]]', '', line.split('|')[1]).strip(): line
             for _, line in section(state, 'Open lanes') if line.startswith('|') and line.count('|') > 2}
     text += ''.join('\n' + rows[lane] for lane in dict.fromkeys(re.findall(r'\b([A-Za-z][A-Za-z-]*\d+)\b', text))
                     if lane in rows)
-    refs = list(dict.fromkeys(match[0] for match in asks.REF.finditer(text)))
-    bare = [f'#{n}' for n in dict.fromkeys(re.findall(r'(?<![\w/#])#(\d+)\b', text))]
-    try:
-        repos = json.loads(read(root / 'coordination.json') or '{}').get('repos') or []
-    except (json.JSONDecodeError, AttributeError):
-        repos = []
-    default = repos[0] if len(repos) == 1 else None
-    covered = {f'#{number}' for repo, number in (asks.parse_ref(ref, None) for ref in refs) if repo == default}
-    return asks.run(refs + [ref for ref in bare if ref not in covered], default), None
+    results, seen = [], set()
+    for ref in morning.parse_pr_refs(text, include_bare=True):
+        repo, number, alias = ref['repo'], ref['number'], ref['alias']
+        key = (repo or alias, number)
+        if key in seen:
+            continue
+        seen.add(key)
+        if repo:
+            results.append(asks.check(repo, number))
+        else:
+            detail = f'unresolved repository alias {alias}' if alias else 'no single default repository'
+            results.append({'ref': f'{alias}#{number}', 'verdict': "DON'T ASK", 'reason': f'unknown: {detail}'})
+    return results, None
 
 
 def friction_lines(root: pathlib.Path, today: dt.date) -> list[str]:
@@ -1183,6 +1170,7 @@ def routine(args, mode: str) -> int:
     rows, note = open_asks(root)
     if note:
         out.append(note)
+        ok = False
     elif not rows:
         out.append('none found in "Needs the human"')
     else:
