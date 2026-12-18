@@ -3,6 +3,12 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.25] - 2026-12-18
+
+- Lane prompts now say to name stacked work explicitly and merge the unmerged branch into the lane worktree before starting.
+- Coordinator reports distinguish failed reads and invalid disk-floor settings from confirmed results. PR snapshots handle large check lists, block drafts and report incomplete thread data. `/fix-pr` flags incomplete thread coverage and uses failing check-run IDs to look up annotations. Review helpers run from the selected repository and stop rather than fall back on cancellation.
+- Open-items ledger v2 supports owner waits without a card, multiple prerequisites and close-after-merge follow-ups. For open PRs outside the merge queue, the view shows CI and review blockers or readiness for the owner. Queued PRs show queue status instead. Empty ledgers show when they were last written, and v1 ledgers still work.
+
 ## [0.3.24] - 2026-12-17
 
 - `coordinator.py retirement-audit` lists unreadable and special report entries without withholding unrelated groups, and shows the largest old small groups without adding them to the approval checklist.
