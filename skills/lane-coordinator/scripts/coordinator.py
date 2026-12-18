@@ -1278,9 +1278,9 @@ def main(argv: list[str] | None = None) -> int:
     retirement.add_argument('--today', type=dt.date.fromisoformat, help='UTC date for age checks')
     retirement.add_argument('--lane-prefix', help='override coordination.json or COORDINATION.md (fallback: W)')
     retirement.add_argument('--inactive-days', type=int, default=INACTIVE_DAYS,
-                            help=f'nominate topics inactive for more than this many days (default: {INACTIVE_DAYS})')
-    retirement.add_argument('--topic', nargs=3, metavar=('SLUG', 'LAST-WORK-DATE', 'SOURCE'),
-                            action='append', default=[], help='supply or override dated topic evidence (repeatable)')
+                            help=f'nominate projects inactive for more than this many days (default: {INACTIVE_DAYS})')
+    retirement.add_argument('--topic', nargs=3, metavar=('PROJECT', 'LAST-WORK-DATE', 'SOURCE'),
+                            action='append', default=[], help='supply or override dated project evidence (repeatable)')
     retirement.add_argument('--pin', nargs=2, metavar=('KEY', 'SOURCE'), action='append', default=[],
                             help='protect a topic, lane, report group or path with an indirect reference (repeatable)')
     retirement.add_argument('--references-reviewed', action='store_true',

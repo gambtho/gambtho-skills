@@ -37,7 +37,7 @@ in [lane-rules.md](lane-rules.md).
 - Keep decisions in an append-only ledger (`DECISIONS.md`, one dated row each; for a
   changed decision add a row, the last row wins). STATE lists only those in force.
 
-## Retire topics, not just old rows
+## Retire inactive projects, not just old rows
 
 - Weekly, on explicit close, or when the disk or STATE budget is breached, run
   `coordinator.py retirement-audit --root <folder>` privately. It ranks report groups over
@@ -45,20 +45,23 @@ in [lane-rules.md](lane-rules.md).
   prefix, or single files. `Unknown entries` lists links and unreadable or special entries;
   affected report groups stay out of the checklist. `Old small groups` lists up to 20 groups
   of 50 MB or less whose newest file is at least 90 days old. That view is advisory only.
-- The topic view finds work from STATE plan and lane titles, ledger `topic` slugs, and
-  numbered files in `reports/` and `lanes/`. It matches names and lane IDs, not prose meaning.
-  Plan names and lane titles (before the first semicolon) become lowercase slugs with
-  hyphens between words. A numbered prompt's filename can supply the slug; numbered Markdown
-  can supply `Topic:` or `Project:` followed by a slug near the top. It uses the newest dated change in this
-  folder's first-parent Git history or a dated record (`Last activity:`, `Last updated:`, or
-  `Date:` followed by `YYYY-MM-DD`). It does not use mtimes or due dates for topic activity.
-  Only work inactive for more than 21 days is considered (`--inactive-days` changes that).
-  Check the source shown for each topic. The history scan has no commit-count cutoff.
-  If history is incomplete (for example, a shallow clone or a scan that exceeds the time
-  or data limit), automatic topics aren't nominated and the output says why. Use
-  `--topic <slug> <YYYY-MM-DD> <source-pointer>` to supply or replace dated evidence; it does
-  not override a pin or a live reference. If newer local changes have no date or a topic
-  match is ambiguous, verify the evidence rather than treating it as inactivity.
+- The project view lists each inactive project once, with its last activity, evidence
+  pointer, and count of distinct lane IDs. It groups numbered reports and lane files by
+  lane ID, using `Project:` or `Repo:` metadata, a repository in the prompt's `Scope` or
+  `Host` line, a lane record's project/repo field, or typed ledger references. STATE plans
+  and topic rows contribute by project name or by the lanes they cite. A short name matches
+  an `owner/repo` only when unambiguous; the COORDINATION repositories table helps resolve
+  names. Lane or prompt titles and filenames do not name projects. Check the single
+  `unattributed` line for evidence the audit could not assign. Old lanes of active projects
+  are not project nominations; explicit closed rows still have their own archive section.
+- An edit to any attributed STATE or ledger row, prompt, record, or numbered report resets
+  inactivity for the whole project. The audit uses the newest change in this folder's
+  first-parent Git history or a dated record (`Last activity:`, `Last updated:`, or `Date:`
+  followed by `YYYY-MM-DD`), not mtime or due dates. The default is strictly more than 21
+  days (`--inactive-days` changes it). If history is incomplete or over budget, automatic
+  projects are `not checked`. Verify ambiguous attribution or undated local changes before
+  nominating anything. Use `--topic <slug-or-owner/repo> <YYYY-MM-DD> <source-pointer>` to
+  supply or override dated evidence; it does not override a pin or a live reference.
 - Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
   ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
   memory/lookup pointers. The first pass exits 1 and tells you to reconcile those references
