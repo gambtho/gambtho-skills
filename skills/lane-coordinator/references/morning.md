@@ -74,6 +74,7 @@ base settings, with the optional imported-prefix extension below. A minimal base
 Existing keys remain accepted: `repos`, `ours`, `own_only`, `watch`, `aliases`,
 `notifications`, `internal_tracker`, `me`, `record_files`, `shared_root`,
 `decision_prefix`, `lane_prefix`, `legacy_lane_prefixes`, and `tracked_series`. Unknown keys are errors.
+`lane_prefix` must be `W` (the default) or lowercase letters followed by `-w`, such as `docs-w`.
 `legacy_lane_prefixes` is a list of `W` or lowercase letters followed by `-w`, for example
 `["old-w"]`. Imported prefixes affect observation only, never allocation; the active
 `lane_prefix` remains unchanged. Omitted or empty lists retain legacy `W` observation;

@@ -131,7 +131,7 @@ def year_date(year: str | None, month: str, day: str, today: dt.date) -> dt.date
 
 def fleet_info(path: pathlib.Path | None) -> dict:
     info = {'path': str(path) if path else None, 'retired': [], 'floor_gib': None, 'filesystem': None,
-            'writer': None, 'text': None, 'error': None}
+            'floor_error': None, 'writer': None, 'text': None, 'error': None}
     if path is None:
         return info
     text = read(path)
@@ -147,10 +147,18 @@ def fleet_info(path: pathlib.Path | None) -> dict:
             bare = re.sub(r'^\s*-\s*', '', line).split(' (')[0].split(':')[0].strip()
             names = [bare] if bare else []
         info['retired'] += [name for name in names if not name.startswith('<')]
-    floor = re.search(r'Disk floor:\s*(\d+(?:\.\d+)?)\s*GiB(?:\s+free)?(?:\s+on\s+`?([^`\s.]+)`?)?', text)
-    if floor:
-        info['floor_gib'] = float(floor[1])
-        info['filesystem'] = floor[2]
+    floor_lines = re.findall(r'^[ \t]*(?:[-*][ \t]+)?(Disk floor\b.*)$', text, re.M)
+    if floor_lines:
+        floor = re.fullmatch(r'Disk floor:[ \t]*(\d+(?:\.\d+)?)[ \t]+GiB(?:[ \t]+free)?'
+                             r'(?:[ \t]+on[ \t]+(?:`([^`]+)`|([^`\s]+)))?',
+                             floor_lines[0].rstrip().removesuffix('.'))
+        filesystem = (floor[2] or floor[3]) if floor else None
+        if (len(floor_lines) == 1 and floor and 0 < float(floor[1]) < float('inf')
+                and (filesystem is None or filesystem.startswith(('/', '~/')))):
+            info['floor_gib'] = float(floor[1])
+            info['filesystem'] = filesystem
+        else:
+            info['floor_error'] = 'unsupported disk floor; use `Disk floor: <N> GiB` with an optional local filesystem path'
     writer = re.search(r'^Writer:\s*([^.\n]+)', text, re.M)
     info['writer'] = writer[1].strip() if writer else None
     return info
@@ -836,9 +844,17 @@ def lane_brief(project: str) -> tuple[str, bool]:
     try:
         result = subprocess.run(['lane', 'brief', project, '--json'], capture_output=True, text=True,
                                 timeout=TIMEOUT * 2, stdin=subprocess.DEVNULL, check=False)
-        data = json.loads(result.stdout)
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return f'- {project}: unknown (lane brief failed: {error.__class__.__name__})', False
+    try:
+        data = json.loads(result.stdout)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        detail = (lines or ['no output'])[0][:200]
+        why = f'exited {result.returncode}: {detail}' if result.returncode else 'returned invalid JSON'
+        return f'- {project}: unknown (lane brief {why})', False
     counts = data.get('counts', {})
     text = ', '.join(f'{key} {value}' for key, value in counts.items())
     line = f'- {project}: {text or "no counts"}'
@@ -867,23 +883,28 @@ def run_checker(root: pathlib.Path, mode: str) -> tuple[str, bool]:
         return f'unknown: morning.py did not finish ({error.__class__.__name__})', False
     output = result.stdout.strip() or '(no output)'
     if result.returncode != 0:
-        first = (result.stderr.strip().splitlines() or [''])[0][:200]
-        return f'unknown: morning.py exited {result.returncode} {first}\n{output}', False
+        lines = result.stderr.strip().splitlines()
+        diagnostic = next((line for line in lines if line.startswith('morning.py: error:')),
+                          lines[0] if lines else 'no stderr')
+        return f'unknown: morning.py exited {result.returncode} {diagnostic[:200]}\n{output}', False
     if INCOMPLETE.search(output):
         return f'unknown: some reads failed (see Failed queries)\n{output}', False
     return output, True
 
 
-def disk_line(root: pathlib.Path, fleet: dict) -> str:
-    target = pathlib.Path(fleet['filesystem']).expanduser() if fleet['filesystem'] and fleet['filesystem'].startswith(('/', '~')) else root
+def disk_line(root: pathlib.Path, fleet: dict) -> tuple[str, bool]:
+    if fleet['error'] or fleet['floor_error']:
+        return fleet['error'] or f'unknown: {fleet["floor_error"]}', False
+    target = pathlib.Path(fleet['filesystem']) if fleet['filesystem'] else root
     try:
+        target = target.expanduser()
         free = shutil.disk_usage(target).free / 2**30
-    except OSError as error:
-        return f'unknown: cannot read free space on {target} ({error.__class__.__name__})'
+    except (OSError, RuntimeError) as error:
+        return f'unknown: cannot read free space on {target} ({error.__class__.__name__})', False
     if fleet['floor_gib'] is None:
-        return f'{free:.0f} GiB free on {target}; no floor (no fleet file or no `Disk floor:` line), so not called healthy'
+        return f'{free:.0f} GiB free on {target}; no floor (no fleet file or no `Disk floor:` line), so not called healthy', True
     flag = ' — below the floor: **Needs the human**' if free < fleet['floor_gib'] else ''
-    return f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}'
+    return f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}', not flag
 
 
 def table_value(value: str) -> str | None:
@@ -1165,7 +1186,9 @@ def routine(args, mode: str) -> int:
         out.append(line)
         ok = ok and confirmed
     out.append('\n## Disk')
-    out.append(fleet['error'] or disk_line(root, fleet))
+    line, disk_ok = disk_line(root, fleet)
+    out.append(line)
+    ok = ok and disk_ok
     out.append('\n## Open asks in STATE (re-checked live)')
     rows, note = open_asks(root)
     if note:

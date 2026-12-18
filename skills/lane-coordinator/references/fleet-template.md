@@ -21,8 +21,10 @@ matches; with no such row, the lane runs locally, as the skill says.
 
 ## Disk
 
-Disk floor: <N> GiB free on <machine or filesystem>. The writer of this file leads
-cleanup requests for shared machines; each project cleans up only its own folders.
+Use one `Disk floor: <N> GiB` line for the filesystem that holds the coordinator folder.
+To check a different local filesystem, use ``Disk floor: <N> GiB free on `<absolute-path>` ``.
+A `~/` path is also valid. Host names are not supported; record remote thresholds separately.
+The fleet writer leads shared cleanup requests; projects clean up only their own folders.
 
 ## Retired
 

@@ -37,6 +37,7 @@ if row is None:
     sys.stderr.write('unexpected call')
     sys.exit(9)
 sys.stdout.write(row['out'])
+sys.stderr.write(row.get('err', ''))
 sys.exit(row.get('exit', 0))
 '''
 
@@ -458,6 +459,14 @@ class RoutineTests(Base):
         self.assertNotIn('example/project', repos)
         self.assertIn('repos must be a nonempty owner/name list', notes[0])
 
+    def test_invalid_utf8_config_is_reported_as_unknown(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_bytes(b'\xff')
+        result = self.run_script('weekly', '--root', 'clean-local')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('unknown: cannot load project configuration:', result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
+
     def test_unknown_activity_in_title_does_not_mark_checker_incomplete(self):
         root = self.dir / 'clean-local'
         (root / 'coordination.json').touch()
@@ -475,12 +484,76 @@ class RoutineTests(Base):
         self.assertEqual(result.returncode, 1)
         self.assertIn("DON'T ASK example/project#7: unknown: gh exited 1", result.stdout)
 
-    def test_brief_failure_is_unknown_not_clean(self):
-        self.respond({'lane brief example': {'out': 'not json', 'exit': 2}})
-        result = self.run_script('eod', '--root', 'clean-local', '--project', 'example')
+    def test_brief_failure_shows_exit_and_command_diagnostic(self):
+        for stream in ('out', 'err'):
+            with self.subTest(stream=stream):
+                response = {'out': '', 'exit': 2, stream: 'project not registered\nmore details'}
+                self.respond({'lane brief example': response})
+                result = self.run_script('weekly', '--root', 'clean-local', '--project', 'example')
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('- example: unknown (lane brief exited 2: project not registered)', result.stdout)
+                self.assertNotIn('JSONDecodeError', result.stdout)
+                self.assertIn('no floor', result.stdout)
+
+    def test_weekly_checker_reports_config_error_instead_of_usage(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_text('{"repos": ["example/project"], "lane_prefix": "F"}')
+        self.respond({'gh pr list': {'out': '[]'}})
+        result = self.run_script('weekly', '--root', 'clean-local')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('- example: unknown (lane brief failed', result.stdout)
-        self.assertIn('no floor', result.stdout)
+        self.assertIn('unknown: morning.py exited 2 morning.py: error: Cannot load project configuration:', result.stdout)
+        self.assertIn('lane_prefix must be W or lowercase letters followed by -w', result.stdout)
+        self.assertNotIn('usage:', result.stdout)
+
+    def test_disk_floor_uses_local_paths_not_machines(self):
+        module = load_script(SCRIPT)
+        root = self.dir / 'clean-local'
+        fleet_file = self.dir / 'fleet.md'
+        for syntax, target in (
+            ('Disk floor: 50 GiB', root),
+            ('Disk floor: 50 GiB free on `/mnt/example.data`.', pathlib.Path('/mnt/example.data')),
+            ('Disk floor on worker-a: 50 GiB', None),
+            ('Disk floor: 50 GiB free on worker-a', None),
+        ):
+            with self.subTest(syntax=syntax):
+                fleet_file.write_text(syntax + '\n')
+                with mock.patch.object(module.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=10 * 2**30)) as usage:
+                    line, confirmed = module.disk_line(root, module.fleet_info(fleet_file))
+                self.assertFalse(confirmed)
+                if target is None:
+                    usage.assert_not_called()
+                    self.assertIn('unknown: unsupported disk floor', line)
+                    self.assertNotIn('below the floor', line)
+                else:
+                    usage.assert_called_once_with(target)
+                    self.assertIn('floor 50 GiB (fleet file)', line)
+                    self.assertIn('below the floor', line)
+
+    def test_disk_unknown_makes_an_otherwise_clean_routine_incomplete(self):
+        fleet_file = self.dir / 'fleet.md'
+        for syntax in ('Disk floor on worker-a: 50 GiB', 'Disk floor 50 GiB',
+                       'Disk floor: 50 GiB\nDisk floor: 70 GiB'):
+            with self.subTest(syntax=syntax):
+                fleet_file.write_text(syntax + '\n')
+                result = self.run_script('morning', '--root', 'clean-local', '--fleet', 'fleet.md')
+                self.assertIn('unknown: unsupported disk floor', result.stdout)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    def test_disk_below_floor_is_a_known_failure(self):
+        fleet_file = self.dir / 'fleet.md'
+        fleet_file.write_text('Disk floor: 50 GiB\n')
+        module = load_script(SCRIPT)
+        with mock.patch.object(module.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=10 * 2**30)):
+            line, ok = module.disk_line(self.dir / 'clean-local', module.fleet_info(fleet_file))
+        self.assertIn('below the floor', line)
+        self.assertNotIn('unknown', line)
+        self.assertFalse(ok)
+
+    def test_fleet_template_names_supported_disk_floor_syntax(self):
+        template = (SCRIPT.parent.parent / 'references/fleet-template.md').read_text()
+        self.assertIn('`Disk floor: <N> GiB`', template)
+        self.assertIn('Disk floor: <N> GiB free on `<absolute-path>`', template)
+        self.assertIn('Host names are not supported', template)
 
     def test_eod_reports_unpushed_commits_from_local_upstream(self):
         root = self.dir / 'clean-local'
