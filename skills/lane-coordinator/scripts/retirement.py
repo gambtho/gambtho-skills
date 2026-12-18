@@ -141,16 +141,24 @@ def ledger_references(raw, prefix):
             return f'{prefix}{value.number} {value.project}-{value.number}'
         if isinstance(value, open_items.PR):
             return f'{value.repo}#{value.number} #{value.number} https://github.com/{value.repo}/pull/{value.number}'
-        return value
+        if isinstance(value, open_items.Gate):
+            return f'{subject_refs(value.task)} {value.card_hash}'
+        if isinstance(value, open_items.Evidence):
+            return value.criterion
+        return open_items.label(value)
 
     for item in open_items.parse(raw):
         subject = item.subject
         if isinstance(subject, open_items.PullRequest):
             refs = [subject.pr]
+            if follow := subject.after_merge:
+                refs.extend([follow.task, follow.actor, follow.action])
+        elif isinstance(subject, open_items.Owner):
+            refs = [subject.key, subject.evidence]
         elif isinstance(subject, open_items.Gate):
-            refs = [subject.task]
+            refs = [subject]
         else:
-            refs = [subject.waiting, subject.requires]
+            refs = [subject.waiting, *subject.requires]
         yield f'OPEN-ITEMS.json:{item.id}', ' '.join([
             item.id, item.topic or '', item.actor, item.action, *(subject_refs(ref) for ref in refs)])
 

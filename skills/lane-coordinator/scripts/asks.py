@@ -23,7 +23,9 @@ QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$ow
     reviewThreads(first:100){nodes{isResolved comments(last:100){nodes{author{login} body createdAt}
       pageInfo{hasPreviousPage}}} pageInfo{hasNextPage}}}}}'''
 LIVE_QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-  pullRequest(number:$number){state headRefOid isInMergeQueue}}}'''
+  pullRequest(number:$number){state headRefOid isInMergeQueue isDraft mergeable mergeStateStatus reviewDecision
+    commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}
+    reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}'''
 TIMEOUT = 30
 REF = re.compile(r'(?:https://github\.com/)?([\w.-]+)/([\w.-]+)(?:#|/pull/)(\d+)/?')
 BARE = re.compile(r'#(\d+)')
@@ -49,7 +51,7 @@ def gh(args: list[str], *, timeout: float = TIMEOUT) -> object:
 
 
 def live_pr(repo: str, number: int, *, timeout: float = TIMEOUT) -> dict:
-    """Queue monitoring only; use check() for reviews before an actionable ask."""
+    """Validate lifecycle fields; the ledger interprets optional readiness evidence separately."""
     owner, name = repo.split('/', 1)
     data = gh(['api', 'graphql', '-f', f'query={LIVE_QUERY}', '-f', f'owner={owner}',
                '-f', f'name={name}', '-F', f'number={number}'], timeout=timeout)

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -33,7 +34,7 @@ def document(*items, version=1):
 class OpenItemsTests(unittest.TestCase):
     def test_contract_rejects_malformed_input(self):
         invalid = (
-            (document(version=True), 'version'), (document(version=2), 'version'),
+            (document(version=True), 'version'), (document(version=3), 'version'),
             (b'{"version":1,"items":{},"items":[]}', 'duplicate JSON'),
             (b'{"version":1,"items":{}}', 'items must be an array'),
             (document(item('bad id')), 'invalid id'),
@@ -68,7 +69,7 @@ class OpenItemsTests(unittest.TestCase):
         requires = {'kind': 'accepted_task_outcome', 'task': {'project': 'example', 'number': 8}}
         [row] = ledger.parse(document(item('d', 'dependency', {**DEP, 'requires': requires})))
         self.assertEqual(row.subject, ledger.Dependency(ledger.Task('example', 7, 'worker'),
-                                                        ledger.Task('example', 8, None)))
+                                                        (ledger.Task('example', 8, None),)))
 
     def test_live_view_batches_pr_and_gate_reads_and_keeps_unknown_visible(self):
         outcome = {**DEP, 'requires': {'kind': 'accepted_outcome', 'id': 'trial'}}
@@ -102,7 +103,7 @@ class OpenItemsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             path = root / 'OPEN-ITEMS.json'
-            for raw, code, output in ((None, 1, 'OPEN-ITEMS.json'), (document(), 0, 'Open items: 0'),
+            for raw, code, output in ((None, 1, 'OPEN-ITEMS.json'), (document(), 0, 'ledger is empty (last written 2026-01-01T00:00:00Z)'),
                                       (document(item('d', 'dependency', {**DEP, 'requires':
                                           {'kind': 'accepted_outcome', 'id': 'trial'}})), 1, 'd: unknown'),
                                       (document(item('p'), item('q', 'bad', {})), 1, 'item 2: invalid item kind'),
@@ -110,6 +111,7 @@ class OpenItemsTests(unittest.TestCase):
                 with self.subTest(raw=raw):
                     if raw is not None:
                         path.write_bytes(raw)
+                        os.utime(path, (1767225600, 1767225600))
                     result = subprocess.run([sys.executable, str(SCRIPTS / 'coordinator.py'),
                                              'open-items', '--root', tmp], capture_output=True, text=True, timeout=10)
                     self.assertEqual(result.returncode, code, result.stderr)
@@ -166,12 +168,25 @@ class OpenItemsTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), raw)
 
     def test_changed_ledger_invalidates_the_entire_view(self):
-        with (mock.patch.object(pathlib.Path, 'read_bytes', side_effect=[document(), document(item('p'))]),
-              contextlib.redirect_stdout(io.StringIO()) as stdout,
-              contextlib.redirect_stderr(io.StringIO()) as stderr):
-            self.assertEqual(ledger.view(pathlib.Path('.')), 1)
-        self.assertEqual(stdout.getvalue(), '')
-        self.assertIn('ledger changed during the check', stderr.getvalue())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path, replacement = root / 'OPEN-ITEMS.json', root / 'staged'
+            raw = document(item('p'))
+            path.write_bytes(raw)
+            replacement.write_bytes(raw)
+            info = path.stat()
+            os.utime(replacement, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+            def replace(*args, **kwargs):
+                replacement.replace(path)
+                return dict(state='MERGED', headRefOid=PR['head'], isInMergeQueue=False)
+
+            with (mock.patch.object(ledger.asks, 'live_pr', side_effect=replace),
+                  contextlib.redirect_stdout(io.StringIO()) as stdout,
+                  contextlib.redirect_stderr(io.StringIO()) as stderr):
+                self.assertEqual(ledger.view(root), 1)
+            self.assertEqual(stdout.getvalue(), '')
+            self.assertIn('ledger changed during the check', stderr.getvalue())
 
     def test_light_read_validates_actual_forge_evidence(self):
         ref = ledger.PullRequest(ledger.PR('example/project', 42), PR['head'])
@@ -187,7 +202,9 @@ class OpenItemsTests(unittest.TestCase):
                     self.assertIn('head changed', result.detail)
                 command = gh.call_args.args[0]
                 self.assertIn('isInMergeQueue', command[3])
-                self.assertNotIn('reviewThreads', command[3])
+                self.assertIn('reviewThreads', command[3])
+                self.assertIn('statusCheckRollup', command[3])
+                self.assertNotIn('comments', command[3])
 
     def test_gate_needs_an_exact_confirmed_receipt_not_just_a_status_note(self):
         ref = ledger.Gate(ledger.Task('example', 7, None), GATE['card_hash'])
@@ -208,8 +225,8 @@ class OpenItemsTests(unittest.TestCase):
                                            '## Other\n| O2 | Try it | works | Observed | 2026-01-01 |\n')
             reader = ledger.Readers(root, None)
             waiting = ledger.Task('example', 7, None)
-            self.assertEqual(reader.check_dependency(ledger.Dependency(waiting, 'O1')).status, 'resolved candidate')
-            self.assertEqual(reader.check_dependency(ledger.Dependency(waiting, 'O2')).status, 'unknown')
+            self.assertEqual(reader.check_dependency(ledger.Dependency(waiting, ('O1',))).status, 'resolved candidate')
+            self.assertEqual(reader.check_dependency(ledger.Dependency(waiting, ('O2',))).status, 'unknown')
 
     def test_routine_checks_present_ledger_and_can_require_a_missing_one(self):
         with tempfile.TemporaryDirectory() as tmp:
