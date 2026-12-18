@@ -213,10 +213,14 @@ Parse the output to identify checks with status `fail` or `error`. Also note che
 
 ### 3b: Get Detailed Check Run Information
 
-For each failing check, get the details. First list the check runs:
+List the failing check runs on the PR head, including any not shown in the initial status:
 ```
-gh api repos/{OWNER}/{REPO}/commits/{HEAD_SHA}/check-runs --jq '.check_runs[] | select(.conclusion == "failure" or .conclusion == "action_required" or .conclusion == "timed_out") | {id: .id, name: .name, conclusion: .conclusion, output_title: .output.title, output_summary: .output.summary, details_url: .details_url, html_url: .html_url}'
+gh api repos/{OWNER}/{REPO}/commits/{HEAD_SHA}/check-runs --paginate --jq '.check_runs | (if type == "array" then .[] else error("expected check runs array") end) | select(.conclusion == "failure" or .conclusion == "action_required" or .conclusion == "timed_out") | {id: .id, name: .name, conclusion: .conclusion, output_title: .output.title, output_summary: .output.summary, details_url: .details_url, html_url: .html_url}'
 ```
+
+Read the JSON objects from every page. If any page fails or is malformed, mark CI coverage
+incomplete, even if the command printed some rows before failing. An empty result is only
+known-empty after a successful complete read.
 
 ### 3c: Get CI Log Excerpts
 
@@ -225,9 +229,11 @@ For each failing check run, attempt to get the failure logs:
 1. First try the check run annotations (these often contain the exact error).
    Use the `id` from Phase 3b as `{CHECK_RUN_ID}`:
    ```
-   gh api repos/{OWNER}/{REPO}/check-runs/{CHECK_RUN_ID}/annotations
+   gh api repos/{OWNER}/{REPO}/check-runs/{CHECK_RUN_ID}/annotations --paginate --jq 'if type == "array" then .[] else error("expected annotations array") end'
    ```
-   Extract: `path`, `start_line`, `end_line`, `annotation_level`, `message`
+   Extract `path`, `start_line`, `end_line`, `annotation_level`, and `message` from every page.
+   If any page fails or is malformed, mark annotation coverage incomplete for that check.
+   Continue with available logs; don't treat partial or failed reads as no annotations.
 
 2. If using GitHub Actions, try to get the workflow run logs:
    ```
@@ -252,6 +258,9 @@ For each failure, classify it:
 - **Flaky / infra**: Known flaky test or infrastructure issue (note if re-run might fix it)
 
 ### 3e: Summarize CI Status
+
+Name any incomplete check-run or annotation reads here, at the top of the plan, and in the
+final summary. Describe counts as observed, not totals, when the check-run list is incomplete.
 
 Print:
 ```
