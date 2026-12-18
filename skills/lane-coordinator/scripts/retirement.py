@@ -143,10 +143,6 @@ def reports(root, prefix):
 
 
 def ledger_references(raw, prefix):
-    return item_references(open_items.parse(raw), prefix)
-
-
-def item_references(items, prefix):
     def subject_refs(value):
         if isinstance(value, open_items.Task):
             return f'{prefix}{value.number} {value.project}-{value.number}'
@@ -158,7 +154,7 @@ def item_references(items, prefix):
             return value.criterion
         return open_items.label(value)
 
-    for item in items:
+    for item in open_items.parse(raw):
         subject = item.subject
         if isinstance(subject, open_items.PullRequest):
             refs = [subject.pr]
@@ -306,17 +302,6 @@ def state_lane_hints(text, prefix):
     return lanes
 
 
-def ledger_lane_hints(items, prefix):
-    for item in items:
-        subject = item.subject
-        if isinstance(subject, open_items.Dependency):
-            subject = subject.waiting
-        if isinstance(subject, open_items.Gate):
-            subject = subject.task
-        if isinstance(subject, open_items.Task):
-            yield (prefix + str(subject.number)).casefold(), (subject.project,)
-
-
 def numbered_lane(path, prefix):
     if path.startswith('lanes/') and path.count('/') != 1:
         return ''
@@ -432,7 +417,7 @@ def historical_lane_hints(path, prefix):
                     child.kill()
                 timer.join()
 
-    state, ledger, artifacts = defaultdict(set), defaultdict(set), defaultdict(set)
+    state, artifacts = defaultdict(set), defaultdict(set)
     location = git('rev-parse', '--is-shallow-repository', '--show-prefix', missing_repo=True)
     if location is None:
         raise ValueError('no Git repository for lane history')
@@ -444,8 +429,7 @@ def historical_lane_hints(path, prefix):
     if revision is None:
         raise ValueError('no Git HEAD for lane history')
     head = revision.decode().strip()
-    meta_paths = ('STATE.md', 'OPEN-ITEMS.json')
-    paths = [f':(top,literal){folder}{name}' for name in meta_paths]
+    paths = [f':(top,literal){folder}STATE.md']
     glob_folder = re.sub(r'([\\*?\[])', r'\\\1', folder)
     for directory_name in ('reports', 'lanes'):
         for start in ('[0-9]', f'{prefix}[0-9]'):
@@ -509,15 +493,12 @@ def historical_lane_hints(path, prefix):
             if name == 'STATE.md':
                 for lane, hints in state_lane_hints(blob(oid, name).decode('utf-8'), prefix).items():
                     state[lane].update(hints)
-            elif name == 'OPEN-ITEMS.json':
-                for lane, hints in ledger_lane_hints(open_items.parse(blob(oid, name)), prefix):
-                    ledger[lane].update(hints)
             elif numbered_lane(name, prefix):
                 hints = artifact_hints(name, blob(oid, name), prefix) if metadata_file(name) else ()
                 artifacts[name].add(frozenset(hints))
     if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
         raise ValueError('Git HEAD changed during scan')
-    return state, ledger, artifacts
+    return state, artifacts
 
 
 def current_lane_hints(root, groups, prefix):
@@ -558,12 +539,12 @@ def current_lane_hints(root, groups, prefix):
             raise
 
 
-def repository_lanes(root, path, groups, state, items, prefix, repos, aliases):
-    history_state, ledger, artifacts = historical_lane_hints(path, prefix)
+def repository_lanes(root, path, groups, state, prefix, repos, aliases):
+    # Ledger task numbers are not coordinator lane IDs. The ledger is still
+    # checked independently for reference protections on manual topics/files.
+    history_state, artifacts = historical_lane_hints(path, prefix)
     for lane, hints in state_lane_hints(state, prefix).items():
         history_state[lane].update(hints)
-    for lane, hints in ledger_lane_hints(items, prefix):
-        ledger[lane].update(hints)
     for name, hints in current_lane_hints(root, groups, prefix):
         artifacts[name].add(hints)
 
@@ -577,7 +558,7 @@ def repository_lanes(root, path, groups, state, items, prefix, repos, aliases):
     primary = defaultdict(set, {lane: set(hints) for lane, hints in history_state.items()})
     for name, versions in artifacts.items():
         primary[numbered_lane(name, prefix)].update(*versions)
-    lanes = {lane: resolve(hints or ledger[lane]) for lane, hints in primary.items()}
+    lanes = {lane: resolve(hints) for lane, hints in primary.items()}
     counts = {repo: 0 for repo in repos}
     for matches, _ in lanes.values():
         for repo in matches:
@@ -630,10 +611,8 @@ def audit(args, today, lane_prefix):
             closed, refs = state_rows(state, prefix)
             if any(count > 1 for count in Counter(key.casefold() for key, _, _ in closed).values()):
                 raise ValueError('STATE.md: duplicate closed lane rows')
-            items = []
             if inputs[2] is not None:
-                items = open_items.parse(inputs[2])
-                refs.extend(item_references(items, prefix))
+                refs.extend(ledger_references(inputs[2], prefix))
             elif re.search(r'\bOpen items:[ \t]*ledger\b', config, re.I):
                 raise ValueError('required OPEN-ITEMS.json is missing')
             topics = [(open_items.text(key, 'topic', open_items.SLUG), dt.date.fromisoformat(date),
@@ -648,7 +627,7 @@ def audit(args, today, lane_prefix):
             counts, unattributed = {}, set()
             if repos:
                 try:
-                    counts, unattributed = repository_lanes(root, root_path.absolute(), groups, state, items,
+                    counts, unattributed = repository_lanes(root, root_path.absolute(), groups, state,
                                                             prefix, repos, aliases)
                 except (OSError, ValueError, RecursionError, StopIteration, subprocess.TimeoutExpired) as exc:
                     inventory_error = 'Git history time limit reached' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)

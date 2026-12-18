@@ -51,7 +51,9 @@ in [lane-rules.md](lane-rules.md).
   link through `prs:` references or explicit metadata; STATE lane rows can link through
   launch task IDs such as `<project>-<number>`. Prompts and reports without project fields can
   inherit a repository from the matching lane number. Titles, filenames, and undeclared PRs
-  never create repositories. Unmatched evidence appears in one `unattributed` summary.
+  never create repositories. Unmatched lane evidence appears in one `unattributed` summary.
+  Ledger tasks remain reference protections, not lane IDs: a task number need not match
+  its coordinator lane number.
 - Bounded, first-parent Git history supplements lane counts, including lanes no longer on
   disk. If history cannot be read completely, lane counts are `not checked` with the reason.
   Repository activity is `not checked (see #82)` and never adds a checklist item.

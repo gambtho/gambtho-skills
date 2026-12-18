@@ -71,7 +71,16 @@ class RetirementTest(unittest.TestCase):
         (lanes / 'W5.record.md').write_text('lane: W5\nprs: stranger/beacon#91\n')
         (lanes / 'W6-prompt.md').write_text('# Scope\n`docs/readme.md`\n')
         (self.root / 'reports/W11-REPORT.md').write_text('Last activity: 2026-12-15\n')
+        # A ledger task number can coincide with a local lane or have no local
+        # lane at all. Neither case is evidence that it belongs to that repo.
+        ledger = self.root / 'OPEN-ITEMS.json'
+        ledger.write_text(json.dumps({'version': 1, 'items': [
+            {'id': f'gate-{i}', 'kind': 'gate', 'subject': {
+                'task': {'project': 'atlas', 'number': i}, 'card_hash': 'a' * 64},
+             'actor': 'owner', 'action': 'answer'} for i in (4, 7)
+        ]}))
         subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        subprocess.run(['git', 'add', 'OPEN-ITEMS.json'], cwd=self.root, check=True)
         subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
                         'commit', '-qm', 'Start', '--allow-empty'], cwd=self.root, check=True)
         out = self.audit('--references-reviewed')
@@ -84,6 +93,8 @@ class RetirementTest(unittest.TestCase):
         self.assertNotIn('2026-12-15', section)
         self.assertNotIn('Mark ', out.stdout)
         self.assertIn('Archive STATE.md:4', out.stdout)
+        ledger.unlink()
+        self.assertEqual(self.repositories(self.audit('--references-reviewed')), section)
         manual = ('--references-reviewed', '--topic', 'atlas', '2026-09-16', 'manual.md:2')
         out = self.audit(*manual)
         self.assertEqual(self.repositories(out), section)
