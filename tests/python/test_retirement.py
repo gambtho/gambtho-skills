@@ -258,6 +258,38 @@ class RetirementTest(unittest.TestCase):
         self.assertIn("'atlas': not checked (ambiguous project; use --topic with owner/repo)", out.stdout)
         self.assertNotIn('Mark ', out.stdout)
 
+    def test_removed_ledger_rows_date_all_typed_references(self):
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.state.write_text('# State\n')
+        lanes = self.root / 'lanes'
+        lanes.mkdir()
+        for number, project in enumerate(('fern', 'cedar', 'spruce', 'elm'), 1):
+            (lanes / f'{number}-prompt.md').write_text(f'Project: {project}\n')
+        ledger = self.root / 'OPEN-ITEMS.json'
+        empty = '{"version":2,"items":[]}'
+        ledger.write_text(empty)
+        self.commit('2026-10-01')
+        dependency = dict(waiting={'kind': 'task', 'task': {'project': 'orchard', 'number': 5}}, requires=[
+            dict(kind='accepted_task_outcome', task={'project': 'fern', 'number': 1}),
+            dict(kind='delivered_gate', task={'project': 'cedar', 'number': 2}, card_hash='a' * 64),
+            dict(kind='merged_pr', repo='example/elm', number=7),
+        ])
+        pull = dict(repo='example/orchard', number=8, head='a' * 40,
+                    after_merge={'task': {'project': 'spruce', 'number': 3}, 'actor': 'owner', 'action': 'try'})
+        ledger.write_text(json.dumps(dict(version=2, items=[
+            dict(id='wait', kind='dependency', subject=dependency, actor='owner', action='recheck'),
+            dict(id='merge', kind='pr', subject=pull, actor='owner', action='review'),
+        ])))
+        self.commit('2026-12-01')
+        ledger.write_text(empty)
+        self.commit('2026-12-12')
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertNotIn('Mark ', out.stdout)
+        out = self.audit('--references-reviewed', '--inactive-days', '2')
+        for project, item in (('fern', 'wait'), ('cedar', 'wait'), ('elm', 'wait'), ('spruce', 'merge')):
+            self.assertRegex(out.stdout, rf"'{project}': 3 days .* source '[a-f0-9]+\^:OPEN-ITEMS.json:{item}'; 1 lane; candidate")
+
     def test_first_parent_merge_dates_reports_when_they_reach_the_coordinator(self):
         subprocess.run(['git', 'init', '-q', '--initial-branch=fixture'], cwd=self.root, check=True)
         self.state.write_text('# State\n')

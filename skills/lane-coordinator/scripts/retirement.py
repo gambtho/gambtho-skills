@@ -146,6 +146,18 @@ def ledger_references(raw, prefix):
     return item_references(open_items.parse(raw), prefix)
 
 
+def ledger_subject_refs(subject):
+    if isinstance(subject, open_items.PullRequest):
+        if follow := subject.after_merge:
+            return (subject.pr, follow.task, follow.actor, follow.action)
+        return (subject.pr,)
+    if isinstance(subject, open_items.Owner):
+        return (subject.key, subject.evidence)
+    if isinstance(subject, open_items.Gate):
+        return (subject,)
+    return (subject.waiting, *subject.requires)
+
+
 def item_references(items, prefix):
     def subject_refs(value):
         if isinstance(value, open_items.Task):
@@ -159,17 +171,7 @@ def item_references(items, prefix):
         return open_items.label(value)
 
     for item in items:
-        subject = item.subject
-        if isinstance(subject, open_items.PullRequest):
-            refs = [subject.pr]
-            if follow := subject.after_merge:
-                refs.extend([follow.task, follow.actor, follow.action])
-        elif isinstance(subject, open_items.Owner):
-            refs = [subject.key, subject.evidence]
-        elif isinstance(subject, open_items.Gate):
-            refs = [subject]
-        else:
-            refs = [subject.waiting, *subject.requires]
+        refs = ledger_subject_refs(item.subject)
         yield f'OPEN-ITEMS.json:{item.id}', ' '.join([
             item.id, item.topic or '', item.actor, item.action, *(subject_refs(ref) for ref in refs)])
 
@@ -313,23 +315,31 @@ def state_activity(text, prefix):
     return rows
 
 
+def waiting_task(subject):
+    if isinstance(subject, open_items.Dependency):
+        subject = subject.waiting
+    if isinstance(subject, open_items.Gate):
+        subject = subject.task
+    return subject if isinstance(subject, open_items.Task) else None
+
+
 def ledger_activity(items, prefix):
     rows = {}
     for item, (source, text) in zip(items, item_references(items, prefix)):
-        subject = item.subject
-        if isinstance(subject, open_items.PullRequest):
-            subject = subject.pr
-        elif isinstance(subject, open_items.Dependency):
-            subject = subject.waiting
-        if isinstance(subject, open_items.Gate):
-            subject = subject.task
-        lane, projects = '', ()
-        if isinstance(subject, open_items.Task):
-            lane, projects = f'{prefix}{subject.number}'.casefold(), (subject.project,)
-        elif isinstance(subject, open_items.PR):
-            projects = (subject.repo,)
+        # Only the waiting task can supply a lane identity. All typed targets,
+        # including prerequisites and after-merge tasks, get the row's date.
+        task = waiting_task(item.subject)
+        lane = f'{prefix}{task.number}'.casefold() if task else ''
+        projects = set()
+        for ref in ledger_subject_refs(item.subject):
+            if isinstance(ref, open_items.Gate):
+                ref = ref.task
+            if isinstance(ref, open_items.Task):
+                projects.add(ref.project)
+            elif isinstance(ref, open_items.PR):
+                projects.add(ref.repo)
         rows[ActivityRow('ledger', item.topic or '', lane, tuple(ROW_KEYS.findall(text)),
-                         projects, None, item)] = source
+                         tuple(sorted(projects)), None, item)] = source
     return rows
 
 
@@ -632,7 +642,7 @@ def discover_projects(root, path, groups, rows, prefix, repos):
     fallback = defaultdict(set)
     for row in all_rows:
         if row.kind == 'ledger' and row.lane in known_lanes and not lanes[row.lane]:
-            fallback[row.lane].update(resolve(row.projects))
+            fallback[row.lane].update(catalog.resolve(waiting_task(row.record.subject).project))
     lanes.update(fallback)
 
     result = defaultdict(lambda: ProjectActivity(set(), set(), set(), set(), set()))
@@ -646,7 +656,11 @@ def discover_projects(root, path, groups, rows, prefix, repos):
             ambiguous = len(projects) > 1
         elif row.projects:
             projects = resolve(row.projects)
-            ambiguous = len(projects) > 1
+            if row.kind == 'ledger':
+                # Several typed references can legitimately name different projects.
+                ambiguous = any(len(catalog.resolve(name)) > 1 for name in row.projects)
+            else:
+                ambiguous = len(projects) > 1
         elif linked and any(lanes[lane] for lane in linked):
             projects = set().union(*(lanes[lane] for lane in linked))
             ambiguous = any(len(lanes[lane]) != 1 for lane in linked)
