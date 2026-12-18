@@ -56,7 +56,21 @@ in [lane-rules.md](lane-rules.md).
   its coordinator lane number.
 - Bounded, first-parent Git history supplements lane counts, including lanes no longer on
   disk. If history cannot be read completely, lane counts are `not checked` with the reason.
-  Repository activity is `not checked (see #82)` and never adds a checklist item.
+  The activity column shows the latest lane PR and its UTC date, using the newest of its
+  opening, update and merge times on GitHub. It matches qualified PR references in
+  numbered lane records, readiness evidence and dedicated PR columns in STATE lane rows.
+  It also matches same-repo lane branches recorded at launch or named for a STATE task ID
+  that identifies one declared repository. An unknown head repository prevents dating if
+  that branch could be the latest lane PR and no explicit PR reference confirms it.
+  Folder commits and unrelated forks do not establish lane PR activity.
+  Repositories are inactive at 90 days without lane PR activity by default (override with
+  `--repo-idle-days`). They are advisory candidates after reference review, never approval
+  checklist items. No matching PR is not evidence of inactivity.
+- The audit makes at most 20 read-only `gh` API calls total, one per declared repository,
+  in sorted order. It checks up to 100 PRs per call, all states, newest updates first,
+  with a 5-second per-call and 45-second total PR-read budget. It reports `not checked`
+  when it can't establish the latest lane PR, including missing sign-in, network trouble,
+  or a limit that prevents a result. No GitHub or coordinator files are changed.
   Empty sections distinguish `none found` from `not checked`.
 - Use `--topic <slug> <YYYY-MM-DD> <source-pointer>` to give the date of a manual topic's
   last substantive work, not its file mtime. At 90 days it can be considered, not retired by

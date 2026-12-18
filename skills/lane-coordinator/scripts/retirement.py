@@ -12,6 +12,7 @@ import time
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 
+import morning
 import open_items
 
 MAX_ENTRIES = 10_000
@@ -21,6 +22,10 @@ ROW_KEYS = re.compile(r'#\d+|\bO\d+\b|\breports/[^\s`|)\]<>]+', re.I)
 REPORT_BYTES = 50_000_000
 OLD_GROUP_LIMIT = 20
 IDLE_DAYS = 90
+PR_PAGE_SIZE = 100
+PR_READ_LIMIT = 20
+PR_READ_SECONDS = 45
+PR_READ_TIMEOUT = 5
 HISTORY_SECONDS = 60
 MAX_HISTORY_PATH_BYTES = 16 * MAX_DOCUMENT
 MAX_HISTORY_BYTES = 512 * MAX_DOCUMENT
@@ -200,6 +205,10 @@ PROJECT_FIELD = re.compile(r'(?:^|[;|])[ \t]*(?:\*\*)?(?:Project|Repo(?:sitory)?
 TASK_ID = rf'({open_items.SLUG})-([1-9][0-9]*)'
 TASK_IN_CELL = re.compile(rf'(?<![\w./-]){TASK_ID}(?![\w./-])', re.I)
 FILE_SUFFIX = re.compile(r'\.(?:md|markdown|json|ya?ml|txt|log|html)$', re.I)
+TASK_NAME = re.compile(TASK_ID, re.ASCII)
+BRANCH_SUFFIX = re.compile(r'[A-Za-z0-9]+', re.ASCII)
+QUALIFIED_PR = re.compile(rf'(?<![\w./-])({REPO_NAME})#([1-9][0-9]*)(?!\w)'
+                          rf'|https://github\.com/({REPO_NAME})/pull/([1-9][0-9]*)(?!\w)', re.I)
 
 
 def uncommented_lines(text):
@@ -313,7 +322,7 @@ def metadata_file(path):
     return path.count('/') == 1 and path.lower().endswith(('.md', '.json'))
 
 
-def artifact_hints(path, data, prefix):
+def artifact_hints(path, data, prefix, activity):
     if path.lower().endswith('.json'):
         try:
             record = json.loads(data, object_pairs_hook=open_items.unique_keys)
@@ -321,6 +330,16 @@ def artifact_hints(path, data, prefix):
             return set()
         if not isinstance(record, dict):
             return set()
+        if path.startswith('reports/') and path.casefold().endswith('-evidence.json'):
+            evidence = record.get('evidence')
+            if isinstance(evidence, dict) and isinstance(evidence.get('pr'), str):
+                activity.add_refs(evidence['pr'])
+        elif path.startswith('lanes/') and path.casefold().endswith('-launch.json'):
+            branch, task = record.get('branch'), record.get('name')
+            if isinstance(task, str) and TASK_NAME.fullmatch(task) and isinstance(branch, str):
+                stem = 'lane/' + task
+                if branch == stem or (branch.startswith(stem + '-') and BRANCH_SUFFIX.fullmatch(branch[len(stem) + 1:])):
+                    activity.add_launch(task, branch, record.get('controller_base'))
         objects = [record, *(record.get(key) for key in ('lane', 'task'))]
         return {project_name(obj.get(field)) for obj in objects if isinstance(obj, dict)
                 for field in ('project', 'repo', 'repository')} - {''}
@@ -343,6 +362,7 @@ def artifact_hints(path, data, prefix):
         if any(value.strip(' `*\"\'').casefold() != numbered_lane(path, prefix) for value in fields['lane']):
             return set()
         prs = '\n'.join(fields['prs'])
+        activity.add_refs(prs)
         names = set(REPO_REF.findall(prs) + GITHUB_REPO.findall(prs))
         names.update(project_name(value) for key in ('project', 'repo', 'repository') for value in fields[key])
         names.update(task[1] for key in ('task', 'task_id', 'task-id') for value in fields[key]
@@ -372,7 +392,7 @@ def artifact_hints(path, data, prefix):
     return names
 
 
-def historical_lane_hints(path, prefix):
+def historical_lane_hints(path, prefix, activity):
     """Read historical identity, not dates, in one path log and one blob batch."""
     deadline = time.monotonic() + HISTORY_SECONDS
     env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
@@ -491,17 +511,19 @@ def historical_lane_hints(path, prefix):
                 continue
             seen.add((name, oid))
             if name == 'STATE.md':
-                for lane, hints in state_lane_hints(blob(oid, name).decode('utf-8'), prefix).items():
+                text = blob(oid, name).decode('utf-8')
+                activity.add_state(text, prefix)
+                for lane, hints in state_lane_hints(text, prefix).items():
                     state[lane].update(hints)
             elif numbered_lane(name, prefix):
-                hints = artifact_hints(name, blob(oid, name), prefix) if metadata_file(name) else ()
+                hints = artifact_hints(name, blob(oid, name), prefix, activity) if metadata_file(name) else ()
                 artifacts[name].add(frozenset(hints))
     if git('rev-parse', '--verify', 'HEAD').decode().strip() != head:
         raise ValueError('Git HEAD changed during scan')
     return state, artifacts
 
 
-def current_lane_hints(root, groups, prefix):
+def current_lane_hints(root, groups, prefix, activity):
     def entries(fd, dirname, names):
         for i, name in enumerate(names):
             if i >= MAX_ENTRIES or time.monotonic() >= deadline:
@@ -522,7 +544,7 @@ def current_lane_hints(root, groups, prefix):
                     with os.fdopen(os.open(name, FILE, dir_fd=fd), 'rb') as stream:
                         if stamp(info) != stamp(os.fstat(stream.fileno())):
                             raise ValueError(f'{path}: changed before read')
-                        hints = artifact_hints(path, stream.read(size), prefix)
+                        hints = artifact_hints(path, stream.read(size), prefix, activity)
                         if stamp(info) != stamp(os.fstat(stream.fileno())):
                             raise ValueError(f'{path}: changed during read')
             yield path, frozenset(hints)
@@ -539,13 +561,14 @@ def current_lane_hints(root, groups, prefix):
             raise
 
 
-def repository_lanes(root, path, groups, state, prefix, repos, aliases):
+def repository_lanes(root, path, groups, state, prefix, repos, aliases, activity):
     # Ledger task numbers are not coordinator lane IDs. The ledger is still
     # checked independently for reference protections on manual topics/files.
-    history_state, artifacts = historical_lane_hints(path, prefix)
+    history_state, artifacts = historical_lane_hints(path, prefix, activity)
+    activity.add_state(state, prefix)
     for lane, hints in state_lane_hints(state, prefix).items():
         history_state[lane].update(hints)
-    for name, hints in current_lane_hints(root, groups, prefix):
+    for name, hints in current_lane_hints(root, groups, prefix, activity):
         artifacts[name].add(hints)
 
     def resolve(hints):
@@ -572,6 +595,162 @@ def repository_lanes(root, path, groups, state, prefix, repos, aliases):
     unattributed.update(name for name, versions in artifacts.items()
                         if any(unmatched(numbered_lane(name, prefix), hints) for hints in versions))
     return counts, unattributed
+
+
+class LanePRs:
+    def __init__(self, repos, aliases):
+        self.refs = {repo: set() for repo in repos}
+        self.tasks = defaultdict(set)
+        self.branches = defaultdict(set)
+        self.aliases = aliases
+
+    def task_repo(self, task):
+        candidates = self.aliases.get(TASK_NAME.fullmatch(task)[1].casefold(), ())
+        return next(iter(candidates)) if len(candidates) == 1 else None
+
+    def add_launch(self, task, branch, controller_base):
+        origin = controller_base.get('origin') if isinstance(controller_base, dict) else None
+        if origin is None:
+            repo = self.task_repo(task)
+        elif isinstance(origin, str) and (match := re.fullmatch(
+                rf'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)({REPO_NAME})/?', origin, re.I)):
+            repo = match[1].casefold().removesuffix('.git')
+        else:
+            return
+        if repo in self.refs:
+            self.branches[repo].add(branch)
+
+    def add_refs(self, text):
+        for short_repo, short_number, url_repo, url_number in QUALIFIED_PR.findall(text):
+            repo = (short_repo or url_repo).casefold()
+            if repo in self.refs:
+                self.refs[repo].add(short_number or url_number)
+
+    def add_state(self, text, prefix):
+        section, task_columns, pr_columns = '', (), ()
+        lane_label = re.compile(rf'{re.escape(prefix)}[1-9][0-9]*', re.I)
+        for line in uncommented_lines(text):
+            if re.match(r'^#{1,6} ', line):
+                section = line[3:].split(' (', 1)[0].strip().casefold() if line.startswith('## ') else ''
+                task_columns, pr_columns = (), ()
+            if section not in {'tasks', 'open lanes', 'closed lanes'} or not line.startswith('|'):
+                continue
+            cells = [cell.strip(' `*') for cell in line.strip()[1:].rstrip('|').split('|')]
+            task = TASK_NAME.fullmatch(cells[0])
+            if cells[0].casefold() in {'lane', 'task', 'task id'}:
+                task_columns = tuple(i for i, cell in enumerate(cells) if cell.casefold() in {'launch', 'lane task', 'task id'})
+                pr_columns = tuple(i for i, cell in enumerate(cells) if cell.casefold() in {'pr', 'prs'})
+            elif task or lane_label.fullmatch(cells[0]):
+                tasks = ([cells[0]] if task else []) + [
+                    cells[i] for i in task_columns if i < len(cells) and TASK_NAME.fullmatch(cells[i])]
+                for task_name in tasks:
+                    if repo := self.task_repo(task_name):
+                        self.tasks[repo].add(task_name)
+                for i in pr_columns:
+                    if i < len(cells):
+                        self.add_refs(cells[i])
+
+    def matches(self, repo, number, branch, head_repo):
+        """None means the branch matches, but the head repository can't be verified."""
+        if str(number) in self.refs[repo]:
+            return True
+        if not branch.startswith('lane/'):
+            return False
+        task = branch.removeprefix('lane/')
+        stem, _, suffix = task.rpartition('-')
+        tasks = self.tasks[repo]
+        if (branch in self.branches[repo] or task in tasks
+                or (stem in tasks and BRANCH_SUFFIX.fullmatch(suffix) is not None)):
+            return None if head_repo is None else head_repo.casefold() == repo
+        return False
+
+
+PR_ACTIVITY_QUERY = '''query($owner:String!, $name:String!, $size:Int!) {
+  repository(owner:$owner, name:$name) {
+    pullRequests(first:$size, orderBy:{field:UPDATED_AT, direction:DESC}) {
+      nodes { number headRefName headRepository { nameWithOwner } createdAt updatedAt mergedAt }
+      pageInfo { hasNextPage }
+    }
+  }
+}'''
+
+
+def pr_time(value):
+    moment = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if moment.tzinfo is None:
+        raise ValueError('timestamp lacks a timezone')
+    return moment.astimezone(dt.timezone.utc)
+
+
+def repository_activity(repo, lane_prs, budget, today, idle_days, reviewed):
+    if not budget.request():
+        return 'not checked (GitHub PR read budget reached)'
+    owner, name = repo.split('/')
+    try:
+        raw = morning.run_read(['gh', 'api', 'graphql', '--hostname', 'github.com',
+                                '-f', f'query={PR_ACTIVITY_QUERY}', '-f', f'owner={owner}',
+                                '-f', f'name={name}', '-F', f'size={PR_PAGE_SIZE}'],
+                               timeout=PR_READ_TIMEOUT, budget=budget,
+                               environment={'GH_PROMPT_DISABLED': '1', 'GH_NO_EXTENSION_UPDATE_NOTIFIER': '1'})
+    except morning.ObservationError as exc:
+        detail = str(exc).casefold()
+        if 'cannot start read command: filenotfounderror' in detail:
+            reason = 'gh not installed'
+        elif 'authentication' in detail or 'gh auth login' in detail:
+            reason = 'gh not signed in or unauthorized'
+        elif 'rate limit' in detail:
+            reason = 'GitHub rate limit'
+        elif re.search(r'timeout|network|connect|dial tcp|no such host|offline', detail):
+            reason = 'GitHub unreachable or timed out'
+        else:
+            reason = 'GitHub PR read failed'
+        return f'not checked ({reason})'
+    try:
+        data = json.loads(raw)
+        if data.get('errors'):
+            raise ValueError
+        page = data['data']['repository']['pullRequests']
+        nodes, more = page['nodes'], page['pageInfo']['hasNextPage']
+        if (type(more) is not bool or not isinstance(nodes, list) or len(nodes) > PR_PAGE_SIZE
+                or (more and len(nodes) != PR_PAGE_SIZE)):
+            raise ValueError
+        seen, newest, oldest, uncertain = set(), None, None, None
+        for pr in nodes:
+            number, branch = pr['number'], pr['headRefName']
+            head = pr['headRepository']
+            head_repo = None if head is None else head['nameWithOwner']
+            updated = pr_time(pr['updatedAt'])
+            dates = [pr_time(pr['createdAt']), updated]
+            if pr['mergedAt'] is not None:
+                dates.append(pr_time(pr['mergedAt']))
+            latest = max(dates)
+            if (type(number) is not int or number <= 0 or number in seen or not isinstance(branch, str)
+                    or (head is not None and not re.fullmatch(REPO_NAME, head_repo))
+                    or (oldest is not None and updated > oldest) or latest > updated):
+                raise ValueError
+            seen.add(number)
+            oldest = updated
+            matches = lane_prs.matches(repo, number, branch, head_repo)
+            if matches is True:
+                newest = max(newest or (latest, number), (latest, number))
+            elif matches is None and uncertain is None:
+                uncertain = latest
+    except (AttributeError, KeyError, OverflowError, RecursionError, TypeError, ValueError):
+        return 'not checked (incomplete or invalid GitHub PR data)'
+    if uncertain is not None and (newest is None or uncertain >= newest[0]):
+        return 'not checked (possible latest lane PR has an unknown head repository)'
+    # An unseen update can only tie or fall below the last update on the page.
+    if more and (newest is None or newest[0] == oldest):
+        return f'not checked (latest lane PR not established in first {PR_PAGE_SIZE} PRs)'
+    if newest is None:
+        return 'no matching lane PR found'
+    moment, number = newest
+    date = moment.date()
+    age = (today - date).days
+    status = 'active' if age < idle_days else 'inactive'
+    if status == 'inactive' and reviewed:
+        status += ' (retirement candidate only)'
+    return f'{date} UTC, https://github.com/{repo}/pull/{number}; {status}'
 
 
 def terms(value):
@@ -625,10 +804,11 @@ def audit(args, today, lane_prefix):
             repos, aliases = coordination_repos(config)
             inventory_error = None
             counts, unattributed = {}, set()
+            activity = LanePRs(repos, aliases)
             if repos:
                 try:
                     counts, unattributed = repository_lanes(root, root_path.absolute(), groups, state,
-                                                            prefix, repos, aliases)
+                                                            prefix, repos, aliases, activity)
                 except (OSError, ValueError, RecursionError, StopIteration, subprocess.TimeoutExpired) as exc:
                     inventory_error = 'Git history time limit reached' if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
             with root_directory(root_path) as current:
@@ -700,12 +880,16 @@ def audit(args, today, lane_prefix):
     print('Declared repositories:')
     if not repos:
         print('  none found')
+    budget = morning.Budget(seconds=PR_READ_SECONDS + 5, queries=PR_READ_LIMIT)
     for repo in sorted(repos):
         if inventory_error is None:
             count = counts[repo]
-            print(f'- {repo!r}: {count} lane' + ('' if count == 1 else 's'))
+            lanes = f'{count} lane' + ('' if count == 1 else 's')
+            status = repository_activity(repo, activity, budget, today, args.repo_idle_days, args.references_reviewed)
         else:
-            print(f'- {repo!r}: lane count not checked')
+            lanes = 'lane count not checked'
+            status = 'not checked (lane evidence incomplete)'
+        print(f'- {repo!r}: {lanes}; activity: {status}')
     if inventory_error is not None:
         print(f'  unattributed: not checked ({inventory_error!r}); lane counts unavailable')
     elif not repos:
@@ -713,7 +897,6 @@ def audit(args, today, lane_prefix):
     else:
         examples = ', '.join(map(repr, sorted(unattributed)[:3]))
         print(f'  unattributed: {len(unattributed)}' + (f' (examples: {examples})' if examples else ''))
-    print('  activity: not checked (see #82)')
 
     print('Manual topics and closed STATE rows:')
     old_topics = [(key, (today - last).days, source) for key, last, source in topics if (today - last).days >= IDLE_DAYS]

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import pathlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -24,6 +25,50 @@ class RetirementTest(unittest.TestCase):
         self.state.write_text('# State\n## Closed lanes\n| W7 | shipped in #35 | Closed | none | Manual |\n')
         self.config = self.root / 'COORDINATION.md'
         self.config.write_text('# Coordination\n')
+        self.log = self.root.parent / 'gh.log'
+        self.responses = self.root.parent / 'gh-responses.json'
+        self.responses.write_text('{}')
+        bin_dir = self.root.parent / 'bin'
+        bin_dir.mkdir()
+        self.gh = bin_dir / 'gh'
+        self.gh.write_text(f'#!{sys.executable}\n' + '''
+import json, os, pathlib, sys
+args = sys.argv[1:]
+assert args[:4] == ['api', 'graphql', '--hostname', 'github.com'], args
+assert args.count('-f') == 3 and args.count('-F') == 1, args
+assert args[5].startswith('query=query(') and 'mutation' not in args[5] and 'UPDATED_AT' in args[5]
+assert os.environ['GH_PROMPT_DISABLED'] == os.environ['GH_NO_UPDATE_NOTIFIER'] == '1'
+assert not sys.stdin.read()
+repo = '/'.join(arg.split('=', 1)[1] for arg in args if arg.startswith(('owner=', 'name=')))
+with open(os.environ['FAKE_GH_LOG'], 'a') as log:
+    print(repo, file=log)
+responses = json.loads(pathlib.Path(os.environ['FAKE_GH_RESPONSES']).read_text())
+response = responses.get(repo, {'data': {'repository': {'pullRequests': {
+    'nodes': [], 'pageInfo': {'hasNextPage': False}}}}})
+if isinstance(response, str):
+    print(response, file=sys.stderr)
+    sys.exit(1)
+print(json.dumps(response))
+''')
+        self.gh.chmod(0o700)
+        self.env = dict(os.environ, PATH=f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
+                        FAKE_GH_LOG=str(self.log), FAKE_GH_RESPONSES=str(self.responses))
+
+    def init_history(self, *paths):
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        if paths:
+            subprocess.run(['git', 'add', *paths], cwd=self.root, check=True)
+        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                        'commit', '-qm', 'Start', '--allow-empty'], cwd=self.root, check=True)
+
+    @staticmethod
+    def pr(number, updated, branch='manual', head='example/library', created='2026-01-01T00:00:00Z', merged=None):
+        return dict(number=number, headRefName=branch, headRepository=None if head is None else {'nameWithOwner': head},
+                    createdAt=created, updatedAt=updated, mergedAt=merged)
+
+    @staticmethod
+    def page(*nodes, more=False):
+        return {'data': {'repository': {'pullRequests': {'nodes': nodes, 'pageInfo': {'hasNextPage': more}}}}}
 
     def artifact(self, name, size, date='2026-12-15'):
         path = self.root / 'reports' / name
@@ -40,12 +85,11 @@ class RetirementTest(unittest.TestCase):
                        f'import coordinator, retirement, sys\n{patch}\nraise SystemExit(coordinator.main())']
         return subprocess.run([*command, 'retirement-audit', '--root', str(root or self.root),
                                '--today', '2026-12-15', *args], cwd=SCRIPT.parent,
-                              capture_output=True, text=True, timeout=20)
+                              capture_output=True, text=True, timeout=20, env=self.env)
 
     def repositories(self, out):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         section = out.stdout.split('Declared repositories:\n', 1)[1].split('Manual topics and closed STATE rows:', 1)[0].rstrip()
-        self.assertTrue(section.endswith('  activity: not checked (see #82)'), section)
         self.assertEqual(section.count('unattributed:'), 1)
         return section
 
@@ -85,7 +129,7 @@ class RetirementTest(unittest.TestCase):
                         'commit', '-qm', 'Start', '--allow-empty'], cwd=self.root, check=True)
         out = self.audit('--references-reviewed')
         section = self.repositories(out)
-        self.assertEqual([line for line in section.splitlines() if line.startswith('- ')], [
+        self.assertEqual([line.split('; activity:')[0] for line in section.splitlines() if line.startswith('- ')], [
             "- 'example/atlas': 452 lanes", "- 'example/beacon': 1 lane", "- 'example/cinder': 0 lanes",
             "- 'example/delta': 0 lanes", "- 'example/ember': 0 lanes", "- 'example/fir': 0 lanes",
         ])
@@ -130,7 +174,7 @@ class RetirementTest(unittest.TestCase):
         index = parent / '.git/index'
         self.assertFalse(index.exists())
         out = self.audit('--references-reviewed')
-        self.assertIn("- 'example/library': 2 lanes\n  unattributed: 1", self.repositories(out))
+        self.assertIn("- 'example/library': 2 lanes; activity: no matching lane PR found\n  unattributed: 1", self.repositories(out))
         self.assertFalse(index.exists())
         out = self.audit('--references-reviewed', patch='retirement.MAX_HISTORY_PATH_BYTES = 16')
         section = self.repositories(out)
@@ -153,7 +197,117 @@ class RetirementTest(unittest.TestCase):
                 section = self.repositories(out)
                 self.assertIn("'example/library': lane count not checked", section)
                 self.assertIn(f'unattributed: not checked ({why!r})', section)
+                self.assertIn('activity: not checked (lane evidence incomplete)', section)
                 self.assertIn('Archive STATE.md:3', out.stdout)
+        self.assertFalse(self.log.exists())
+
+    def test_activity_uses_pr_times_and_only_coordinator_lane_identity(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n'
+                               '| example/library, example/beacon, example/cinder |\n')
+        self.state.write_text('## Tasks\n| Lane | Description | Launch | PRs |\n|---|---|---|---|\n'
+                              '| W7 | unrelated issue #901; depends on example/library#901 | `library-42` | |\n'
+                              '| beacon-3 | work | Manual | |\n'
+                              '| W4 | another lane | Manual | example/cinder#9 |\n')
+        lanes = self.root / 'lanes'
+        lanes.mkdir()
+        (lanes / 'W3.record.md').write_text('lane: W3\nprs: example/library#17\n')
+        (lanes / 'W9.record.md').write_text('lane: W10\nprs: example/library#901\n')
+        (lanes / '9-launch.json').write_text(json.dumps({'name': 'build-123', 'branch': 'lane/build-123-abcd',
+                                                       'controller_base': {'origin': 'https://github.com/example/library.git'}}))
+        (self.root / 'reports/5-evidence.json').write_text(json.dumps({'evidence': {
+            'pr': 'https://github.com/example/cinder/pull/8'}}))
+        self.init_history('lanes/W3.record.md', 'lanes/9-launch.json')
+        (lanes / 'W3.record.md').unlink()
+        (lanes / '9-launch.json').unlink()
+        self.responses.write_text(json.dumps({
+            'example/library': self.page(
+                self.pr(901, '2026-12-14T00:00:00Z', 'lane/library-999-abcd'),
+                self.pr(902, '2026-12-13T00:00:00Z', 'lane/library-42-cafe', head='other/library'),
+                self.pr(900, '2026-09-17T00:30:00+02:00', 'lane/library-42-beef'),
+                self.pr(17, '2026-09-15T00:00:00Z', head=None, merged='2026-09-15T00:00:00Z'),
+                self.pr(18, '2026-09-01T00:00:00Z', 'lane/build-123-abcd')),
+            'example/beacon': self.page(
+                self.pr(22, '2026-12-15T12:00:00Z', 'lane/build-123-abcd', head='example/beacon'),
+                self.pr(21, '2026-12-15T00:00:00Z', 'lane/library-42-beef', head='example/beacon'),
+                self.pr(20, '2026-12-14T00:00:00Z', 'lane/beacon-3', head='example/beacon', created='2026-12-14T00:00:00Z')),
+            'example/cinder': self.page(self.pr(8, '2026-12-10T00:00:00Z', head=None),
+                                        self.pr(9, '2026-12-10T00:00:00Z', head=None)),
+        }))
+        before = {p: p.stat().st_mtime_ns for p in self.root.rglob('*')}
+        out = self.audit('--references-reviewed')
+        self.assertIn('2026-09-16 UTC, https://github.com/example/library/pull/900; inactive (retirement candidate only)',
+                      self.repositories(out))
+        self.assertIn('2026-12-14 UTC, https://github.com/example/beacon/pull/20; active', out.stdout)
+        self.assertIn('2026-12-10 UTC, https://github.com/example/cinder/pull/9; active', out.stdout)
+        self.assertNotIn('example/library', out.stdout.split('Exact-list approval checklist', 1)[1])
+        self.assertEqual(self.log.read_text().splitlines(), ['example/beacon', 'example/cinder', 'example/library'])
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.root.rglob('*')})
+        self.assertIn('/pull/900; active', self.audit('--repo-idle-days', '91').stdout)
+        self.assertEqual(self.audit('--repo-idle-days', '0').returncode, 2)
+
+        # Direct references and exact launch branches can also win without STATE matches.
+        self.responses.write_text(json.dumps({
+            'example/library': self.page(self.pr(17, '2026-09-15T00:00:00Z', head=None, merged='2026-09-15T00:00:00Z')),
+            'example/cinder': self.page(self.pr(8, '2026-12-10T00:00:00Z', head=None)),
+        }))
+        out = self.audit()
+        self.assertIn('2026-09-15 UTC, https://github.com/example/library/pull/17; inactive', out.stdout)
+        self.assertIn('2026-12-10 UTC, https://github.com/example/cinder/pull/8; active', out.stdout)
+        self.assertNotIn('retirement candidate only', out.stdout)
+        self.responses.write_text(json.dumps({'example/library': self.page(
+            self.pr(18, '2026-09-01T00:00:00Z', 'lane/build-123-abcd'))}))
+        self.assertIn('2026-09-01 UTC, https://github.com/example/library/pull/18; inactive', self.audit().stdout)
+
+    def test_pr_read_errors_and_call_budget_preserve_other_rows(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n'
+                               '| example/auth, example/offline, example/ok, example/skipped |\n')
+        self.init_history()
+        self.responses.write_text(json.dumps({'example/auth': 'Run gh auth login or set GH_TOKEN=do-not-echo',
+                                              'example/offline': 'dial tcp: no such host: private details'}))
+        section = self.repositories(self.audit('--references-reviewed', patch='retirement.PR_READ_LIMIT = 3'))
+        for repo, status in (('auth', 'not checked (gh not signed in or unauthorized)'),
+                             ('offline', 'not checked (GitHub unreachable or timed out)'),
+                             ('ok', 'no matching lane PR found'), ('skipped', 'not checked (GitHub PR read budget reached)')):
+            self.assertIn(f"'example/{repo}': 0 lanes; activity: {status}", section)
+        self.assertNotIn('do-not-echo', section)
+        self.assertNotIn('private details', section)
+        self.assertEqual(self.log.read_text().splitlines(), ['example/auth', 'example/offline', 'example/ok'])
+
+        # Hide any system gh, but leave git available for the local history scan.
+        self.gh.unlink()
+        self.gh.with_name('git').symlink_to(shutil.which('git'))
+        self.env['PATH'] = str(self.gh.parent)
+        section = self.repositories(self.audit('--references-reviewed'))
+        self.assertEqual(section.count('not checked (gh not installed)'), 4)
+
+    def test_pr_page_limit_and_invalid_data_never_guess(self):
+        self.config.write_text('## Repositories\n| Repo |\n|---|\n| example/library |\n')
+        self.state.write_text('## Tasks\n| Lane | Launch |\n|---|---|\n| library-7 | Manual |\n')
+        self.init_history()
+        lane = self.pr(1, '2026-09-10T00:00:00Z', 'lane/library-7-dead')
+        foreign = self.pr(2, '2026-09-09T00:00:00Z')
+        for response, expected in (
+            (self.page(lane, foreign, more=True), '/pull/1; inactive'),
+            (self.page(lane, dict(foreign, headRefName='lane/library-7-older', headRepository=None)), '/pull/1; inactive'),
+            (self.page(dict(lane, number=3, updatedAt='2026-12-15T00:00:00Z', headRepository=None), lane),
+             'not checked (possible latest lane PR has an unknown head repository)'),
+            (self.page(foreign, dict(foreign, number=3), more=True), 'not checked (latest lane PR not established'),
+            (self.page(lane, dict(foreign, updatedAt=lane['updatedAt']), more=True),
+             'not checked (latest lane PR not established'),
+            (self.page(foreign, lane), 'not checked (incomplete or invalid GitHub PR data)'),
+            (self.page(lane, lane), 'not checked (incomplete or invalid GitHub PR data)'),
+            (self.page(dict(lane, updatedAt='2026-09-10')), 'not checked (incomplete or invalid GitHub PR data)'),
+            (self.page(dict(lane, mergedAt='2026-09-11T00:00:00Z')), 'not checked (incomplete or invalid GitHub PR data)'),
+            (self.page(lane, foreign, lane), 'not checked (incomplete or invalid GitHub PR data)'),
+            (self.page(lane, more=True), 'not checked (incomplete or invalid GitHub PR data)'),
+            ({'data': {'repository': None}}, 'not checked (incomplete or invalid GitHub PR data)'),
+            (dict(self.page(lane), errors=[{'message': 'partial error'}]),
+             'not checked (incomplete or invalid GitHub PR data)'),
+        ):
+            with self.subTest(response=response):
+                self.responses.write_text(json.dumps({'example/library': response}))
+                out = self.audit('--references-reviewed', patch='retirement.PR_PAGE_SIZE = 2')
+                self.assertIn(expected, self.repositories(out))
 
     def test_empty_sections_and_reference_review_guidance(self):
         self.state.write_text('# State\n')
