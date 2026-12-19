@@ -17,10 +17,6 @@ in [lane-rules.md](lane-rules.md).
   records that grant with its source. Before cleanup, keep evidence named by open, parked or
   planned lanes (captures, measurements, reports), with an owner and a recheck condition.
   Archive untracked and ignored files too; `git diff` does not capture them.
-- A finished lane active after its report may still be answering the human in its pane.
-  Ask before any cleanup that would close it; the wake is not noise.
-- A step only the human can run (from a plain shell, not an agent pane) goes to them as a
-  short script that keeps going after a failure and prints a summary, not a long pasted line.
 
 ## One writer, one home
 
@@ -122,19 +118,22 @@ in [lane-rules.md](lane-rules.md).
   never merge distinct approvals.
 - A lane's draft addressed to people is rewritten in the human's voice before approval: short, plain, never verbatim.
   Posts under the human's account say "I". Check write permission before drafting, posting or resolving threads in another repo.
-- Verify setup commands, UI steps and limits in code, docs or a run on the target. Test a
-  recommendation's machine or tool facts that turn (e.g. reachability or restart needs); if
-  you can't verify them, call them guesses, not blockers.
+- Before asking the owner to run a command, open and read the design the plan row links to.
+  Verify setup commands, UI steps and limits in code, docs or a run on the target. Test a
+  recommendation's machine or tool facts that turn; unverified facts are guesses, not blockers.
+  For a plain-shell step only the owner can run, give a short script that keeps going after
+  a failure and prints a summary, not a long pasted line.
 - Give the owner one numbered action per step when order matters.
   Keep single answers, option sets, card choices and evidence as-is.
 
 ## Writing prompts and starting lanes
 
-- Prompts use [lane-template.md](lane-template.md): `# Goal / # Scope / # Done when / # Report location`.
+- First open and read the design the plan row links to. Use [lane-template.md](lane-template.md):
+  `# Goal / # Scope / # Done when / # Report location`.
 - Each limit in a prompt says what it protects; resource names match the target host's
   naming rules. Stop rules name the failures that count, never "anything".
-- Refill from the next unblocked **Plans in flight** piece; verify the recorded approval covers
-  the work and launch, and respect dependencies and existing limits. An entry isn't permission.
+- Refill only from named, unblocked **Plans in flight** pieces with recorded approval for
+  the work and launch. Respect dependencies and limits. An entry isn't permission.
   Launch through the installed bundled coordinator's start, recovery and input contract.
   Add only the overlay, [lane-rules.md](lane-rules.md) and needed effort file or review profile.
   Save the receipt and use its lookup for uncertainty; never invent a second launch recipe.
@@ -161,8 +160,8 @@ in [lane-rules.md](lane-rules.md).
   with “do the fix, review, report; nothing else”; no extra baselines, experiments or polish.
   Put durable rules in the prompt or `lane-rules.md`. For held or failed delivery, use the bundled
   lookup and recovery path; ask the human for a pane check only, never to paste a prompt.
-- An issue-based lane: before writing its prompt, check merged PRs for `#<n>` and read the
-  default branch; its PR says `Closes #<n>` or `Part of #<n>`.
+- For an issue-based lane, after reading the design, check merged PRs for `#<n>` and read
+  the default branch before writing the prompt; its PR says `Closes #<n>` or `Part of #<n>`.
 - Read each repository's instruction files one at a time, after listing them.
 
 ## Where things go

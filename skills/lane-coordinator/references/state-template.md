@@ -55,28 +55,25 @@ each decision's scope; do not make route-specific dependencies global.
 
 Keep this table even when empty; never trim or archive it at end of day. Keep one row
 per approved multi-PR plan until its last piece merges or the human drops the plan.
-Cite the IDs of the Outcomes rows it moves. A plan without an outcome is off-goal:
-stop and ask the human. When the last piece merges, try each linked outcome next or
-record the pending try, owner and date against it before removing the plan row.
+Cite the outcome IDs in the Plan cell; if there are none, stop and ask. Keep pieces named and ordered in the
+approved plan, including folded-in issues. On the last merge, try each outcome next or record its pending try, owner and date.
 In ledger mode, keep the outcome and date here and link to the owner-try item for the action.
-Link to the approved plan and keep its pieces named and ordered at the source, including
-issues folded into the plan. Name the first piece not yet started, or use `none unstarted`
-if all remaining pieces are in progress.
+Change a row's Goal, Not doing or hold status only by quoting the owner's words with the date in the Plan cell.
+Never say the owner is holding a plan without those words.
 
-| Plan | Source | Outcome | Done | In progress | Next unstarted |
-|---|---|---|---|---|---|
-| <plan name> | <approved plan link> | <outcome IDs, e.g., O1, O2> | <merged piece names or PR links> | <active piece names or PR links> | <piece name and link, or none unstarted> |
+| Plan | Goal | Not doing | Source design | Next piece |
+|---|---|---|---|---|
+| <approved plan link and outcome IDs> | <one sentence quoted from the design> | <what the design rules out> | <design link> | <first unstarted piece name and link, or none unstarted> |
 
 ## Open lanes
 
 Status, PR numbers without heads or CI, next actor and action, and report path. Keep only
-open tasks here; after the bundled closure procedure, move untried outcome obligations to the
-Outcomes table rather than keeping a closed task open. A parked lane's row holds all current
-resume conditions and who decides (a person, or none if automatic).
+open tasks here. After closure, move untried outcomes to the Outcomes table. A parked lane's
+row holds all current resume conditions and who decides (a person, or none if automatic).
 
 | Lane | What / report | State | Next actor and action | Launch |
 |---|---|---|---|---|
-| W<n> | <outcome; host, worker, reason; PR numbers; report path> | Active / Waiting / Paused / Ready / Awaiting try | <actor: next action> | <receipt path and task ID, or Manual> |
+| W<n> | <outcome; host, worker, reason; PR numbers; report path> | Active / Waiting / Paused / Ready | <actor: next action> | <receipt path and task ID, or Manual> |
 
 Closed recently: <W<n>, …>
 Parked: <links to paused lane rows, without repeating their facts>.

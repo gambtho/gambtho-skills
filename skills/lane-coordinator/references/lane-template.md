@@ -1,5 +1,6 @@
 # Goal
 <O<n>: the outcome this moves, in one line> | <Maintenance: what changes, in one line>.
+Plan: "<design's goal sentence>" — <what the design rules out for this piece>.
 
 # Scope
 W<n> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`; for work stacked on an unmerged branch, say so and merge that branch into the worktree first.
@@ -59,9 +60,8 @@ Parked stop/resume line: all current resume conditions and who decides (a person
 if automatic), first action, report.
 
 <!-- Coordinator checklist before sending the prompt; delete from the delivered prompt.
-- Goal cites an outcome or says Maintenance; off-goal work was stopped and asked about.
-- Prompt agrees with project AGENTS.md, COMMON-RULES and repo rules on worktree,
-  publication authority and stop conditions; contradictions fixed first.
+- Design read; Plan quotes its goal and names relevant exclusions. Goal cites an outcome or says Maintenance.
+- Prompt agrees with the overlay, shared and repo rules on worktree, publication and stops; contradictions fixed first.
 - Each limit says what it protects; sizes and times are estimates unless the human made them
   caps; stop rules name the failures that count; resource names fit the target host's rules.
 - Standing authority names allowed paths and actions, never blanket approval; keep project stops, WIP limits and PR ownership.
