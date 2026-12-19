@@ -28,7 +28,9 @@ ROOT = pathlib.Path.cwd()
 STAMP = ROOT / '.morning-last-run'
 ME = None
 NOTIFICATIONS = INTERNAL_TRACKER = False
-LANE_PREFIX = 'W'
+DEFAULT_LANE_PREFIX = 'W'
+LANE_PREFIX = DEFAULT_LANE_PREFIX
+LANE_PREFIX_PATTERN = re.compile(r'[A-Z]|[a-z]+-w')
 LEGACY_LANE_PREFIXES = ()
 SHARED_ROOT = ROOT
 TRACKED_SERIES = []
@@ -148,12 +150,12 @@ def configure(root):
         raise ValueError('me must be a GitHub login')
     if not isinstance(config.get('decision_prefix', 'D'), str) or not re.fullmatch(r'[A-Z]', config.get('decision_prefix', 'D')):
         raise ValueError('decision_prefix must be one uppercase letter')
-    prefix = config.get('lane_prefix', 'W')
-    if not isinstance(prefix, str) or not re.fullmatch(r'W|[a-z]+-w', prefix):
-        raise ValueError('lane_prefix must be W or lowercase letters followed by -w')
+    prefix = config.get('lane_prefix', DEFAULT_LANE_PREFIX)
+    if not isinstance(prefix, str) or not LANE_PREFIX_PATTERN.fullmatch(prefix):
+        raise ValueError('lane_prefix must be one uppercase letter or lowercase letters followed by -w')
     legacy_prefixes = config.get('legacy_lane_prefixes', [])
     if not isinstance(legacy_prefixes, list) or not all(
-            isinstance(p, str) and re.fullmatch(r'W|[a-z]+-w', p) for p in legacy_prefixes):
+            isinstance(p, str) and LANE_PREFIX_PATTERN.fullmatch(p) for p in legacy_prefixes):
         raise ValueError('legacy_lane_prefixes must be a list of valid lane prefixes')
     series = config.get('tracked_series', [])
     if not isinstance(series, list) or not all(isinstance(s, dict) and set(s) == {'repo', 'title', 'tracker'}
@@ -353,12 +355,12 @@ def atomic_write(path, text):
             os.unlink(temporary)
 
 
-def lane_pattern(legacy=True):
+def lane_pattern(legacy=True, *, lowercase=False):
     """Tracking includes imported IDs; active-only matching uses the project's prefix."""
     prefixes = [LANE_PREFIX]
     if legacy:
-        prefixes.extend(('W', *LEGACY_LANE_PREFIXES))
-    alternatives = '|'.join(re.escape(p) for p in dict.fromkeys(prefixes))
+        prefixes.extend((DEFAULT_LANE_PREFIX, *LEGACY_LANE_PREFIXES))
+    alternatives = '|'.join(re.escape(p.lower() if lowercase else p) for p in dict.fromkeys(prefixes))
     return rf"(?:{alternatives})\d+"
 
 
@@ -1098,7 +1100,9 @@ def red_age(checks, now):
 
 def old_folders(state, now, budget):
     folders = []
-    candidates = list(itertools.islice((path for path in ROOT.glob('w*') if path.is_dir()), 101))
+    folder_pattern = re.compile(rf'{lane_pattern(lowercase=True)}(?:[-_.]|$)')
+    candidates = list(itertools.islice((path for path in ROOT.iterdir()
+                                        if folder_pattern.match(path.name) and path.is_dir()), 101))
     if len(candidates) > 100:
         raise ObservationError('folder candidates truncated')
     visited = 0

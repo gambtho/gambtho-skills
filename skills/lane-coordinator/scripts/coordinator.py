@@ -1115,7 +1115,7 @@ def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:
         except (OSError, ValueError) as error:
             return [], f'unknown: cannot load project configuration: {error}'
     text = '\n'.join(line for _, line in section(state, 'Needs the human'))
-    # An item that links to a lane row ("see W12") asks about that row's PRs.
+    # An item that mentions a lane ID asks about the matching row's PRs.
     rows = {re.sub(r'[`*\[\]]', '', line.split('|')[1]).strip(): line
             for _, line in section(state, 'Open lanes') if line.startswith('|') and line.count('|') > 2}
     text += ''.join('\n' + rows[lane] for lane in dict.fromkeys(re.findall(r'\b([A-Za-z][A-Za-z-]*\d+)\b', text))

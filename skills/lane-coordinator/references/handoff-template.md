@@ -1,4 +1,4 @@
-# W<n> handoff
+# <lane-id> handoff
 
 Written only when a paused lane must be resumed by another session, under the project
 folder (`~/<project>-local/…`), never `/tmp`. Finished and blocked lanes write only their

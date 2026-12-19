@@ -158,21 +158,22 @@ class MorningTests(unittest.TestCase):
                 self.assertEqual(bool(re.fullmatch(self.m.lane_pattern(legacy=False), lane)), active)
 
     def test_legacy_prefix_config_resets_and_deduplicates(self):
-        for extra in ({'lane_prefix': 'W', 'legacy_lane_prefixes': ['W', 'old-w', 'old-w']},
+        for extra in ({'lane_prefix': 'W', 'legacy_lane_prefixes': ['W', 'old-w', 'F', 'old-w']},
                       {'lane_prefix': 'current-w', 'legacy_lane_prefixes': []},
                       {'lane_prefix': 'current-w'}, {}):
             self.save(base={**self.config, **extra})
             self.m.configure(self.root)
-            expected = ('W', 'old-w') if extra.get('legacy_lane_prefixes') else ()
+            expected = ('W', 'old-w', 'F') if extra.get('legacy_lane_prefixes') else ()
             self.assertEqual(self.m.LEGACY_LANE_PREFIXES, expected)
-            self.assertEqual(bool(re.fullmatch(self.m.lane_pattern(), 'old-w12')), bool(expected))
+            for lane in ('old-w12', 'F12'):
+                self.assertEqual(bool(re.fullmatch(self.m.lane_pattern(), lane)), bool(expected))
             self.assertTrue(re.fullmatch(self.m.lane_pattern(), 'W12'))
 
     def test_invalid_legacy_prefix_config_preserves_published_settings(self):
         self.save(base={**self.config, 'legacy_lane_prefixes': ['old-w']})
         self.m.configure(self.root)
         pattern = self.m.lane_pattern()
-        for value in (None, 'old-w', {}, [None], [1], [''], ['OLD-w'], ['old'], ['old-w12'], ['../old-w']):
+        for value in (None, 'old-w', {}, [None], [1], [''], ['f'], ['FF'], ['OLD-w'], ['old'], ['old-w12'], ['../old-w']):
             with self.subTest(value=value):
                 self.save(base={**self.config, 'lane_prefix': 'next-w', 'legacy_lane_prefixes': value})
                 with self.assertRaisesRegex(ValueError, 'legacy_lane_prefixes'):
@@ -595,21 +596,18 @@ class MorningTests(unittest.TestCase):
         self.assertTrue(client.activity_failures)
         self.assertIn('comments unknown', report)
 
-    def test_plain_files_do_not_consume_old_folder_candidate_cap(self):
+    def test_old_folders_use_lowercase_observed_prefixes(self):
+        self.save(base={**self.config, 'lane_prefix': 'F', 'legacy_lane_prefixes': ['Z', 'old-w']})
         self.m.configure(self.root)
-        folder = self.root / 'w1-output'
-        folder.mkdir()
-        os.utime(folder, (time.time() - 15 * 86400,) * 2)
-        files = [self.root / f'workflow-{n}.md' for n in range(101)]
-        for path in files:
-            path.touch()
-        # Emulate Python 3.10's trailing-separator glob behavior.
-        with patch.object(pathlib.Path, 'glob', return_value=iter(files + [folder])):
-            try:
-                rows = self.m.old_folders('', self.m.dt.datetime.now(self.m.dt.timezone.utc), self.m.Budget())
-            except self.m.ObservationError:
-                self.fail('plain files consumed the directory-only candidate cap')
-        self.assertEqual([name for name, _ in rows], ['w1-output'])
+        for name in ('f1-output', 'f3', 'z1-output', 'old-w1-output', 'w1-output',
+                     'f2-output', 'fleet', 'f12draft', 'x1-output'):
+            folder = self.root / name
+            folder.mkdir()
+            os.utime(folder, (time.time() - 15 * 86400,) * 2)
+        for number in range(101):
+            (self.root / f'f{number}.md').touch()
+        rows = self.m.old_folders('See f2-output.', self.m.dt.datetime.now(self.m.dt.timezone.utc), self.m.Budget())
+        self.assertEqual([name for name, _ in rows], ['f1-output', 'f3', 'old-w1-output', 'w1-output', 'z1-output'])
 
     def test_old_folder_walk_failure_is_unknown(self):
         self.m.configure(self.root)

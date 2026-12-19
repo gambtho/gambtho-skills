@@ -197,7 +197,7 @@ copy the workflow.>
 
 | Lane | Repo | Owns | Doesn't touch |
 |---|---|---|---|
-| W<n> | <owner/repo> | <paths/globs> | <paths other lanes own> |
+| <lane-id> | <owner/repo> | <paths/globs> | <paths other lanes own> |
 
 If you need a change in another lane's area, write it in your report instead of making it.
 Lanes own their source/test work and CI-fix loops. The coordinator prepares assignments,
