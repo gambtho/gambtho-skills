@@ -7,6 +7,7 @@ Shared process: the skill's `references/base-rules.md` and `references/lane-rule
 Fleet file: <path to the fleet file; machines live there, not here>.
 Coordinator profile: ~/.developerlanes/attention/<name>.json
 Lane prefix: <one uppercase letter, default W, or lowercase letters followed by -w>. STATE budget: <words, if lower than 1,600>.
+If `coordination.json` sets `lane_prefix`, it takes precedence over this line.
 Last reviewed: <date>.
 
 ## Repositories

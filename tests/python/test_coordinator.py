@@ -537,7 +537,6 @@ class RoutineTests(Base):
 
     def test_weekly_checks_non_default_lane_prefix(self):
         root = self.dir / 'clean-local'
-        (root / 'coordination.json').write_text('{"repos": ["example/project"], "lane_prefix": "F", "me": "tester"}')
         (root / 'PEOPLE.md').write_text('# People\n')
         (root / 'STATE-archive.md').write_text('# Closed lanes\n')
         store = self.tmp / 'review-store'
@@ -568,13 +567,22 @@ class RoutineTests(Base):
                           'commits': {'nodes': []}, 'timelineItems': {'nodes': []},
                           'reviewThreads': {'nodes': [], 'pageInfo': {'hasNextPage': False}}}}}})},
                       'gh api --paginate': {'out': '[[]]'}})
-        result = self.run_script('weekly', '--root', 'clean-local', '--fleet', 'fleet.md', '--today', TODAY)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('Failed queries: none.', result.stdout)
-        self.assertIn('F12=801/800!', result.stdout)
-        self.assertEqual((root / 'STATE-DRIFT-folders.txt').read_text(), 'f12-output\t0 bytes\n')
-        self.assertIn("DON'T ASK example/project#7: merged", result.stdout)
-        self.assertNotIn('launch-line', result.stdout)
+        markdown = coordination.read_text()
+        for source, extra, text in (
+            ('markdown fallback', {}, markdown.replace('Lane prefix: F', 'Lane prefix: `F`')),
+            ('JSON override', {'lane_prefix': 'F'}, markdown.replace('Lane prefix: F', 'Lane prefix: Z')),
+        ):
+            with self.subTest(source=source):
+                config = {'repos': ['example/project'], 'me': 'tester', **extra}
+                (root / 'coordination.json').write_text(json.dumps(config))
+                coordination.write_text(text)
+                result = self.run_script('weekly', '--root', 'clean-local', '--fleet', 'fleet.md', '--today', TODAY)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('Failed queries: none.', result.stdout)
+                self.assertIn('F12=801/800!', result.stdout)
+                self.assertEqual((root / 'STATE-DRIFT-folders.txt').read_text(), 'f12-output\t0 bytes\n')
+                self.assertIn("DON'T ASK example/project#7: merged", result.stdout)
+                self.assertNotIn('launch-line', result.stdout)
 
     def test_weekly_checker_reports_config_error_instead_of_usage(self):
         root = self.dir / 'clean-local'

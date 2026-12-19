@@ -302,8 +302,7 @@ def config_value(root: pathlib.Path, pattern: str) -> str | None:
 
 
 def lane_prefix(config: dict, markdown: str) -> str | None:
-    match = re.search(r'\bLane prefix:\s*`?([A-Za-z][A-Za-z-]*)`?', markdown)
-    value = config.get('lane_prefix') or (match[1] if match else None)
+    value = config.get('lane_prefix') or load_morning().markdown_lane_prefix(markdown)
     return value if isinstance(value, str) and not value.startswith('<') else None
 
 

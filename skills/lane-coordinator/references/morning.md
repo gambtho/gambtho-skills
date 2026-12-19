@@ -76,8 +76,10 @@ base settings, with the optional imported-prefix extension below. A minimal base
 Existing keys remain accepted: `repos`, `ours`, `own_only`, `watch`, `aliases`,
 `notifications`, `internal_tracker`, `me`, `record_files`, `shared_root`,
 `decision_prefix`, `lane_prefix`, `legacy_lane_prefixes`, and `tracked_series`. Unknown keys are errors.
-`lane_prefix` must be one uppercase letter (`W` by default) or lowercase letters followed by
-`-w`, such as `docs-w`. `legacy_lane_prefixes` accepts the same forms, for example
+The checker uses `lane_prefix` from `coordination.json` when set. Otherwise it reads
+`Lane prefix:` in `COORDINATION.md`, then defaults to `W` if neither declares a prefix.
+Use one uppercase letter or lowercase letters followed by `-w`, such as `docs-w`.
+`legacy_lane_prefixes` accepts the same forms, for example
 `["F", "old-w"]`. Imported prefixes affect observation only, never allocation; the active
 `lane_prefix` remains unchanged. `W` is always observed; repeated prefixes are deduplicated.
 Groups are subsets of repos; watch entries are `["owner/repo", 12]`; aliases map

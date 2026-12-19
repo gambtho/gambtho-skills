@@ -1,6 +1,6 @@
 ---
 name: lane-coordinator
-description: Use when coordinating parallel work lanes across Pi, Claude Code, or a Claude app session, writing lane prompts, explicitly starting a lane, verifying lane reports, or keeping project coordination state. Triggers include "coordinate <project>", "end of day <project>", "weekly <project>" (project optional with only one project folder), "lane coordinator", "start <lane-id>" (using the project’s lane prefix), "write a lane prompt", or a pasted lane report.
+description: Use when coordinating parallel work lanes across Pi, Claude Code, or a Claude app session, writing lane prompts, explicitly starting a lane, verifying lane reports, or keeping project coordination state. Triggers include "coordinate <project>", "end of day <project>", "weekly <project>" (project optional with only one project folder), "lane coordinator", "start <lane-id>", a bare lane ID (such as "W12" or "F12"), "write a lane prompt", or a pasted lane report.
 ---
 
 # Lane coordinator

@@ -122,6 +122,12 @@ def read_project_config(root):
     return config
 
 
+def markdown_lane_prefix(markdown: str) -> str | None:
+    """Read the coordinator's Lane prefix field without requiring a JSON setting."""
+    match = re.search(r'\bLane prefix:[ \t]*`?([A-Za-z][A-Za-z-]*)(?=[`.,\s]|$)', markdown)
+    return match[1] if match else None
+
+
 def configure(root):
     """Validate base and optional supplemental settings before publishing globals."""
     global ROOT, STAMP, REPOS, WATCH, OWN_ONLY, OURS, ALIASES, NOTIFICATIONS, INTERNAL_TRACKER
@@ -150,7 +156,14 @@ def configure(root):
         raise ValueError('me must be a GitHub login')
     if not isinstance(config.get('decision_prefix', 'D'), str) or not re.fullmatch(r'[A-Z]', config.get('decision_prefix', 'D')):
         raise ValueError('decision_prefix must be one uppercase letter')
-    prefix = config.get('lane_prefix', DEFAULT_LANE_PREFIX)
+    if 'lane_prefix' in config:
+        prefix = config['lane_prefix']
+    else:
+        try:
+            markdown = read_text(root / 'COORDINATION.md')
+        except FileNotFoundError:
+            markdown = ''
+        prefix = markdown_lane_prefix(markdown) or DEFAULT_LANE_PREFIX
     if not isinstance(prefix, str) or not LANE_PREFIX_PATTERN.fullmatch(prefix):
         raise ValueError('lane_prefix must be one uppercase letter or lowercase letters followed by -w')
     legacy_prefixes = config.get('legacy_lane_prefixes', [])
