@@ -3,6 +3,11 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.27] - 2026-12-19
+
+- Lane coordinators keep approved work moving by checking for stalls every 30 minutes, verifying machine and tool facts before recommending actions, and keeping review follow-ups focused on the fix. Run the full suite before first publication, then targeted tests for review fixes without skipping required checks. (#87)
+- Lane prompts and owner decisions now quote the linked design's goal and say what it rules out. Coordinators start only named, approved pieces without asking again; when none remain, they ask before starting more. Coordinators also acknowledge messages before running commands and close finished lanes in the same turn when existing gates allow it and no open PR or unpublished commits remain. (#88)
+
 ## [0.3.26] - 2026-12-18
 
 - `retirement-audit` shows when each declared repository last had verified lane PR activity. Inactive repositories are advisory candidates only; when the audit can't establish the latest activity, it reports `not checked`. (#83)
