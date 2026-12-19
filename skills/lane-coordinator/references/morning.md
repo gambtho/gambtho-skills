@@ -76,11 +76,12 @@ base settings, with the optional imported-prefix extension below. A minimal base
 Existing keys remain accepted: `repos`, `ours`, `own_only`, `watch`, `aliases`,
 `notifications`, `internal_tracker`, `me`, `record_files`, `shared_root`,
 `decision_prefix`, `lane_prefix`, `legacy_lane_prefixes`, and `tracked_series`. Unknown keys are errors.
-`lane_prefix` must be `W` (the default) or lowercase letters followed by `-w`, such as `docs-w`.
-`legacy_lane_prefixes` is a list of `W` or lowercase letters followed by `-w`, for example
-`["old-w"]`. Imported prefixes affect observation only, never allocation; the active
-`lane_prefix` remains unchanged. Omitted or empty lists retain legacy `W` observation;
-repeated prefixes are deduplicated.
+The checker uses `lane_prefix` from `coordination.json` when set. Otherwise it reads
+`Lane prefix:` in `COORDINATION.md`, then defaults to `W` if neither declares a prefix.
+Use one uppercase letter or lowercase letters followed by `-w`, such as `docs-w`.
+`legacy_lane_prefixes` accepts the same forms, for example
+`["F", "old-w"]`. Imported prefixes affect observation only, never allocation; the active
+`lane_prefix` remains unchanged. `W` is always observed; repeated prefixes are deduplicated.
 Groups are subsets of repos; watch entries are `["owner/repo", 12]`; aliases map
 shorthand to repositories. Relative paths resolve against the selected root;
 `~` expands, shell expressions do not. Local text inputs are capped at 1 MiB.
@@ -197,8 +198,10 @@ Writes use private same-directory temporary files and atomic replacement per fil
 not a multi-file transaction. Failed folder-list publication is disclosed as
 potentially stale. Missing STATE does not replace a prior receipt with a stub.
 
-Check mode retains the existing bounded project-root old-folder advisory and
-local document/closed-owner checks. Archive discovery uses `STATE-archive.md`, with
+Check mode flags old project-root folders named after an observed lane ID with a
+lowercase prefix, optionally followed by a suffix starting with `-`, `_` or `.`.
+For prefix `F`, both `f12` and `f12-output` match. It also checks local documents
+and closed-lane owners. Archive discovery uses `STATE-archive.md`, with
 shared-root fallback; old `CLOSED-*.md` files are read-only migration inputs so history is
 not lost, and are not new archive destinations. Archive reads are bounded and old-folder
 walks at 10,000 entries; skipped coverage is unknown. This is not a disk scan. Budgets are word counts, the one

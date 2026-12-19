@@ -4,7 +4,7 @@ Plan: "<design's goal sentence>" — <what the design rules out for this piece>.
 Plan: "<owner's request>" (<date>) — <what was ruled out, if anything>. (Use this line instead for Maintenance.)
 
 # Scope
-W<n> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`; for work stacked on an unmerged branch, say so and merge that branch into the worktree first.
+<lane-id> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`; for work stacked on an unmerged branch, say so and merge that branch into the worktree first.
 Date authority: `date -u` on the host gives the current date and time. Dates in the prompt or inputs (deadlines, ranges) are task data, not today's date.
 Read the project's AGENTS.md (its overlay), `<resolved package path>/skills/lane-coordinator/references/lane-rules.md`
 (or, before the project migrates, its `lanes/COMMON-RULES.md`), the repo's
@@ -52,8 +52,8 @@ List bulky outputs: path, size, safe to delete when; say none or mark unknowns.
 End the report with **Candidate learnings** (up to 5 one-line review patterns, each with a source URL,
 or `none`).
 A finished or blocked lane writes no handoff. If a paused lane must be resumed by another
-session, write `W<n>-HANDOFF.md` from the handoff template in the same location as the
-lane's report (for example `reports/W<n>-HANDOFF.md`). After resume, replace stale handoff
+session, write `<lane-id>-HANDOFF.md` from the handoff template in the same location as the
+lane's report (for example `reports/<lane-id>-HANDOFF.md`). After resume, replace stale handoff
 facts and remove the handoff when the lane publishes a finished or blocked report.
 A question card's final message repeats the question, recommendation and every choice key.
 Parked stop/resume line: all current resume conditions and who decides (a person, or none

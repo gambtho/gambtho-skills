@@ -512,7 +512,7 @@ PY
 
 @test "handoffs are only for paused lanes and share the report location" {
   grep -Fq "paused lane must be resumed by another" "$SKILL_DIR/references/lane-template.md"
-  grep -Fq 'reports/W<n>-HANDOFF.md' "$SKILL_DIR/references/lane-template.md"
+  grep -Fq 'reports/<lane-id>-HANDOFF.md' "$SKILL_DIR/references/lane-template.md"
   grep -Fq 'finished or blocked lane writes no handoff' "$SKILL_DIR/references/lane-template.md"
   grep -Fq 'Report and handoff mechanics come' "$SKILL_DIR/SKILL.md"
 }

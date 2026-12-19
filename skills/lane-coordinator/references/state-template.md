@@ -2,7 +2,7 @@
 
 Volatile. Re-check GitHub before trusting any PR state here. Stable facts: `COORDINATION.md`
 and `AGENTS.md`; people: `PEOPLE.md`.
-Last updated: <date>. Last lane number used: **W<n>**.
+Last updated: <date>. Last lane number used: **<prefix><n>** (use the project's configured lane prefix).
 Last end of day: <date time>.
 Last weekly pass: <date>.
 Single writer: <coordinator session; other sessions leave notes at the project report path>.
@@ -73,9 +73,9 @@ row holds all current resume conditions and who decides (a person, or none if au
 
 | Lane | What / report | State | Next actor and action | Launch |
 |---|---|---|---|---|
-| W<n> | <outcome; host, worker, reason; PR numbers; report path> | Active / Waiting / Paused / Ready | <actor: next action> | <receipt path and task ID, or Manual> |
+| <prefix><n> | <outcome; host, worker, reason; PR numbers; report path> | Active / Waiting / Paused / Ready | <actor: next action> | <receipt path and task ID, or Manual> |
 
-Closed recently: <W<n>, …>
+Closed recently: <lane IDs>
 Parked: <links to paused lane rows, without repeating their facts>.
 
 ## Needs the human

@@ -535,14 +535,63 @@ class RoutineTests(Base):
                 self.assertNotIn('JSONDecodeError', result.stdout)
                 self.assertIn('no floor', result.stdout)
 
+    def test_weekly_checks_non_default_lane_prefix(self):
+        root = self.dir / 'clean-local'
+        (root / 'PEOPLE.md').write_text('# People\n')
+        (root / 'STATE-archive.md').write_text('# Closed lanes\n')
+        store = self.tmp / 'review-store'
+        self.commit_review_store(store, '2026-11-28T09:00:00Z')
+        self.configure_review_store(store)
+        state = root / 'STATE.md'
+        state.write_text(state.read_text().replace('W12', 'F12').replace('1. none', '1. Merge F12.')
+                         .replace('reports/F12-REPORT.md |', 'reports/F12-REPORT.md; #7 |'))
+        coordination = root / 'COORDINATION.md'
+        coordination.write_text(coordination.read_text().replace('Lane prefix: W', 'Lane prefix: F')
+                                .replace('lanes/W12-fix.md', 'lanes/F12-fix.md').replace('--label W<n>', '--label F12'))
+        prompt = root / 'lanes/F12-fix.md'
+        (root / 'lanes/W12-fix.md').rename(prompt)
+        content = prompt.read_text().replace('W12', 'F12')
+        prompt.write_text(content + '\n' + 'word ' * (801 - len(content.split())))
+        old_folder = root / 'f12-output'
+        old_folder.mkdir()
+        os.utime(old_folder, (0, 0))
+        subprocess.run(['git', 'init', '-q'], cwd=root, env=GIT_ENV, check=True)
+        subprocess.run(['git', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                        'commit', '-q', '--allow-empty', '-m', 'fixture'], cwd=root, env=GIT_ENV, check=True)
+        self.respond({'gh api -X': {'out': '{"total_count": 0, "items": [], "incomplete_results": false}'},
+                      'gh pr list': {'out': '[]'},
+                      'gh api graphql': {'out': json.dumps({'data': {'repository': {'pullRequest': {
+                          'url': 'https://github.com/example/project/pull/7', 'state': 'MERGED', 'isDraft': False,
+                          'mergeable': 'UNKNOWN', 'mergeStateStatus': 'UNKNOWN', 'isInMergeQueue': False,
+                          'mergedAt': '2026-11-28T09:00:00Z', 'headRefOid': 'a' * 40,
+                          'commits': {'nodes': []}, 'timelineItems': {'nodes': []},
+                          'reviewThreads': {'nodes': [], 'pageInfo': {'hasNextPage': False}}}}}})},
+                      'gh api --paginate': {'out': '[[]]'}})
+        markdown = coordination.read_text()
+        for source, extra, text in (
+            ('markdown fallback', {}, markdown.replace('Lane prefix: F', 'Lane prefix: `F`')),
+            ('JSON override', {'lane_prefix': 'F'}, markdown.replace('Lane prefix: F', 'Lane prefix: Z')),
+        ):
+            with self.subTest(source=source):
+                config = {'repos': ['example/project'], 'me': 'tester', **extra}
+                (root / 'coordination.json').write_text(json.dumps(config))
+                coordination.write_text(text)
+                result = self.run_script('weekly', '--root', 'clean-local', '--fleet', 'fleet.md', '--today', TODAY)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('Failed queries: none.', result.stdout)
+                self.assertIn('F12=801/800!', result.stdout)
+                self.assertEqual((root / 'STATE-DRIFT-folders.txt').read_text(), 'f12-output\t0 bytes\n')
+                self.assertIn("DON'T ASK example/project#7: merged", result.stdout)
+                self.assertNotIn('launch-line', result.stdout)
+
     def test_weekly_checker_reports_config_error_instead_of_usage(self):
         root = self.dir / 'clean-local'
-        (root / 'coordination.json').write_text('{"repos": ["example/project"], "lane_prefix": "F"}')
+        (root / 'coordination.json').write_text('{"repos": ["example/project"], "lane_prefix": "FF"}')
         self.respond({'gh pr list': {'out': '[]'}})
         result = self.run_script('weekly', '--root', 'clean-local')
         self.assertEqual(result.returncode, 1)
         self.assertIn('unknown: morning.py exited 2 morning.py: error: Cannot load project configuration:', result.stdout)
-        self.assertIn('lane_prefix must be W or lowercase letters followed by -w', result.stdout)
+        self.assertEqual(result.stdout.count('lane_prefix must be one uppercase letter or lowercase letters followed by -w'), 2)
         self.assertNotIn('usage:', result.stdout)
 
     def test_disk_floor_uses_local_paths_not_machines(self):
