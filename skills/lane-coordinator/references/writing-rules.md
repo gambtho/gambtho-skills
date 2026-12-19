@@ -26,8 +26,11 @@ These defaults remain for chat and commit messages; repository conventions win.
 - PR bodies and other public posts follow the project's authority table in
   COORDINATION.md, including actor, destination and limits. Lanes write short PR bodies
   and open PRs directly where authorized; do not invent a draft-only requirement.
-- Without permission in the authority table, show the exact text and destination;
-  post only after the user approves that text. Changed text or destination needs a new OK.
+- Without authority to post directly, get approval of the exact text and destination. Changed text or destination needs a new OK.
+  If the coordinator is the authorized actor, post it rather than sending commands to the human.
+  After a refusal, check the cause and whether the post already landed before trying a known permitted route
+  for the same actor, text and destination. Never bypass a denial, switch accounts or retry uncertain delivery.
+  If blocked, name the routes checked and the exact remaining blocker; hand it back only if no permitted route remains.
 - Implementation approval, passing CI, or "go ahead and contribute" aren't approval to post.
 - Follow each repo's contribution policy (DCO, AI disclosure, who replies to reviews).
   If it conflicts with the user's preference, ask.

@@ -206,9 +206,12 @@ in [lane-rules.md](lane-rules.md).
 
 ## Friction loop
 
-- When the human corrects you on process or you repeat a stale belief twice, add one line to `reports/SKILL-FRICTION.md`:
+- When the human corrects you on process or you repeat a stale belief twice, log a line in `reports/SKILL-FRICTION.md`, tracked in the private coordination repo:
   `- YYYY-MM-DD: what happened · what the human wanted · generic? (y/n)`.
-- Weekly, `coordinator.py weekly` lists the lines and their ages. Generic lines go into one
-  skill PR a week (with tests where a script changes), gathered by the coordinator the
-  overlay names; the human merges it. Retire a line by citing the merged commit. Project-only
-  lessons stay in the overlay. A line older than 14 days and not retired is an audit row.
+- Weekly, review the listed lines. To retire a row, record `disposition | evidence | next step` on the row itself,
+  not in a nested note. Move the row under `## Retired` or start the row with `- retired`.
+  Use **covered** only when a named routine/checklist step handles the case and the example was not a skipped step.
+  For a skipped step, leave the row open until a skill edit puts the check where the mistake happens (show it by citing the merged commit),
+  or a tooling hand-off has a named owner and a tracking pointer (**mechanics**).
+  Route generic changes through one skill PR a week and project-only changes to the overlay; say why a **one-off** won't repeat.
+  Open lines older than 14 days remain audit rows.

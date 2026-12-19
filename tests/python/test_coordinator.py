@@ -668,12 +668,17 @@ class RoutineTests(Base):
 
     def test_weekly_digest_and_json_out(self):
         out = self.tmp / 'AUDIT.json'
+        with (self.dir / 'drifted-local/reports/SKILL-FRICTION.md').open('a') as friction:
+            friction.write('\n- retired 2026-10-01: prefixed row | covered | checklist | none\n'
+                           '\n## Retired\n\n- 2026-10-02: section row | mechanics | issue #1 | follow up\n')
         result = self.run_script('weekly', '--root', 'drifted-local', '--fleet', 'fleet.md', '--today', TODAY,
                                  '--json-out', str(out))
         self.assertIn('## Audit', result.stdout)
         self.assertIn('| `drifted-local/STATE.md:15` | stale-fact |', result.stdout)
         self.assertIn('- line 3 (39d, generic ?): 2026-10-20: told the human', result.stdout)
         self.assertIn('- line 4 (2d, generic y)', result.stdout)
+        self.assertNotIn('prefixed row', result.stdout)
+        self.assertNotIn('section row', result.stdout)
         self.assertNotIn('Archive candidates', result.stdout)
         self.assertNotIn('STATE.md:16: W11', result.stdout)
         self.assertEqual(json.loads(out.read_text())['date'], TODAY)
