@@ -1250,7 +1250,7 @@ def routine(args, mode: str) -> int:
             all_rows = [*audit.rows, *store_rows]
             write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows})
             out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
-        out.append('\n## Friction lines (retire each: covered, mechanics, generic → the weekly skill PR, one-off)')
+        out.append('\n## Friction lines (use the weekly disposition check before retiring)')
         progress('friction lines')
         out.extend(friction_lines(root, today))
     print('\n'.join(out))

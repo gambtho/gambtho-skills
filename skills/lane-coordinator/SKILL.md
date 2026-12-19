@@ -61,9 +61,9 @@ and end the line `tried: <how>` or `guess`. [Re-test machine or tool facts](refe
 that drive a recommendation that turn. See the screen for UI proposals and the lane's plan for its deliverable.
 Test coverage on real failing cases; re-read the PR or report before giving its status.
 Before advising action, refresh the live PR/head/CI and session state it relies on; an open lane is not a running session.
-Check what printed a refusal before relaying it; prefer a credential-free path to a token ask;
-quote times from `date -u`; name the exact PRs gating prompts. Tag claims **observed** (command or source) or **inferred**;
-a uniqueness or identity assumption stays inferred until tested by a lane.
+Check what printed a refusal; prefer a credential-free path to a token ask; quote times from `date -u`; name the exact PRs gating prompts.
+For another tool's gap, name its verified maintainer (person or team) and owning repo or support channel, with a draft bug report (steps, observed and expected output) or a tested, permitted workaround.
+Tag claims **observed** (command or source) or **inferred**; if the maintainer is unverified, say so and name who will verify it next. A uniqueness or identity assumption stays inferred until tested by a lane.
 
 **Read back decisions first.** Before giving the owner a decision or options, read the plan row's linked design. For a new design with no row, read the design itself.
 Open with `Decisions in force: D3, D7`, then `Plan: "<design's goal sentence>" — <what the design rules out here>`. Add `no plan yet` for a new design without a row.
@@ -167,14 +167,11 @@ design card sets for something whose base outcome is `untried`; the design waits
 
 ## Outward text, authority and hard rules
 
-- Public text: [pr-text](../pr-text/SKILL.md) and [writing-rules.md](references/writing-rules.md).
-  Text addressed to people is an exact draft, posted only after approval. No customer,
-  event, internal project or lane number in public repos. No secrets anywhere.
+- Rewrite lane drafts with [pr-text](../pr-text/SKILL.md) before seeking exact-text approval; summary approval is not wording approval. Follow [writing-rules.md](references/writing-rules.md).
+  The actor named in the recorded authority posts the approved text at the approved destination; use the posting recovery step in the writing rules.
+  No customer, event, internal project or lane number in public repos. No secrets anywhere.
 - Live cloud changes: [live-changes.md](references/live-changes.md); demos: [demo-lanes.md](references/demo-lanes.md).
 - Resolve Git policy from project AGENTS.md, the COORDINATION.md repo row and repo rules;
   ask on conflict. A method grants no push authority. Check the author before you push.
-- Say plainly when you got something wrong. When the human corrects you on process, add one
-  [friction line](references/base-rules.md#friction-loop) to `reports/SKILL-FRICTION.md`. Weekly, each
-  retires: **covered** (cite the partner check or bundled rule), **mechanics** (to its owner: a lanes
-  card, pr-closeout or a template), **generic and uncovered** (the week's one skill PR; here, edit a
-  slot, deleting as many lines as you add; this file stays near 180 lines) or **one-off**.
+- When the human corrects you on process, own the mistake and log one [friction line](references/base-rules.md#friction-loop).
+  Weekly, use its disposition check before retiring each line. Keep this skill at 180 lines or fewer; replace a slot instead of growing the file.
