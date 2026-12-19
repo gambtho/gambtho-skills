@@ -208,7 +208,8 @@ in [lane-rules.md](lane-rules.md).
 
 - When the human corrects you on process or you repeat a stale belief twice, log a line in `reports/SKILL-FRICTION.md`, tracked in the private coordination repo:
   `- YYYY-MM-DD: what happened · what the human wanted · generic? (y/n)`.
-- Weekly, review the listed lines. Record `disposition | evidence | next step` on retirement.
+- Weekly, review the listed lines. To retire a row, record `disposition | evidence | next step` on the row itself,
+  not in a nested note. Move the row under `## Retired` or start the row with `- retired`.
   Use **covered** only when a named routine/checklist step handles the case and the example was not a skipped step.
   For a skipped step, leave the row open until a skill edit puts the check where the mistake happens (show it by citing the merged commit),
   or a tooling hand-off has a named owner and a tracking pointer (**mechanics**).
