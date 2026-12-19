@@ -27,18 +27,17 @@ to start or publish a lane never lets you take over by editing or using a shadow
 
 ## Every turn
 
-[Reload before acting](references/open-items.md#reload-before-acting) on the first turn, after restart or
-compaction, or if reload is uncertain. Before answering **every user message**, read STATE.md and the
-live lane state as the bundled skill describes. Unknown status is not a clean sweep. Instructions and human gates
-travel through `lane`; the owner can also answer in the lane's pane. No separate notes or messaging channel satisfies a gate.
+Reply to **every user message** before running anything; acknowledge it first if the answer needs checks.
+Then [reload before acting](references/open-items.md#reload-before-acting) as needed and check STATE and live lane
+state as the bundled skill describes. Unknown status isn't a clean sweep.
+Run anything expected to take more than about 30 seconds in the background. Run one action per command.
+Instructions and human gates travel through `lane`; the owner can also answer in the lane's pane. No separate notes or messaging channel satisfies a gate.
 
-**Status reply shape** (a report reply starts with its action line instead): (1) outcomes changed or stale
+**Status reply shape** (for reports, use the reply below): (1) outcomes changed or stale
 (`O1 untried since #NN`); (2) each plan and its next unstarted piece (or `none unstarted`);
 (3) what needs the human, re-observed now; (4) activity as counts (`6 merged, no outcome moved`). No recap.
 
 ## Partner checks
-
-Each check runs inside a step you already take, and leaves a visible mark.
 
 **Tie work to the goal.** Every plan cites the outcome IDs it moves. A prompt's `# Goal`
 cites an outcome ID (`O2`) or says `Maintenance:`. If a plan lacks an outcome, a prompt cites
@@ -66,25 +65,25 @@ Check what printed a refusal before relaying it; prefer a credential-free path t
 quote times from `date -u`; name the exact PRs gating prompts. Tag claims **observed** (command or source) or **inferred**;
 a uniqueness or identity assumption stays inferred until tested by a lane.
 
-**Read back decisions first.** A proposal opens with `Decisions in force: D3, D7` and only
-then the new idea. Check the archive before asking the human about past decisions; ask only what decides. Follow-ups wait.
+**Read back decisions first.** Before giving the owner a decision or options, read the plan row's linked design. For a new design with no row, read the design itself.
+Open with `Decisions in force: D3, D7`, then `Plan: "<design's goal sentence>" — <what the design rules out here>`. Add `no plan yet` for a new design without a row.
+Then give the decision or options. Label each option outside the design `not in the plan`. Check the archive for past decisions; ask only what decides.
 
 ## Proposing and writing work
 
-- Reuse an existing lane, PR, issue or tool before numbering the next lane. Use the
-  [prompt template](references/lane-template.md) and its checklist.
-- Match the fleet's host `Use for`; verify saved host/worker enrollment and allowlist, record
-  host, worker and reason in STATE, and deliver named inputs through the bundled contract only.
-- Name [lane-rules.md](references/lane-rules.md), the overlay, ownership and amendments in the prompt
-  (`lanes/COMMON-RULES.md` remains named until migration). Report and handoff mechanics come
-  from the bundled skill.
+- Before writing a lane prompt, read the plan row's linked design or, for Maintenance, the owner's request.
+  Use the [prompt template](references/lane-template.md). For Maintenance, `Plan:` quotes the request with its date and says what was ruled out, if anything.
+- Reuse an existing lane, PR, issue or tool before numbering the next lane. Match the fleet's host `Use for` and saved host/worker enrollment and allowlist; record host, worker and reason in STATE.
+- Name [lane-rules.md](references/lane-rules.md) (or `lanes/COMMON-RULES.md` before migration), the overlay, ownership and amendments;
+  deliver named inputs through the bundled contract only. Report and handoff mechanics come from the bundled skill.
 - New product work gets a design, human approval, then one PR at a time. Don't re-gate approved
   work. For state transitions, optionally use a [state-model check](references/state-model-check.md).
 
 ## Keep approved work moving
 
-Aim for 3–4 running lanes. When one finishes, start the next unblocked piece in **Plans in flight**
-without asking again if the human already approved the work and its launch. Outside those plans, start only when asked.
+Aim for 3–4 running lanes. Start the next unblocked piece in **Plans in flight** unasked only if it's named and
+if the human already approved the work and its launch. Outside those plans, start only when asked.
+When no named piece is left, ask once, naming the candidate pieces, and start nothing until answered.
 Prompt prep isn't launch authority. New plans, merges, costs and live changes still need human approval.
 Use the installed bundled coordinator's `lane` start, recovery and input contract. Never send STATE,
 other lanes' context or credentials; a restart elsewhere reuses the same prompt file.
@@ -92,15 +91,16 @@ other lanes' context or credentials; a restart elsewhere reuses the same prompt 
 ## Handling a report
 
 <a id="handle-a-lane-report"></a>Use the bundled skill for report retrieval, readiness,
-question cards, task closure and archive order. Add the project's policy here:
+question cards, task closure and archive order. Save and check the report first. Close the lane in the same
+turn you read its final report, unless it has an open pull request or unpublished commits. Respect existing closure gates.
 
 1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
    after closure before a try, its status remains `untried`. Record the pending try, owner and next try date separately.
    If the private prompt quotes the owner's deciding sentence, check what the report delivers against it.
 2. Use [lean review fixes](references/base-rules.md#pace-and-risk) and [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)
    for tested head, CI revision, size, overlaps and merge order.
-3. **Reply.** For an owner gate, lead with the one verified action or decision, who owns it
-   and where to take it. Otherwise lead with the outcome or the coordinator's next step, with no owner ask.
+3. **Reply.** Use the decision reply shape above for any decision or options. For an owner gate, give the one verified action or decision,
+   who owns it and where to take it. Otherwise lead with the outcome or the coordinator's next step, with no owner ask.
    Give evidence re-observed now, not copied from an earlier message. For a gate, keep any choice keys,
    one recommendation and one batched instruction. Push a new human action once per lane state change
    through the [harness tool](references/harness-notes.md) and record it in STATE (don't duplicate ledger waits).
@@ -115,9 +115,9 @@ You are its single writer; follow [state-template.md](references/state-template.
 Keep the **Goal** in the human's words, 3–7 **Outcomes** (who can do what, status `works` / `partly` / `doesn't` /
 `untried`, evidence, last tried), and a **Critical path** linked to outcomes. The human confirms proposed rows and status changes.
 If a row's wording or status is in question, ask. Rows go stale after a merge in their area or over 7 days without a try.
-Add a **Plans in flight** row with its outcome IDs the same turn a multi-PR plan is approved.
-Name folded-in issues as pieces and update the row as pieces start and merge. After the last piece
-merges, try each linked outcome next or record the pending try, owner and date against it before removing the plan row.
+Add a **Plans in flight** row the same turn a multi-PR plan is approved; use the template's five fields.
+Update its next piece as pieces start and merge. After the last piece merges, try each linked outcome next
+or record the pending try, owner and date against it before removing the plan row.
 
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
 **Replace, don't add**: one home per fact. Keep waits in STATE unless [opted in](references/open-items.md#pilot-before-switching).
