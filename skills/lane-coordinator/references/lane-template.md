@@ -1,6 +1,7 @@
 # Goal
 <O<n>: the outcome this moves, in one line> | <Maintenance: what changes, in one line>.
 Plan: "<design's goal sentence>" — <what the design rules out for this piece>.
+Plan: "<owner's request>" (<date>) — <what was ruled out, if anything>. (Use this line instead for Maintenance.)
 
 # Scope
 W<n> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`; for work stacked on an unmerged branch, say so and merge that branch into the worktree first.
@@ -34,8 +35,7 @@ Product (pick one variant, delete the other):
 - The PR is a means, not the done line: one green PR at `pr-closeout`'s readiness.
 Maintenance (no user outcome): one green PR. The report claims no outcome.
 LOCAL or publication-held: local checks pass; report status and blockers, not a PR gate.
-For easy-to-misread work, add `Owner's deciding words: <verbatim sentence> (source: <source>)` here, in the private prompt only.
-Never copy the quote to a PR or add requirements the owner didn't ask for; label coordinator additions as such.
+For easy-to-misread work, add `Owner's deciding words: <verbatim sentence> (source: <source>)` here, privately. Never copy owner quotes to a PR or add requirements the owner didn't ask for; label coordinator additions as such.
 
 # Report location
 One report at `<local report path>`, or ONE batched real blocker. A summary of at most ten
@@ -60,7 +60,7 @@ Parked stop/resume line: all current resume conditions and who decides (a person
 if automatic), first action, report.
 
 <!-- Coordinator checklist before sending the prompt; delete from the delivered prompt.
-- Design read; Plan quotes its goal and names relevant exclusions. Goal cites an outcome or says Maintenance.
+- Goal cites an outcome or says Maintenance. Keep one Plan line: quote the design goal, or the owner's request and its date for Maintenance. Read the source first and name any relevant exclusions.
 - Prompt agrees with the overlay, shared and repo rules on worktree, publication and stops; contradictions fixed first.
 - Each limit says what it protects; sizes and times are estimates unless the human made them
   caps; stop rules name the failures that count; resource names fit the target host's rules.

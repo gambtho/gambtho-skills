@@ -53,8 +53,8 @@ each decision's scope; do not make route-specific dependencies global.
 
 ## Plans in flight (required)
 
-Keep this table even when empty; never trim or archive it at end of day. Keep one row
-per approved multi-PR plan until its last piece merges or the human drops the plan.
+Keep this table even when empty; never trim or archive it at end of day. No row for a new design without an approved plan
+or for a Maintenance lane. Keep one row per approved multi-PR plan until its last piece merges or the owner drops it.
 Cite the outcome IDs in the Plan cell; if there are none, stop and ask. Keep pieces named and ordered in the
 approved plan, including folded-in issues. On the last merge, try each outcome next or record its pending try, owner and date.
 In ledger mode, keep the outcome and date here and link to the owner-try item for the action.

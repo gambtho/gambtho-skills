@@ -65,15 +65,15 @@ Check what printed a refusal before relaying it; prefer a credential-free path t
 quote times from `date -u`; name the exact PRs gating prompts. Tag claims **observed** (command or source) or **inferred**;
 a uniqueness or identity assumption stays inferred until tested by a lane.
 
-**Read back decisions first.** Before giving the owner a decision or options, open and read the design the plan row links to.
-Open with `Decisions in force: D3, D7`, then `Plan: "<design's goal sentence>" — <what the design rules out here>`.
+**Read back decisions first.** Before giving the owner a decision or options, read the plan row's linked design. For a new design with no row, read the design itself.
+Open with `Decisions in force: D3, D7`, then `Plan: "<design's goal sentence>" — <what the design rules out here>`. Add `no plan yet` for a new design without a row.
 Then give the decision or options. Label each option outside the design `not in the plan`. Check the archive for past decisions; ask only what decides.
 
 ## Proposing and writing work
 
-- Before writing a lane prompt, open and read the design the plan row links to. Use the
-  [prompt template](references/lane-template.md), including its `Plan:` line. Reuse an existing lane, PR, issue or tool before numbering the next lane.
-- Match the fleet's host `Use for` and saved host/worker enrollment and allowlist; record host, worker and reason in STATE.
+- Before writing a lane prompt, read the plan row's linked design or, for Maintenance, the owner's request.
+  Use the [prompt template](references/lane-template.md). For Maintenance, `Plan:` quotes the request with its date and says what was ruled out, if anything.
+- Reuse an existing lane, PR, issue or tool before numbering the next lane. Match the fleet's host `Use for` and saved host/worker enrollment and allowlist; record host, worker and reason in STATE.
 - Name [lane-rules.md](references/lane-rules.md) (or `lanes/COMMON-RULES.md` before migration), the overlay, ownership and amendments;
   deliver named inputs through the bundled contract only. Report and handoff mechanics come from the bundled skill.
 - New product work gets a design, human approval, then one PR at a time. Don't re-gate approved

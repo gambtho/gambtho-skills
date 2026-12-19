@@ -118,7 +118,7 @@ in [lane-rules.md](lane-rules.md).
   never merge distinct approvals.
 - A lane's draft addressed to people is rewritten in the human's voice before approval: short, plain, never verbatim.
   Posts under the human's account say "I". Check write permission before drafting, posting or resolving threads in another repo.
-- Before asking the owner to run a command, open and read the design the plan row links to.
+- Before asking the owner to run a command, open and read the linked design if there is a plan row.
   Verify setup commands, UI steps and limits in code, docs or a run on the target. Test a
   recommendation's machine or tool facts that turn; unverified facts are guesses, not blockers.
   For a plain-shell step only the owner can run, give a short script that keeps going after
@@ -128,8 +128,8 @@ in [lane-rules.md](lane-rules.md).
 
 ## Writing prompts and starting lanes
 
-- First open and read the design the plan row links to. Use [lane-template.md](lane-template.md):
-  `# Goal / # Scope / # Done when / # Report location`.
+- First open and read the linked design, or read the owner's request for Maintenance. Use the matching `Plan:` line in
+  [lane-template.md](lane-template.md): `# Goal / # Scope / # Done when / # Report location`.
 - Each limit in a prompt says what it protects; resource names match the target host's
   naming rules. Stop rules name the failures that count, never "anything".
 - Refill only from named, unblocked **Plans in flight** pieces with recorded approval for
@@ -160,7 +160,7 @@ in [lane-rules.md](lane-rules.md).
   with “do the fix, review, report; nothing else”; no extra baselines, experiments or polish.
   Put durable rules in the prompt or `lane-rules.md`. For held or failed delivery, use the bundled
   lookup and recovery path; ask the human for a pane check only, never to paste a prompt.
-- For an issue-based lane, after reading the design, check merged PRs for `#<n>` and read
+- For an issue-based lane, after that first reading, check merged PRs for `#<n>` and read
   the default branch before writing the prompt; its PR says `Closes #<n>` or `Part of #<n>`.
 - Read each repository's instruction files one at a time, after listing them.
 
