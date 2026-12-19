@@ -96,9 +96,9 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
 - Keep PRs small. Use `pr-closeout`; keep approval gates and reuse valid review evidence.
 - On an open PR, fix only findings that show the change going the wrong way on something it claims, or a regression it
   causes anywhere; put the rest in a follow-up issue or your Notes for later. Report each push as a size change (files, lines added and removed).
-- Before pushing, run tests for the modules you changed, plus the repo's type check, lint and
-  `git diff --check`. CI green at the PR head is the full-suite gate. Run the full local suite
-  only to reproduce a CI failure or when CI is down, then under a memory cap.
+- Follow the [lean review-fix rules](base-rules.md#pace-and-risk) for first publish and review fixes.
+  Before pushing, run tests for the modules you changed, plus the repo's type check, lint and
+  `git diff --check`. CI green at the PR head is still required.
 - Load the `pr-text` skill when writing PR bodies, review comments/replies and issues.
 - PR publication, replies and other public text follow the authority table in COORDINATION.md. Without permission
   there, draft exact text for the human. Production/provider approvals are unchanged.

@@ -122,7 +122,9 @@ in [lane-rules.md](lane-rules.md).
   never merge distinct approvals.
 - A lane's draft addressed to people is rewritten in the human's voice before approval: short, plain, never verbatim.
   Posts under the human's account say "I". Check write permission before drafting, posting or resolving threads in another repo.
-- Verify setup commands, UI steps and limits in code, docs or a run on the target. Otherwise say it's a guess.
+- Verify setup commands, UI steps and limits in code, docs or a run on the target. Test a
+  recommendation's machine or tool facts that turn (e.g. reachability or restart needs); if
+  you can't verify them, call them guesses, not blockers.
 - Give the owner one numbered action per step when order matters.
   Keep single answers, option sets, card choices and evidence as-is.
 
@@ -131,10 +133,11 @@ in [lane-rules.md](lane-rules.md).
 - Prompts use [lane-template.md](lane-template.md): `# Goal / # Scope / # Done when / # Report location`.
 - Each limit in a prompt says what it protects; resource names match the target host's
   naming rules. Stop rules name the failures that count, never "anything".
-- Launch through the installed bundled coordinator's start, recovery and input contract.
-  Add only the project overlay, [lane-rules.md](lane-rules.md), any effort file and any
-  selected review profile that the task needs. Save the bundle's receipt and use its exact
-  lookup path for uncertainty; never invent a second launch recipe here.
+- Refill from the next unblocked **Plans in flight** piece; verify the recorded approval covers
+  the work and launch, and respect dependencies and existing limits. An entry isn't permission.
+  Launch through the installed bundled coordinator's start, recovery and input contract.
+  Add only the overlay, [lane-rules.md](lane-rules.md) and needed effort file or review profile.
+  Save the receipt and use its lookup for uncertainty; never invent a second launch recipe.
 - Whenever a lane is open or the opted-in ledger has PR rows, keep
   `scripts/coordinator.py watch --by <coordinator-id>` running as a **background** command
   (Claude Code: `run_in_background`). On a harness without a
@@ -145,13 +148,19 @@ in [lane-rules.md](lane-rules.md).
   is unset), and it saves no other state. In ledger mode add `--open-items-root <folder>`
   to this same watch. Its cursor is not an obligation list or a substitute for the full
   reload and fresh pending-attention read.
-- Check for a held instruction before sending another: `instruct` silently replaces it. Combine
-  them, check delivery and withdraw stale held instructions before cleanup. Rules a lane needs
-  belong in its prompt or `lane-rules.md`; an instruction may never reach a busy lane.
 - Reading a lane you cannot see starts with the bundled skill's status, report and instruction
-  mechanics. Re-check live activity before calling it stuck or waiting on the human. For a
-  held instruction or failed delivery, use the bundle's lookup and recovery path; ask the
-  human for a pane check only, never to paste a prompt.
+  mechanics. At 30+ minutes idle mid-task (not done, no open question), check live activity
+  and nudge a confirmed stall within an hour of it going idle. Sweep every 30 minutes while
+  lanes are in flight. The watch wakes on changes, not elapsed idle time: use a timed
+  [reminder](harness-notes.md) or schedule a manual return with a timer if the harness can't
+  wake you. A STATE note isn't a timer. If you can't cover the next sweep, flag that gap.
+  A `done` or `acknowledged` reply that didn't do the assigned work also counts as a stall;
+  check and nudge it without waiting for the sweep.
+- Check for a held instruction before sending another: `instruct` silently replaces it. Combine
+  them, check delivery and withdraw stale held instructions before cleanup. End a fix follow-up
+  with “do the fix, review, report; nothing else”; no extra baselines, experiments or polish.
+  Put durable rules in the prompt or `lane-rules.md`. For held or failed delivery, use the bundled
+  lookup and recovery path; ask the human for a pane check only, never to paste a prompt.
 - An issue-based lane: before writing its prompt, check merged PRs for `#<n>` and read the
   default branch; its PR says `Closes #<n>` or `Part of #<n>`.
 - Read each repository's instruction files one at a time, after listing them.
@@ -181,7 +190,13 @@ in [lane-rules.md](lane-rules.md).
 
 ## Pace and risk
 
-- At most about three areas moving at once.
+- At most about three areas moving at once; a single area can have several lanes.
+- **Lean review fixes.** Run the full local suite once before first publish. After bot or reviewer
+  feedback, put fixes in new commits and run targeted local tests, plus any repo-required checks.
+  CI must still pass at the PR head. After two bot rounds, turn remaining minor findings into
+  follow-up issues (draft until authorized) and take the PR to the existing merge gate. Don't
+  request more optional rounds or bypass blockers, mandatory review, or thread dispositions in
+  [pr-closeout](../../pr-closeout/SKILL.md#bounded-waiting).
 - The first real run of a new path that changes a worker's services goes on a disposable
   machine, after checking that its undo covers every step. A restriction ships with a check
   that the coordinator's routine commands still work.
@@ -192,7 +207,7 @@ in [lane-rules.md](lane-rules.md).
 
 ## Friction loop
 
-- When the human corrects you on process, add one line to `reports/SKILL-FRICTION.md`:
+- When the human corrects you on process or you repeat a stale belief twice, add one line to `reports/SKILL-FRICTION.md`:
   `- YYYY-MM-DD: what happened · what the human wanted · generic? (y/n)`.
 - Weekly, `coordinator.py weekly` lists the lines and their ages. Generic lines go into one
   skill PR a week (with tests where a script changes), gathered by the coordinator the

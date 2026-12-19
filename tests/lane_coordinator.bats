@@ -209,10 +209,11 @@ for check in ("**Tie work to the goal.**", "**Step back at set points.**", "**Re
 # Off-goal work stops for the human rather than getting a one-line note.
 assert "off-goal and **stop and ask**" in partner
 for phrase in ("**3 merges in one area**", "overrides it in one word", "log the override",
-               "`tried: <how>` or `guess`", "recorded environment limits", "`Decisions in force: D3, D7`"):
+               "`tried: <how>` or `guess`", "recorded environment limits", "`Decisions in force: D3, D7`",
+               "Re-test machine or tool facts", "that drive a recommendation that turn"):
     assert phrase in partner, phrase
 for phrase in ("Only a try moves an outcome", "after closure before a try",
-               "You propose outcome rows and status changes; the human confirms them",
+               "The human confirms proposed rows and status changes",
                "If a row's wording or status is in question, ask", "mark stale outcome rows by hand",
                "status remains `untried`", "pending try, owner and next try date"):
     assert phrase in main, phrase
@@ -830,8 +831,11 @@ common = read(refs / "lane-rules.md")
 for text in (main, lane):
     assert "`Worker: lane`" in text or "`Worker` is `lane`" in text
 assert "installed bundled coordinator's `lane` start, recovery and input contract" in main
-assert "another command recipe" in main
-for phrase in ("saved host/worker enrollment", "Never send STATE, other lanes' context or credentials",
+for phrase in ("3–4 running lanes", "next unblocked piece in **Plans in flight**",
+               "if the human already approved the work and its launch",
+               "Outside those plans, start only when asked",
+               "New plans, merges, costs and live changes still need human approval",
+               "saved host/worker enrollment", "Never send STATE, other lanes' context or credentials",
                "reuses the same prompt file", "(references/covered-answers.md)"):
     assert phrase in main, phrase
 assert "| Worker |" in coordination and "Every worker is `lane`" in coordination
@@ -1115,6 +1119,12 @@ for phrase in ("Stop for the human", "Only the coordinator writes STATE", "pre-a
                "installed bundled coordinator's start, recovery and input contract",
                "never invent a second launch recipe", "exact title over a plain list", "At most about three areas", "disposable",
                "restriction ships with a check", "Learnings live with their subject", "`/cold-read`",
+               "An entry isn't permission", "30+ minutes", "not done, no open question",
+               "nudge a confirmed stall within an hour", "Sweep every 30 minutes",
+               "schedule a manual return with a timer", "`done` or `acknowledged` reply",
+               "do the fix, review, report; nothing else", "you repeat a stale belief twice",
+               "Run the full local suite once before first publish", "fixes in new commits",
+               "targeted local tests", "After two bot rounds", "existing merge gate",
                "append-only", "only with `lane publish`", "No manual `git push` or `gh pr create`",
                "For public and private repos alike", "non-empty `private_words` list", "controller config.",
                "with the human at enrollment", "Never put the words in the repo", "case-insensitive substring",
@@ -1132,6 +1142,7 @@ for phrase in ("sends this file **as it is**", "never copies or rewrites it", "#
                "another OS, running as root, symlinks, concurrency", 'says "I"',
                "Never delete a token or credential file the human saved", "A limit in your prompt protects something",
                "until a project migrates", "never end your turn while background work",
+               "base-rules.md#pace-and-risk", "CI green at the PR head is still required",
                "bounded poll (at most about 9 minutes per call)", "shows the lane working"):
     assert phrase in rules, phrase
 assert not (refs / "common-rules-template.md").exists(), "one source for lane rules"

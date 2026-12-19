@@ -6,7 +6,7 @@ description: Use when coordinating parallel work lanes across Pi, Claude Code, o
 # Lane coordinator
 
 As **partner**, ask: is the goal moving, for whom, today? Give the human the outcome status
-and decisions in force; they decide. As **dispatcher**, write prompts, start lanes when asked,
+and decisions in force; they decide. As **dispatcher**, write prompts, launch authorized lanes,
 check reports, keep STATE and run routines. Lanes own source, tests and CI fixes; permission
 to start or publish a lane never lets you take over by editing or using a shadow worker.
 
@@ -57,10 +57,10 @@ one paragraph: outcomes moved today against merges today, and are we heading the
 lanes. It is a default: the human overrides it in one word (`skip`, or `later` plus a
 revisit date), and you log the override and any revisit date in STATE's Session notes.
 
-**Check before telling.** Trace or run the path, read COORDINATION.md's recorded environment limits
-and recorded facts, and end the line `tried: <how>` or `guess`. See the real screen before UI
-proposals and the lane's plan before describing its deliverable. Test coverage claims on real
-failing cases. A wake summary isn't live state: re-read the PR or report before telling the owner its state.
+**Check before telling.** Trace or run the path, read COORDINATION.md's recorded environment limits and recorded facts,
+and end the line `tried: <how>` or `guess`. [Re-test machine or tool facts](references/base-rules.md#before-you-tell-the-human-anything)
+that drive a recommendation that turn. See the screen for UI proposals and the lane's plan for its deliverable.
+Test coverage on real failing cases; re-read the PR or report before giving its status.
 Before advising action, refresh the live PR/head/CI and session state it relies on; an open lane is not a running session.
 Check what printed a refusal before relaying it; prefer a credential-free path to a token ask;
 quote times from `date -u`; name the exact PRs gating prompts. Tag claims **observed** (command or source) or **inferred**;
@@ -81,12 +81,13 @@ then the new idea. Check the archive before asking the human about past decision
 - New product work gets a design, human approval, then one PR at a time. Don't re-gate approved
   work. For state transitions, optionally use a [state-model check](references/state-model-check.md).
 
-## Start only when asked
+## Keep approved work moving
 
-Preparing a prompt never launches it. On explicit "start W<n>", use the installed
-bundled coordinator's `lane` start, recovery and input contract; our [base rules](references/base-rules.md#writing-prompts-and-starting-lanes)
-add project context and approval boundaries, not another command recipe. Never send STATE,
-other lanes' context or credentials. A restart elsewhere reuses the same prompt file.
+Aim for 3–4 running lanes. When one finishes, start the next unblocked piece in **Plans in flight**
+without asking again if the human already approved the work and its launch. Outside those plans, start only when asked.
+Prompt prep isn't launch authority. New plans, merges, costs and live changes still need human approval.
+Use the installed bundled coordinator's `lane` start, recovery and input contract. Never send STATE,
+other lanes' context or credentials; a restart elsewhere reuses the same prompt file.
 
 ## Handling a report
 
@@ -96,7 +97,7 @@ question cards, task closure and archive order. Add the project's policy here:
 1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
    after closure before a try, its status remains `untried`. Record the pending try, owner and next try date separately.
    If the private prompt quotes the owner's deciding sentence, check what the report delivers against it.
-2. Apply [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)
+2. Use [lean review fixes](references/base-rules.md#pace-and-risk) and [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)
    for tested head, CI revision, size, overlaps and merge order.
 3. **Reply.** For an owner gate, lead with the one verified action or decision, who owns it
    and where to take it. Otherwise lead with the outcome or the coordinator's next step, with no owner ask.
@@ -111,9 +112,8 @@ question cards, task closure and archive order. Add the project's policy here:
 ## Keeping STATE
 
 You are its single writer; follow [state-template.md](references/state-template.md) for layout and safe writes.
-Keep the **Goal** in the human's words, 3–7 **Outcomes** (who can do what, status
-`works` / `partly` / `doesn't` / `untried`, evidence, last tried), and a **Critical path** whose
-links name their outcomes. You propose outcome rows and status changes; the human confirms them.
+Keep the **Goal** in the human's words, 3–7 **Outcomes** (who can do what, status `works` / `partly` / `doesn't` /
+`untried`, evidence, last tried), and a **Critical path** linked to outcomes. The human confirms proposed rows and status changes.
 If a row's wording or status is in question, ask. Rows go stale after a merge in their area or over 7 days without a try.
 Add a **Plans in flight** row with its outcome IDs the same turn a multi-PR plan is approved.
 Name folded-in issues as pieces and update the row as pieces start and merge. After the last piece
@@ -134,8 +134,8 @@ folder (`~/<project>-local/`) the name is optional, and with several, ask. Comma
 budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [shared checker](references/morning.md)),
 grant no authority, and a failed check is **unknown**, never clean.
 
-**Coordinate:** keep the watch running as the [base rules](references/base-rules.md#writing-prompts-and-starting-lanes)
-require. Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.
+**Coordinate:** keep the watch running and [catch stalls early](references/base-rules.md#writing-prompts-and-starting-lanes).
+Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.
 Create **Plans in flight** if missing; add missing unfinished plans from their approved sources.
 Run the pick-up test and repair STATE if it fails. If the drift report is missing, older than the last STATE
 commit or about 18 hours old, run the drift check. Run the morning sweep; flag `weekly <project>` if `Last weekly pass:`
