@@ -3,6 +3,11 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.28] - 2026-12-19
+
+- Coordinators name the maintainer and tracking location when a gap belongs to another tool. Skipped checks stay open until the skill puts the check where the mistake happens or a tooling hand-off has an owner and tracking link. Retired rows record the disposition, evidence, and next step. Lane drafts are rewritten before exact-text approval, and coordinators don't resend when delivery is uncertain. (#90)
+- Weekly checks and audits accept single uppercase lane prefixes such as `F`. JSON settings take precedence over the Markdown declaration; the default `W` and existing prefixes such as `docs-w` still work. The old-folder check recognizes the corresponding lowercase names, and bare lane IDs trigger the lane-coordinator skill again. (#93)
+
 ## [0.3.27] - 2026-12-19
 
 - Lane coordinators keep approved work moving by checking for stalls every 30 minutes, verifying machine and tool facts before recommending actions, and keeping review follow-ups focused on the fix. Run the full suite before first publication, then targeted tests for review fixes without skipping required checks. (#87)
