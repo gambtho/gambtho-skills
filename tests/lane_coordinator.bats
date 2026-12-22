@@ -312,7 +312,8 @@ common = " ".join((skill / "references/lane-rules.md").read_text().split())
 closeout = " ".join((skill.parent / "pr-closeout/SKILL.md").read_text().split())
 check = " ".join((skill.parent / "pr-closeout/references/coordinator-check.md").read_text().split())
 
-for phrase in ("deliver named inputs through the bundled contract only", "saved host/worker enrollment"):
+for phrase in ("attach the issue text as a named input", "saved host/worker enrollment",
+               "start approved independent pieces that fit the lane limit"):
     assert phrase in coordinator, phrase
 for phrase in ("uniqueness or identity assumption", "tested by a lane"):
     assert phrase in coordinator, phrase
@@ -1177,6 +1178,11 @@ for phrase in ("sends this file **as it is**", "never copies or rewrites it", "#
                "base-rules.md#pace-and-risk", "CI green at the PR head is still required",
                "bounded poll (at most about 9 minutes per call)", "shows the lane working"):
     assert phrase in rules, phrase
+closeout = flat(skill.parent / "pr-closeout/SKILL.md")
+for text in (base, rules, closeout):
+    assert "only with `lane publish`" in text
+assert "no manual `git push` or `gh pr create`" in rules
+assert "For standalone closeout, push only the PR branch" in closeout
 assert not (refs / "common-rules-template.md").exists(), "one source for lane rules"
 # Templates: the lanes prompt headings, a word budget and the STATE-archive.md archive.
 lane = (refs / "lane-template.md").read_text()

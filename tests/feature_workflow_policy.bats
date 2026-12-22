@@ -141,6 +141,18 @@ PY
   [ ! -e overnight-run-state.md ]
 }
 
+@test "overnight keeps retry history independent of line and title" {
+  run python3 - "$REPO_ROOT/skills/overnight-improve/SKILL.md" <<'PY'
+from pathlib import Path
+import sys
+template = Path(sys.argv[1]).read_text().split("## Loop prompt template", 1)[1]
+assert "Match by path, category, stable symbol or short evidence anchor, and the specific defect." in template
+assert "Use line and title for display only" in template
+assert "On a retry, update the same entry and retain the prior failed attempt" in template
+PY
+  [ "$status" -eq 0 ]
+}
+
 @test "overnight wrap-up keeps bounded GitHub review and gates follow-up fixes" {
   local skill="$REPO_ROOT/skills/overnight-improve/SKILL.md"
   local schema="$REPO_ROOT/skills/overnight-improve/references/config-schema.md"

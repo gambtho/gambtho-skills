@@ -112,11 +112,15 @@ For a non-default author, pass `REVIEW_MODEL_AUTHOR_FAMILY=<family>` so helper-a
 fallback preserves the real family through Claude → Codex → Copilot chaining. The scripts'
 defaults are the harness authors: `gpt` for `claude-review.sh`, `claude` for
 `codex-review.sh`.
-When the executable is missing (`127`) or its terminal result is classified as unavailable
-(`75`), the wrapper advances to `skills/lane-coordinator/scripts/pi-review.sh`. Permission,
-sandbox, cancellation, model-resolution, and any other execution failure stops the entire
-review. In Microsoft/default mode the wrappers skip personal CLIs and call `pi-review.sh`
-directly. All three scripts create `<out-prefix>.md`, `.model`, `.stderr`, and `.exit`.
+With the helper absent or not executable, an automatically selected exact CLI route
+may advance only on a missing executable (`127`) or wrapper-classified terminal
+unavailability (`75`), not a raw provider exit `75`. Reapply the mode and author-family
+filters before trying the next candidate. Explicit model failures, permission or sandbox
+denials, cancellation, model mismatch and other unclassified failures are terminal.
+When wrappers select routes internally rather than running an exact route, they handle
+fallback themselves. In Microsoft/default mode they skip personal CLIs and call
+`pi-review.sh` directly. All three scripts create `<out-prefix>.md`, `.model`, `.stderr`,
+and `.exit`.
 
 For manual Pi-role dispatch (rather than `pi-review.sh`), use the read-only named roles
 that resolve to the route model:

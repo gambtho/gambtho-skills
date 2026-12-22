@@ -122,9 +122,9 @@ max_wrap_iterations: {{max_wrap_iterations}}
 (pending)
 
 Each entry under "Attempted findings" has the form:
-`- <file:line> [<category>] <title> — status: <succeeded|failed-once|failed-twice|skipped-design>` with commit SHA when succeeded.
+`- <path> [<category>] <symbol or evidence anchor> — defect: <specific defect> — seen: <line>, <title> — status: <in-progress|succeeded|failed-once|failed-twice|skipped-design>` with commit SHA when succeeded.
 
-Use `file:line + category` as the identity key (titles shift between review runs; file + category is stable).
+Match by path, category, stable symbol or short evidence anchor, and the specific defect. Use line and title for display only. For example, a missing close in `load_config` moving from line 18 to 24 keeps its retry history. A missing close in `save_config` (or at a different resource acquisition in `load_config`) is a separate finding.
 
 The frontmatter `iteration` counter tracks how many times this prompt has fired. Bump it at step 0 of every iteration. When `iteration == max_iterations`, this is the LAST fire and PHASE 2 wrap-up MUST run before the iteration ends.
 
@@ -134,9 +134,9 @@ The frontmatter `iteration` counter tracks how many times this prompt has fired.
 
 1. Load the named `{{improve_skill}}` skill with the `read` tool and follow it with no arguments (full codebase scope). Capture the top 10 findings. If the review reports incomplete coverage, log the failure under `== Wrap-up ==` and end the run without pushing; do not treat an incomplete review as an empty one.
 
-2. Pick the finding to attempt. From the returned list, pick the highest-ranked finding where the state file does NOT show the same file:line + category already marked `succeeded`, `failed-twice`, or `skipped-design`. If the finding is marked `failed-once`, you may retry it. If no eligible finding remains, jump to PHASE 2 (wrap-up) below — do not end the run yet.
+2. Pick the highest-ranked finding not already marked `succeeded`, `failed-twice`, or `skipped-design` under the identity above. A `failed-once` finding may be retried. If none is eligible, jump to PHASE 2 (wrap-up) below — do not end the run yet.
 
-3. Log as in-progress in the state file: `- <file:line> [<category>] <title> — status: in-progress (iteration <N>)`.
+3. Log the finding as `in-progress (iteration <N>)` using the entry format above. On a retry, update the same entry and retain the prior failed attempt so step 6 can distinguish the first and second failures.
 
 4. Implement the fix. Respect the project's `AGENTS.md` (or `CLAUDE.md` fallback) and the do-nots listed at the bottom of this prompt. Stay inside the scope of the finding — do not rename, restructure, or add features beyond what the finding names. If during implementation you realize the finding genuinely requires a design decision you cannot make alone, mark it `skipped-design` in the state file, run the rollback command above, and return to step 2 to pick the next finding.
 

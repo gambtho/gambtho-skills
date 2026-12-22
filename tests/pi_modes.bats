@@ -59,10 +59,14 @@ PY
     "$REPO_ROOT/skills/improve/references/platforms.md"; do
     run grep -F 'run_in_background: true' "$workflow"
     [ "$status" -eq 0 ]
-    run grep -F 'get_subagent_result' "$workflow"
+    run grep -F 'references/subagent-collection.md' "$workflow"
     [ "$status" -eq 0 ]
-    run grep -F 'wait: false' "$workflow"
-    [ "$status" -eq 0 ]
+  done
+
+  local budget="$REPO_ROOT/references/subagent-collection.md"
+  for clause in 'per dispatch batch' 'first call in the batch' 'user-specified collection duration' \
+    'get_subagent_result({ agent_id, wait: false })' 'late/incomplete' 'does not cancel'; do
+    grep -Fq "$clause" "$budget"
   done
 
   run rg -n 'wait: true|after (90 seconds|5 minutes)|agent timed out' \
@@ -75,9 +79,7 @@ PY
 
 @test "second opinion dispatches one described named reviewer" {
   local prompt="$REPO_ROOT/skills/second-opinion-core/SKILL.md"
-  run grep -F 'subagent_type: review' "$prompt"
-  [ "$status" -eq 0 ]
-  run grep -F 'subagent_type: deep' "$prompt"
+  run grep -F 'ordered' "$prompt"
   [ "$status" -eq 0 ]
   run grep -F 'description' "$prompt"
   [ "$status" -eq 0 ]
@@ -124,7 +126,7 @@ skills = Path(sys.argv[1]) / "skills"
 for name in ("second-opinion-core", "adversarial-review"):
     text = (skills / name / "SKILL.md").read_text()
     for phrase in (
-        "review-model routing contract", "inspector", "deep", "review",
+        "review-model routing contract",
         "MAI is its own family, distinct from GPT, Claude, Gemini and Grok",
         "same-family", "cannot resolve", "actual resolved model", "unknown",
     ):

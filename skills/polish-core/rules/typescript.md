@@ -16,7 +16,7 @@
 - Use `Object.entries()`, `Object.fromEntries()` instead of manual key iteration
 
 ### Functions
-- Prefer named `function` declarations over arrow function expressions for top-level functions (hoisting, stack traces)
+- **Report only:** Consider named `function` declarations for top-level functions; hoisting and binding behavior can change.
 - Use arrow functions for callbacks and inline lambdas
 - Replace `arguments` with rest parameters (`...args`)
 - Replace `.bind(this)` with arrow functions
@@ -33,7 +33,7 @@
 - Use ES module `import/export` over CommonJS `require/module.exports`
 - Sort imports: external deps, then internal modules, then relative paths
 - Remove unused imports
-- Use named exports over default exports for better refactoring support
+- **Report only:** Prefer named exports for new APIs; replacing a default export can break importers.
 
 ### Error Handling
 - Avoid wrapping entire function bodies in try/catch; catch at the appropriate boundary

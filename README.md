@@ -10,7 +10,8 @@ It works as a Pi package and as a Claude Code plugin.
 - **Pi** gets the same 15 skills plus 9 prompt templates (`/polish`, `/fix-pr`, …).
   The prompts dispatch Pi's named subagents, so they are Pi-only.
 
-Each release is a git tag (`v0.2.0`, …). Install a tag, not `main`, so you
+Each release is a Git tag. Choose a published `vX.Y.Z` tag from [Releases](https://github.com/gambtho/gambtho-skills/releases)
+and replace `vX.Y.Z` in the commands below. Pin a tag rather than `main` so you
 choose when to update. [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
 ## Install
@@ -18,16 +19,18 @@ choose when to update. [CHANGELOG.md](CHANGELOG.md) lists what changed.
 ### Claude Code
 
 ```sh
-claude plugin marketplace add gambtho/gambtho-skills@v0.2.0
+tag=vX.Y.Z
+claude plugin marketplace add "gambtho/gambtho-skills@$tag"
 claude plugin install gambtho-skills@gambtho-skills --scope user
 ```
 
-Restart Claude Code. `claude plugin list` shows `gambtho-skills` at `0.2.0`.
+Restart Claude Code. `claude plugin list` shows the installed version of `gambtho-skills`.
 
 ### Pi
 
 ```sh
-pi install git:github.com/gambtho/gambtho-skills@v0.2.0
+tag=vX.Y.Z
+pi install "git:github.com/gambtho/gambtho-skills@$tag"
 ```
 
 Start a new Pi session (or run `/reload`). `pi list` shows the package and the
@@ -35,21 +38,27 @@ folder it was cloned into.
 
 ## Update
 
-A pinned tag never moves by itself. To move to a newer tag, replace the pin:
+A pinned tag never moves by itself. Set `new_tag` to the published tag you want
+and run the commands for your harness. For Pi, set `old_tag` to the exact tag
+shown for the package in `pi list`.
 
 ```sh
+new_tag=vX.Y.Z
+
 # Claude Code
 claude plugin uninstall gambtho-skills@gambtho-skills
 claude plugin marketplace remove gambtho-skills
-claude plugin marketplace add gambtho/gambtho-skills@v0.3.0
+claude plugin marketplace add "gambtho/gambtho-skills@$new_tag"
 claude plugin install gambtho-skills@gambtho-skills --scope user
 
 # Pi
-pi remove git:github.com/gambtho/gambtho-skills@v0.2.0
-pi install git:github.com/gambtho/gambtho-skills@v0.3.0
+old_tag=vX.Y.Z
+pi remove "git:github.com/gambtho/gambtho-skills@$old_tag"
+pi install "git:github.com/gambtho/gambtho-skills@$new_tag"
 ```
 
-To uninstall, run the first two Claude Code lines or the `pi remove` line.
+To uninstall without updating, run the Claude Code `uninstall` and marketplace
+`remove` commands, or the `pi remove` command.
 
 ## Skills
 
