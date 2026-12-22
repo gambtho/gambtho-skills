@@ -137,15 +137,17 @@ in [lane-rules.md](lane-rules.md).
   Launch through the installed bundled coordinator's start, recovery and input contract.
   Add only the overlay, [lane-rules.md](lane-rules.md) and needed effort file or review profile.
   Save the receipt and use its lookup for uncertainty; never invent a second launch recipe.
-- Whenever a lane is open or the opted-in ledger has PR rows, keep
+- Whenever a lane is open, the ledger has PR rows, or you need one-shot wakes on
+  saved ledger edits (including a ledger with only non-PR rows), keep one
   `scripts/coordinator.py watch --by <coordinator-id>` running as a **background** command
-  (Claude Code: `run_in_background`). On a harness without a
-  background-command tool, run it in a separate persistent terminal, not as an untracked
-  shell job. Restart it after it exits, after each lane start, and after a session restart or
-  compaction. Its cursor is per name under
-  `$XDG_CACHE_HOME/gambtho-skills/coordinator-watch/` (or `~/.cache` when `XDG_CACHE_HOME`
-  is unset), and it saves no other state. In ledger mode add `--open-items-root <folder>`
-  to this same watch. Its cursor is not an obligation list or a substitute for the full
+  (Claude Code: `run_in_background`). Without a background-command tool, use a
+  separate persistent terminal, not an untracked shell job. Check that the watch is
+  running after a lane start, session restart or compaction. Restart the normal watch
+  after it exits; for exit-based harnesses follow the ledger's
+  [one-shot restart rules](open-items.md#one-shot-watch). In ledger mode add
+  `--open-items-root <folder>` to the same command. The only saved state is the
+  per-name lane cursor at `$XDG_CACHE_HOME/gambtho-skills/coordinator-watch/`
+  (under `~/.cache` if `XDG_CACHE_HOME` is unset). It isn't a substitute for the full
   reload and fresh pending-attention read.
 - Reading a lane you cannot see starts with the bundled skill's status, report and instruction
   mechanics. At 30+ minutes idle mid-task (not done, no open question), check live activity
