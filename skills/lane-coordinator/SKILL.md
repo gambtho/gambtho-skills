@@ -86,13 +86,13 @@ if the human already approved the work and its launch. Outside those plans, star
 When no named piece is left, ask once, naming the candidate pieces, and start nothing until answered.
 Prompt prep isn't launch authority. New plans, merges, costs and live changes still need human approval.
 Use the installed bundled coordinator's `lane` start, recovery and input contract. Never send STATE,
-other lanes' context or credentials; a restart elsewhere reuses the same prompt file.
+other lanes' context or credentials. Follow [draft cleanup](references/base-rules.md#drafts-and-copies).
 
 ## Handling a report
 
-<a id="handle-a-lane-report"></a>Use the bundled skill for report retrieval, readiness,
-question cards, task closure and archive order. Save and check the report first. Close the lane in the same
-turn you read its final report, unless it has an open pull request or unpublished commits. Respect existing closure gates.
+<a id="handle-a-lane-report"></a>Read and check the report with `lane report <task>`; don't save a copy.
+Put only facts you act on (head, verdict, decisions, learnings) in STATE or the reply. The bundled skill owns
+report lifecycle, readiness, cards and closure. Close that turn unless a PR is open or commits are unpublished; respect closure gates.
 
 1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
    after closure before a try, its status remains `untried`. Record the pending try, owner and next try date separately.
@@ -122,7 +122,7 @@ or record the pending try, owner and date against it before removing the plan ro
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
 **Replace, don't add**: one home per fact. Keep waits in STATE unless [opted in](references/open-items.md#pilot-before-switching).
 Follow the bundled skill's task closure and archive procedure; do not treat closure as outcome acceptance.
-Keep STATE within its word budget and every decision still in force. Bulky-output deletion needs the human's exact approved list.
+Keep STATE within its word budget and every decision still in force. Never bulk-delete old files; deleting history needs the human's exact approved list.
 Pick-up test: state the goal, each outcome's status and the human's next decision from STATE and the full view if opted in.
 Durable facts go to [COORDINATION.md](references/coordination-template.md) and [PEOPLE.md](references/people-template.md);
 update the [fleet file](references/fleet-template.md) the same turn a host or fleet fact changes.

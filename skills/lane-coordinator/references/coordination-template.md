@@ -1,8 +1,9 @@
 # <project> coordination
 
 Stable facts for the coordinator. Volatile state lives in `STATE.md` in the same folder.
-Lane prompts: `lanes/<prefix><n>-<slug>.md` (using the lane prefix below). People: `PEOPLE.md` (or an existing people section
-here). Project-wide lane rules live in `AGENTS.md`; refer to them rather than copying.
+Lane prompt drafts: `lanes/<prefix><n>-<slug>.md`; follow [draft cleanup](base-rules.md#drafts-and-copies).
+Read reports with `lane report <task>`; use private session scratch for PR bodies and issue drafts.
+People: `PEOPLE.md` (or an existing people section here). Project-wide lane rules live in `AGENTS.md`; refer to them rather than copying.
 Shared process: the skill's `references/base-rules.md` and `references/lane-rules.md` (pointers, not copies).
 Fleet file: <path to the fleet file; machines live there, not here>.
 Coordinator profile: ~/.developerlanes/attention/<name>.json
@@ -30,7 +31,7 @@ single coordinator writer. Host checks record tools/access only, not lane or PR 
 
 | Host alias / SSH user / OS hostname | Worker | Use for | Project root | Checkout / Worktree root | Binding or reason | Startup / fetch | Host check (time / tools / access) |
 |---|---|---|---|---|---|---|---|
-| <host bindings> | `lane` | <matching lane work> | <absolute host path> | <host-local paths> | <saved enrollment and allowlist> | <lane command and report source> | <time; tools/access ready or unknown and why> |
+| <host bindings> | `lane` | <matching lane work> | <absolute host path> | <host-local paths> | <saved enrollment and allowlist> | <lane command and report task ID> | <time; tools/access ready or unknown and why> |
 
 ## Authority table
 

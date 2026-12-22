@@ -138,13 +138,16 @@ for phrase in ('bundled skill describes', 'Instructions and human gates travel t
     assert phrase in attention, phrase
 # The trimmed skill stays focused on habits; mechanics belong to the bundled coordinator.
 assert len(raw.splitlines()) <= 180, 'The skill holds habits; mechanics belong to the bundled coordinator'
-# Mechanics live in the bundled skill except for the two covered-answer paths.
-commands = re.compile(r'`lane (?:--host \S+ )?(?:start|status|instruct|answer|report|retire|cleanup|launch-status|inbox)\b')
-allowed = {'references/covered-answers.md': 2}
+# Allow canonical report reads and the two covered-answer paths, not a second mechanics guide.
+commands = re.compile(r'`lane (?:--host \S+ )?(?:start|status|instruct|answer|report|retire|cleanup|launch-status|inbox)\b[^`]*`')
+report_readers = {'SKILL.md', 'references/coordination-template.md'}
 for name in ('SKILL.md', 'references/harness-notes.md',
              'references/coordination-template.md', 'references/covered-answers.md'):
     hits = commands.findall((skill / name).read_text())
-    assert len(hits) <= allowed.get(name, 0), (name, hits)
+    if name in report_readers:
+        assert hits == ['`lane report <task>`'], (name, hits)
+    else:
+        assert len(hits) <= (2 if name == 'references/covered-answers.md' else 0), (name, hits)
 for word in ('launch-status', '--creation-id', '--expected-hash', 'herdr-lane', 'send.py', 'reports/inbox/'):
     assert word not in coordinator, word
 PY
@@ -836,7 +839,7 @@ for phrase in ("3–4 running lanes", "next unblocked piece in **Plans in flight
                "Outside those plans, start only when asked",
                "New plans, merges, costs and live changes still need human approval",
                "saved host/worker enrollment", "Never send STATE, other lanes' context or credentials",
-               "reuses the same prompt file", "(references/covered-answers.md)"):
+               "(references/base-rules.md#drafts-and-copies)", "(references/covered-answers.md)"):
     assert phrase in main, phrase
 assert "| Worker |" in coordination and "Every worker is `lane`" in coordination
 assert "no manual fallback" in lane
@@ -852,10 +855,39 @@ for phrase in ("`reports/<number>-evidence.json` next to its report", "with the 
 for phrase in ("writes the evidence file the shared workflow describes", "readiness checks",
                "**observed** (command or source) or **inferred**"):
     assert phrase in lane, phrase
-assert "bundled skill for report retrieval, readiness" in main
+assert "Read and check the report with `lane report <task>`; don't save a copy" in main
+assert "bundled skill owns report lifecycle, readiness" in main
 assert "tested head, CI revision, size, overlaps and merge order" in main
 goals = re.findall(r"(?m)^#{1,2} Goal[ \t]*\r?\n(?:\r?\n)*([^\r\n]+)", (refs / "lane-template.md").read_text())
 assert len(goals) == 1 and goals[0].strip(), goals
+PY
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "coordinators use canonical records and discard only task-local drafts under existing authority" {
+  run python3 - "$SKILL_DIR" <<'PY'
+from pathlib import Path
+import sys
+
+skill = Path(sys.argv[1])
+read = lambda path: " ".join(path.read_text().split())
+main = read(skill / "SKILL.md")
+base = read(skill / "references/base-rules.md")
+coordination = read(skill / "references/coordination-template.md")
+closeout = read(skill.parent / "pr-closeout/SKILL.md")
+assert "only facts you act on (head, verdict, decisions, learnings)" in main
+assert "Save and check the report first" not in main
+for phrase in ("Lanes keeps the sent prompt and its hash", "same local file for restart",
+               "After confirmed closure", "task-only private input files under the existing cleanup authority",
+               "Keep reusable templates, shared inputs and Lanes-owned records",
+               "Never bulk-delete existing files", "human's exact approved list",
+               "gh pr merge <n> -R <repo> --squash --match-head-commit <sha>",
+               "with `;` only for PRs that can merge independently"):
+    assert phrase in base, phrase
+assert "`lane report <task>`" in coordination
+for text in (base, coordination, closeout):
+    assert "session scratch" in text and "issue drafts" in text
+assert "follow-up issue drafts in the report" not in closeout
 PY
   [ "$status" -eq 0 ] || { echo "$output"; false; }
 }

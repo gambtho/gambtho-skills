@@ -16,7 +16,7 @@ in [lane-rules.md](lane-rules.md).
 - Cleanup after a merged lane is pre-approved only where the overlay's authority table
   records that grant with its source. Before cleanup, keep evidence named by open, parked or
   planned lanes (captures, measurements, reports), with an owner and a recheck condition.
-  Archive untracked and ignored files too; `git diff` does not capture them.
+  When archiving evidence, include relevant untracked and ignored files; `git diff` does not capture them.
 
 ## One writer, one home
 
@@ -121,8 +121,9 @@ in [lane-rules.md](lane-rules.md).
 - Before asking the owner to run a command, open and read the linked design if there is a plan row.
   Verify setup commands, UI steps and limits in code, docs or a run on the target. Test a
   recommendation's machine or tool facts that turn; unverified facts are guesses, not blockers.
-  For a plain-shell step only the owner can run, give a short script that keeps going after
-  a failure and prints a summary, not a long pasted line.
+  For an owner-only squash merge, give the verified `gh pr merge <n> -R <repo> --squash --match-head-commit <sha>`
+  line, not a script. Join several such lines with `;` only for PRs that can merge independently.
+  Use a short script only for owner-only steps that need several commands; summarize successes and failures.
 - Give the owner one numbered action per step when order matters.
   Keep single answers, option sets, card choices and evidence as-is.
 
@@ -165,6 +166,19 @@ in [lane-rules.md](lane-rules.md).
 - For an issue-based lane, after that first reading, check merged PRs for `#<n>` and read
   the default branch before writing the prompt; its PR says `Closes #<n>` or `Part of #<n>`.
 - Read each repository's instruction files one at a time, after listing them.
+
+## Drafts and copies
+
+- Treat the prompt file as a draft until start. Lanes keeps the sent prompt and its hash.
+  Keep the same local file for restart while the task is open. After confirmed closure,
+  delete that draft and any task-only private input files under the existing cleanup authority,
+  once no other work needs them. Keep reusable templates, shared inputs and Lanes-owned records.
+- Read reports through `lane report <task>` rather than copying them to the project folder.
+  The bundled coordinator owns the report lifecycle; keep only facts you act on in STATE or the reply.
+- Write PR bodies and issue drafts in private session scratch, not the coordinator folder.
+  Link to published text on GitHub rather than storing a copy.
+- Never bulk-delete existing files. Deleting history requires the human's exact approved list;
+  this policy is not retroactive cleanup approval.
 
 ## Where things go
 
