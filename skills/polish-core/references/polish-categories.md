@@ -43,7 +43,7 @@ Do not flag scale issues that the inferred load cannot reach.
 Check changed code against the language rules loaded in Phase 1. If no language rules were loaded for a given language, apply general idiom knowledge.
 
 **Action**:
-- Idiom fixes at HIGH confidence: `auto-fix`
+- Idiom fixes at HIGH confidence: `auto-fix` only when the change demonstrably preserves behavior and public API, and the language rule is not report-only. For example, report a default-to-named export switch (breaks existing imports) or a cleanup rewrite that changes when resources are released.
 - At MEDIUM confidence: `report`
 
 **Naming improvements**: ALL naming suggestions are `report` regardless of confidence. Include the suggested new name in the finding so the user can accept it easily, but never auto-fix naming changes — naming is inherently subjective and the model may lack domain context (e.g., `k` in cryptography is standard convention, not a poor name).
@@ -140,7 +140,7 @@ Look for opportunities to reduce nesting via early returns and guard clauses.
 | Category | What auto-fixes |
 |---|---|
 | 3a Bugs & Security | nothing |
-| 3b Idiomatic Code | HIGH-confidence idiom fixes (NOT naming) |
+| 3b Idiomatic Code | HIGH-confidence, behavior- and API-preserving idiom fixes (not naming or report-only rules) |
 | 3c Pattern Adherence | nothing |
 | 3d Duplication | std-lib replacements that are semantically identical |
 | 3e Over-Engineering | nothing |

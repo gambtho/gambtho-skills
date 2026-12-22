@@ -126,7 +126,7 @@ Then gather the diff:
 
 ## Phase 3: Analyze
 
-This phase is **read-only with respect to file edits**. You MUST use repository search and file discovery to search the codebase for references — all analysis should be grounded in actual search results, not guesses.
+This phase is **read-only with respect to file edits**. Ground findings in repository search results, not guesses.
 
 Each finding is classified with:
 - **Confidence:** HIGH or MEDIUM
@@ -161,7 +161,7 @@ All maintainer-lens findings are `report`, never auto-fixed. Keep source `built-
 
 ### 3i: Dispatch Subagents
 
-For both standalone and closeout use, reuse valid evidence or run **one fresh whole-change reviewer** under the shared contract's [One independent review phase](../pr-closeout/references/project-review-contract.md#one-review-phase). Select that reviewer with the [review-model routing contract](../../references/review-model-routing.md): prefer the installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`, otherwise apply its ordered table and Pi-role fallback. A completed verified helper/CLI route satisfies this phase; do not dispatch a replacement subagent. A nonzero helper result is terminal incomplete/blocked coverage, and a helper-absent CLI may advance only on missing executable (`127`). When the next eligible route is a Pi role, dispatch it with `run_in_background: true`, a self-contained prompt and a 3–5 word description. Report the actually used model and `model_observed`. Its brief combines general correctness, silent-failure hunting, relevant comment/type/language checks and project review. All reviewer findings are report-only even in fix mode; parent cleanup is separate. Honor a repository-required review method first.
+For both standalone and closeout use, reuse valid evidence or run **one fresh whole-change reviewer** under the shared contract's [One independent review phase](../pr-closeout/references/project-review-contract.md#one-review-phase). Select that reviewer with the [review-model routing contract](../../references/review-model-routing.md): prefer the installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`, otherwise apply its ordered table and Pi-role fallback. A completed verified helper/CLI route satisfies this phase; do not dispatch a replacement subagent. A nonzero helper result is terminal incomplete/blocked coverage. With no executable helper, follow the contract's [exact-route fallback rule](../../references/review-model-routing.md#helper-absent-fallback). When the next eligible route is a Pi role, read the [shared collection budget](../../references/subagent-collection.md) before dispatching with `run_in_background: true`, a self-contained prompt and a 3–5 word description. Report the actually used model and `model_observed`. Its brief combines general correctness, silent-failure hunting, relevant comment/type/language checks and project review. All reviewer findings are report-only even in fix mode; parent cleanup is separate. Honor a repository-required review method first.
 
 **Project-review role in that same reviewer:** whenever any profile was loaded, including learnings-only or deletion-only changes, check every applicable profile item and the built-in maintainer lens. Findings are report-only even in fix mode. Do not edit, merge, run commands from profiles, or recursively delegate.
 
@@ -191,9 +191,7 @@ Carry each independent-review P1's priority, disposition and verification into t
 so closeout can prepare its pre-merge PR record. Preserve the repository's equivalent
 priority mapping; do not classify every warning as P1.
 
-Record every returned agent ID and poll each with `get_subagent_result({ agent_id, wait: false })`. Poll without blocking unrelated work. After the workflow's collection budget, proceed without an unfinished result and note: "Subagent {name} result arrived late — findings not included." This does not stop the agent; ignore its later notification. If a subagent returns an error, log it and proceed.
-
-Collect all results available within the budget before proceeding to Phase 4.
+Collect background results under that budget before proceeding to Phase 4. Mark unfinished results late/incomplete, including incomplete independent coverage when applicable. If a subagent returns an error, log it and proceed.
 
 ---
 
@@ -201,7 +199,7 @@ Collect all results available within the budget before proceeding to Phase 4.
 
 **Skip this phase entirely if FIX_MODE is not set (the default).**
 
-Apply all findings from Phase 3 that are classified as `auto-fix`. Edit the files directly using the platform's patch/edit tool. Process files one at a time, top-to-bottom within each file to avoid offset drift.
+Apply only Phase 3 `auto-fix` findings that preserve behavior and public API. If equivalence or API compatibility cannot be established, report the finding regardless of confidence. Edit files one at a time, top-to-bottom within each file.
 
 Auto-fix categories:
 - Dead imports, unused variables, unreachable code → remove

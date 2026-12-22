@@ -21,7 +21,7 @@
 ### Control Flow
 - Use guard clauses (early return) to reduce nesting
 - Replace `if/elif/elif` chains on a single value with `match/case` (Python 3.10+) or dict dispatch
-- Use `contextmanager` for setup/teardown patterns instead of try/finally
+- **Report only:** Consider `contextmanager` for setup/teardown; replacing try/finally can change cleanup timing or exception handling.
 - Replace bare `except:` with `except Exception:` at minimum
 - Use `else` clause on `for`/`while` loops only when it genuinely clarifies intent (often it's confusing -- remove if so)
 

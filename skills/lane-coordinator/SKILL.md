@@ -43,8 +43,8 @@ Instructions and human gates travel through `lane`; the owner can also answer in
 cites an outcome ID (`O2`) or says `Maintenance:`. If a plan lacks an outcome, a prompt cites
 neither, or the work doesn't serve its outcome, say it is off-goal and **stop and ask** before
 writing or starting it. Start with open critical-path or rehearsal steps, then outcomes not `works`,
-then backlog. Confirm the outcome before proposing a descope; trivially fixable setup (such as a fork)
-is a task, not a risk.
+then backlog. Before recommending a cut, confirm the outcome and read what the result's consumer
+requires. Trivially fixable setup (such as a fork) is a task, not a risk.
 
 **Step back at set points.** (a) Before approving a design, ask whether what it builds on
 has been used for real, and cite that outcome's evidence row. Compare the design with the
@@ -75,7 +75,8 @@ Then give the decision or options. Label each option outside the design `not in 
   Use the [prompt template](references/lane-template.md). For Maintenance, `Plan:` quotes the request with its date and says what was ruled out, if anything.
 - Reuse an existing lane, PR, issue or tool before numbering the next lane. Match the fleet's host `Use for` and saved host/worker enrollment and allowlist; record host, worker and reason in STATE.
 - Name [lane-rules.md](references/lane-rules.md) (or `lanes/COMMON-RULES.md` before migration), the overlay, ownership and amendments;
-  deliver named inputs through the bundled contract only. Report and handoff mechanics come from the bundled skill.
+  use the bundled input contract only; attach the issue text as a named input if the worker cannot read GitHub.
+  Report and handoff mechanics come from the bundled skill.
 - New product work gets a design, human approval, then one PR at a time. Don't re-gate approved
   work. For state transitions, optionally use a [state-model check](references/state-model-check.md).
 
@@ -84,6 +85,7 @@ Then give the decision or options. Label each option outside the design `not in 
 Aim for 3–4 running lanes. Start the next unblocked piece in **Plans in flight** unasked only if it's named and
 if the human already approved the work and its launch. Outside those plans, start only when asked.
 When no named piece is left, ask once, naming the candidate pieces, and start nothing until answered.
+Before a long run, start approved independent pieces that fit the lane limit; [pilot and time-box the run](references/base-rules.md#pace-and-risk).
 Prompt prep isn't launch authority. New plans, merges, costs and live changes still need human approval.
 Use the installed bundled coordinator's `lane` start, recovery and input contract. Never send STATE,
 other lanes' context or credentials; a restart elsewhere reuses the same prompt file.

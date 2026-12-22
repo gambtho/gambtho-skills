@@ -616,8 +616,18 @@ text = " ".join(Path(sys.argv[1]).read_text().split())
 for phrase in (
   "open-source", "microsoft", "Claude Opus 5.5", "GPT-6.1 Sol", "GPT-6 Astra",
   "MAI-Code-2", "GitHub Copilot", "model_observed", "DOTFILES", "review-model",
+  "automatically selected exact CLI route", "missing executable (`127`)",
+  "unavailability (`75`), not a raw provider exit `75`", "Explicit model failures",
 ):
     assert phrase in text, phrase
 PY
   [ "$status" -eq 0 ]
+
+  local skill
+  for skill in second-opinion-core polish-core; do
+    grep -Fq 'review-model-routing.md#helper-absent-fallback' "$REPO_ROOT/skills/$skill/SKILL.md"
+  done
+  run rg -n 'gpt-6(-astra|\.1-sol)|GPT-6\.1 Sol|GPT-6 Astra|subagent_type: (inspector|deep|review)' \
+    "$REPO_ROOT/skills/second-opinion-core/SKILL.md"
+  [ "$status" -eq 1 ]
 }

@@ -135,7 +135,7 @@ in [lane-rules.md](lane-rules.md).
 - Refill only from named, unblocked **Plans in flight** pieces with recorded approval for
   the work and launch. Respect dependencies and limits. An entry isn't permission.
   Launch through the installed bundled coordinator's start, recovery and input contract.
-  Add only the overlay, [lane-rules.md](lane-rules.md) and needed effort file or review profile.
+  Attach the overlay, [lane-rules.md](lane-rules.md) and any needed effort file, review profile or issue text.
   Save the receipt and use its lookup for uncertainty; never invent a second launch recipe.
 - Whenever a lane is open or the opted-in ledger has PR rows, keep
   `scripts/coordinator.py watch --by <coordinator-id>` running as a **background** command
@@ -162,6 +162,7 @@ in [lane-rules.md](lane-rules.md).
   lookup and recovery path; ask the human for a pane check only, never to paste a prompt.
 - For an issue-based lane, after that first reading, check merged PRs for `#<n>` and read
   the default branch before writing the prompt; its PR says `Closes #<n>` or `Part of #<n>`.
+  If the worker cannot read GitHub, name and attach the issue text as an input, not just a link.
 - Read each repository's instruction files one at a time, after listing them.
 
 ## Where things go
@@ -190,6 +191,9 @@ in [lane-rules.md](lane-rules.md).
 ## Pace and risk
 
 - At most about three areas moving at once; a single area can have several lanes.
+- For a run expected to take hours, start approved independent work first within the lane
+  limit. Pilot, then run one time-boxed batch with short observation windows; instructions
+  can queue behind a running turn. Read the consumer's acceptance criteria before recommending a cut.
 - **Lean review fixes.** Run the full local suite once before first publish. After bot or reviewer
   feedback, put fixes in new commits and run targeted local tests, plus any repo-required checks.
   CI must still pass at the PR head. After two bot rounds, turn remaining minor findings into

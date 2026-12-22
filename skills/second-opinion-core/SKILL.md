@@ -45,14 +45,8 @@ conflict rather than silently falling back. Without an override, let the install
 run the first eligible route from the shared ordered list and return its
 `REVIEW_MODEL_RECORD`.
 
-When the helper is unavailable, first read the effective mode and apply that same list.
-In Pi-only fallback, the eligible Copilot routes are `subagent_type: inspector` for
-GPT-6.1 Sol, then `subagent_type: deep` for GPT-6 Astra, then `subagent_type: review`
-for MAI-Code-2, skipping the author's family. In `open-source` mode only, a Claude author
-tries `codex-review.sh` before those Pi roles; a GPT author first tries
-`claude-review.sh`, then skips same-family GPT routes and reaches MAI `review`; a MAI
-author tries Opus, then Codex/GPT routes. In `microsoft` mode, do not call either
-personal CLI script.
+When the helper is absent or not executable, use the shared contract's ordered
+candidates and Pi-role table. Filter by effective repository mode and author family.
 
 State the target document, repository root, current model, selected route or
 `subagent_type`, and reviewer model before dispatching. Verify the actual resolved model
@@ -67,8 +61,8 @@ the identity checks; do not invoke helper default selection. Otherwise, if the h
 executable, run it and treat its result as terminal: a complete verified record is the
 review; any nonzero result is incomplete or blocked, not permission to start a replacement
 subagent. If the helper is absent, consume a successful helper-absent CLI route
-and verify its model record. Missing-executable (`127`) advances to the next route; any other
-nonzero route result stops. Otherwise, when the next eligible route is a Pi role, issue one foreground `subagent` call with a
+and verify its model record. Follow the shared contract's [exact-route fallback rule](../../references/review-model-routing.md#helper-absent-fallback).
+When the next eligible route is a Pi role, issue one foreground `subagent` call with a
 self-contained `prompt`, a 3–5 word `description` such as `Review implementation plan`, and
 the selected `subagent_type`; pass an explicit `model` only when `--model` was supplied.
 For every route, give the reviewer the repository root, selected document paths and repository

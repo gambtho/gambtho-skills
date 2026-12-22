@@ -106,7 +106,7 @@ Walk the detection table against the repo root. Assemble the final checklist as 
    ```
    Filter to those that actually have reviews with comments (not just approvals).
 
-2. For the top 15 with comments (or top 5 if learnings already exist), use sibling `subagent` calls with `subagent_type: rush` to fetch and analyze review comments. Give each call a self-contained `prompt`, a 3–5 word `description`, and `run_in_background: true`; issue up to 5 sibling calls at a time, or up to 2 sibling calls when `RATE_LIMITED=true`. Each subagent should fetch and analyze 3-5 PRs via:
+2. Before dispatch, read and follow `references/subagent-collection.md` in the `gambtho-skills` path from `pi list`. For the top 15 with comments (or top 5 if learnings already exist), use sibling `subagent` calls with `subagent_type: rush` to fetch and analyze review comments. Give each call a self-contained `prompt`, a 3–5 word `description`, and `run_in_background: true`; issue up to 5 sibling calls at a time, or up to 2 sibling calls when `RATE_LIMITED=true`. Each subagent should fetch and analyze 3-5 PRs via:
    ```bash
    gh api repos/{OWNER}/{REPO}/pulls/{number}/reviews
    gh api repos/{OWNER}/{REPO}/pulls/{number}/comments
@@ -119,7 +119,7 @@ Walk the detection table against the repo root. Assemble the final checklist as 
    - Whether reviewers suggest alternatives or just flag issues
    - Notable phrases or conventions used
 
-3. Synthesize the findings into a brief **Review Style Guide** to inform your reviews. This should be 5-10 bullet points capturing the voice and priorities.
+3. Synthesize the collected findings into a brief **Review Style Guide** (5–10 bullets). If no results were collected, keep the existing guide if any and report style coverage as incomplete.
 
 ---
 
@@ -303,7 +303,7 @@ Select the **`subagent_type` per PR based on size category**; the named agent ce
 
 Before invoking `subagent`, partition the selected PRs into `rush`, `inspector` and `deep` groups according to this table. Preserve the selected PR order within each group. For each PR, issue one sibling call with a self-contained `prompt`, a 3–5 word `description`, the group's `subagent_type`, and `run_in_background: true`. Process up to 5 sibling calls per group at a time, or up to 2 sibling calls when `RATE_LIMITED=true`; never mix PRs requiring different `subagent_type` values in the same dispatch group. Record every returned agent ID and poll each with `get_subagent_result({ agent_id, wait: false })`.
 
-**Collection-budget guidance**: Poll without blocking unrelated work. After the workflow's collection budget, continue without an unfinished result and mark that PR "review incomplete — result arrived late". This does not stop the agent; ignore a later notification for that report.
+**Collection budget**: Before dispatch, read and follow `references/subagent-collection.md` in the `gambtho-skills` path from `pi list`. At each batch deadline, mark PRs with unfinished results as "review incomplete — result not collected by the deadline".
 
 ### Agent Prompt Template
 

@@ -53,13 +53,13 @@ If any required field is missing, stop and ask the user to populate the config.
 
 ## Step 2: Generate the per-iteration prompt
 
-Build the loop prompt by substituting config values into the template below (under "Loop prompt template").
+Build the loop prompt once from the verified overnight worktree using the template below.
 
 Substitute:
 - `{{improve_skill}}` → value of `improve_skill` from config
 - `{{max_iterations}}` → value of `max_iterations` from config
 - `{{max_wrap_iterations}}` → value of `max_wrap_iterations` from config
-- `{{branch_prefix}}` → value of `branch_prefix` from config
+- `{{run_branch}}` → actual overnight branch from `git branch --show-current` after preflight; keep it fixed for the run
 - `{{gates_block}}` → for each gate, render `<name>: <command>` lines; the loop runs them sequentially and fails on the first non-zero exit
 - `{{do_nots_block}}` → render each do-not as a `- <text>` bullet
 
@@ -95,7 +95,7 @@ You are running one iteration of an autonomous overnight improvement loop. The s
 
 == OPERATING RULES (pre-authorized for this loop only) ==
 
-- You are working on branch `{{branch_prefix}}-<today>`. Verify with `git branch --show-current` first. If you are on any other branch, output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` immediately — DO NOT switch branches autonomously.
+- You are working on branch `{{run_branch}}`. Verify with `git branch --show-current` first. If you are on any other branch, output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` immediately — DO NOT switch branches autonomously.
 - For rollback only, you MAY run `git reset --hard HEAD && git clean -fd -e '/.pi/overnight-run-state.md' -e '/.pi/overnight-config.yaml'` from the root of the verified, dedicated overnight worktree. The explicit exclusions protect untracked run state and config even if the ignore rules changed. Never use `git clean -x`.
 - Never stage the run state or an untracked overnight config. Before committing in either phase, use `git check-ignore` on each of those untracked files separately. If either is no longer ignored, treat it as a failed gate and roll back.
 - You may NOT: force-push, switch/merge/delete branches, run any `--no-verify` variant, touch any other branch.
@@ -109,7 +109,7 @@ Read `.pi/overnight-run-state.md`. If it does not exist, create it with:
 
 ---
 started: <ISO timestamp>
-branch: {{branch_prefix}}-<today>
+branch: {{run_branch}}
 max_iterations: {{max_iterations}}
 iteration: 0
 max_wrap_iterations: {{max_wrap_iterations}}
@@ -122,9 +122,9 @@ max_wrap_iterations: {{max_wrap_iterations}}
 (pending)
 
 Each entry under "Attempted findings" has the form:
-`- <file:line> [<category>] <title> — status: <succeeded|failed-once|failed-twice|skipped-design>` with commit SHA when succeeded.
+`- <path> [<category>] <symbol or evidence anchor> — defect: <specific defect> — seen: <line>, <title> — status: <in-progress|succeeded|failed-once|failed-twice|skipped-design>` with commit SHA when succeeded.
 
-Use `file:line + category` as the identity key (titles shift between review runs; file + category is stable).
+Match by path, category, stable symbol or short evidence anchor, and the specific defect. Use line and title for display only. For example, a missing close in `load_config` moving from line 18 to 24 keeps its retry history. A missing close in `save_config` (or at a different resource acquisition in `load_config`) is a separate finding.
 
 The frontmatter `iteration` counter tracks how many times this prompt has fired. Bump it at step 0 of every iteration. When `iteration == max_iterations`, this is the LAST fire and PHASE 2 wrap-up MUST run before the iteration ends.
 
@@ -134,9 +134,9 @@ The frontmatter `iteration` counter tracks how many times this prompt has fired.
 
 1. Load the named `{{improve_skill}}` skill with the `read` tool and follow it with no arguments (full codebase scope). Capture the top 10 findings.
 
-2. Pick the finding to attempt. From the returned list, pick the highest-ranked finding where the state file does NOT show the same file:line + category already marked `succeeded`, `failed-twice`, or `skipped-design`. If the finding is marked `failed-once`, you may retry it. If no eligible finding remains, jump to PHASE 2 (wrap-up) below — do NOT emit the completion promise yet.
+2. Pick the highest-ranked finding not already marked `succeeded`, `failed-twice`, or `skipped-design` under the identity above. A `failed-once` finding may be retried. If none is eligible, jump to PHASE 2 (wrap-up) — do NOT emit the completion promise yet.
 
-3. Log as in-progress in the state file: `- <file:line> [<category>] <title> — status: in-progress (iteration <N>)`.
+3. Log the finding as `in-progress (iteration <N>)` using the entry format above. On a retry, update the same entry and retain the prior failed attempt so step 6 can distinguish the first and second failures.
 
 4. Implement the fix. Respect the project's `AGENTS.md` (or `CLAUDE.md` fallback) and the do-nots listed at the bottom of this prompt. Stay inside the scope of the finding — do not rename, restructure, or add features beyond what the finding names. If during implementation you realize the finding genuinely requires a design decision you cannot make alone, mark it `skipped-design` in the state file, run the rollback command above, and return to step 2 to pick the next finding.
 

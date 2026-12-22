@@ -24,7 +24,7 @@ Before a PR exists, perform this review phase and local verification only; do no
 - CI failures and review comments are signals, not truth. Verify each against the real code path, logs and current diff before changing code.
 - Push back on stale, duplicate, speculative or regression-causing feedback with concise evidence instead of churning code.
 - Small fixes at the right ownership boundary; no unrelated cleanup or refactors.
-- After any fix: rerun relevant local checks, push, and take a fresh snapshot. Stop when no current blockers remain; don't poll for nicer wording.
+- After any fix: rerun relevant local checks, publish as described in step 6, and take a fresh snapshot. Stop when no current blockers remain; don't poll for nicer wording.
 
 ## Guardrails
 
@@ -79,7 +79,7 @@ It reports local branch/head, PR metadata, unresolved review threads (bodies omi
    - **Possibly flaky or unrelated:** check whether the same test fails on the base branch's recent runs. If it isn't this PR's fault, say so with evidence; at most one rerun of that job, and only if authorized. Never raise timeouts or retries to make a check pass. If the suite is broadly flaky, report the failure rate rather than chasing it.
    - **Bot review skipped or rate-limited:** at most one authorized re-trigger per head (e.g. `@coderabbitai review`), only where that bot is already installed. If the designated bot is verified unavailable at the current head, use the [independent fallback](#independent-review-fallback).
 5. **Verify locally** with the repository's own commands from `AGENTS.md`/`CONTRIBUTING.md` for the files changed (lint, tests, generators, workflow linters). State exactly what ran.
-6. **Commit and push** (when authorized): for lanes, run the shared workflow's lane prompt checkpoint before each outward step (including push, PR opening and replies/resolutions), so stale instructions do not ship; reread a changed prompt before acting. Review `git diff`/`git status`, follow the repo's commit convention, push the PR branch, take a fresh snapshot; don't assume checks attached to the new head.
+6. **Commit and publish** (when authorized): review `git diff`/`git status` and follow the repo's commit convention. For developerlanes tasks, publish branches and PRs only with `lane publish` under project authority and the [lane rules](../lane-coordinator/references/lane-rules.md). Run the lane prompt checkpoint before each outward step (including replies/resolutions); reread a changed prompt before acting. For standalone closeout, push only the PR branch. Take a fresh snapshot; don't assume checks attached to the new head.
 7. **Reply and resolve** per the guardrails: bots replied and resolved; human replies drafted unless posting was authorized. Re-query thread state after writes.
 8. **Repeat** for current blockers within [bounded waiting](#bounded-waiting), not fresh optional bot rounds.
 9. **P1 record before merge.** For each independent-review P1, record its disposition and how it was verified in one PR line. P1 means a reviewer-labeled high-priority merge-blocking defect, or the repository's equivalent; preserve the priority mapping rather than treating every warning as P1. Where project authority permits, post the line; elsewhere give the human a draft to post before merge. For example: `P1: fixed in <commit>; verified by <check and result>`. A draft is not a posted record, and unresolved blockers still prevent readiness.

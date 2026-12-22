@@ -96,8 +96,9 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
 - Keep PRs small. Use `pr-closeout`; keep approval gates and reuse valid review evidence.
 - On an open PR, fix only findings that show the change going the wrong way on something it claims, or a regression it
   causes anywhere; put the rest in a follow-up issue or your Notes for later. Report each push as a size change (files, lines added and removed).
-- Follow the [lean review-fix rules](base-rules.md#pace-and-risk) for first publish and review fixes.
-  Before pushing, run tests for the modules you changed, plus the repo's type check, lint and
+- For developerlanes tasks, publish branches and PRs only with `lane publish` under project authority;
+  no manual `git push` or `gh pr create`. Follow the [lean review-fix rules](base-rules.md#pace-and-risk).
+  Before publishing, run tests for the modules you changed, plus the repo's type check, lint and
   `git diff --check`. CI green at the PR head is still required.
 - Load the `pr-text` skill when writing PR bodies, review comments/replies and issues.
 - PR publication, replies and other public text follow the authority table in COORDINATION.md. Without permission
@@ -137,7 +138,7 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
   `lanes/<number>-launch.json`; the worker's own RULES.md wins where it differs. Set `ready_claimed_at` when you
   claim ready and keep it fixed for that claim. State unknown or pending checks honestly. An older `lane` ignores the
   file, so keep the same facts in your report. The file asks nothing and is not an approval.
-- If the prompt already authorizes a step (push your branch, open or edit your PR, closeout, in-scope fixes),
+- If the prompt already authorizes a step (`lane publish`, an authorized PR edit, closeout, in-scope fixes),
   do it and report it. Don't ask or write a card.
 - Text the owner types into your pane is from the owner; when it answers an open card, treat it like a recorded answer
   and name the card in your next message if more than one is open. Never refuse a clear reply or require a receipt,
