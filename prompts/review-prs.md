@@ -194,15 +194,15 @@ Each REST page reports `true` if it contains human activity. Keep the PR as a ca
    - List of changed file paths: `gh pr view {number} --json files --jq '.files[].path'`
 
 3. Categorize each PR by size and type:
-   - **Lockfile-only**: All changed files match `*lock*`, `*.lock`, `go.sum`, `*.sum` — review from diff only with the rush model
-   - **Small** (< 100 lines changed): Review from diff only with the rush model
+   - **Lockfile-only**: All changed files match `*lock*`, `*.lock`, `go.sum`, `*.sum` — review from diff only with the `rush` subagent
+   - **Small** (< 100 lines changed): Review from diff only with the `rush` subagent
    - **Medium** (100–500 lines changed): Standard review with worktree and the read-oriented inspector
-   - **Large** (500–1500 lines changed): Extended review with worktree and the deep model, focused on highest-impact files
-   - **Very Large** (> 1500 lines changed): Summary and key concerns only with the deep model
+   - **Large** (500–1500 lines changed): Extended review with worktree and the `deep` subagent, focused on highest-impact files
+   - **Very Large** (> 1500 lines changed): Summary and key concerns only with the `deep` subagent
 
 4. If any PRs were detected as "updated since last review", include them at the end of the list (marked as re-reviews) if there is room within the N limit.
 
-5. Print a summary table of the PRs that will be reviewed (including size category and model) and proceed.
+5. Print a summary table of the PRs that will be reviewed (including size category and subagent) and proceed.
 
 6. **Pre-load file history for Medium and Large PRs.** This is the per-PR context for changed files — skip for Lockfile-only and Small (the overhead isn't worth it for trivial changes). For each Medium/Large PR, gather two signals per changed file, capped to avoid token bloat:
 
@@ -317,13 +317,13 @@ For each PR, provide the agent with:
 5. **The full review checklist**: Universal + Stack-Specific + Project Config items
 6. **Any relevant learnings** about this author or common issues
 7. **Size category and re-review flag**: so the agent knows whether to do a full review, summary, or focused delta review
-8. **File history** from Phase 1c (if available): for each changed file, the recent commit log and any prior review comments on that file from merged PRs. Instruct the agent: "If a prior review comment on a file is still relevant to the current diff (same area, same pattern), flag it as a recurring issue. If the recent commit log shows high churn on a file, note it as a stability concern."
+8. **Available file history** from Phase 4c step 6 (Medium/Large only): pass the recent commit logs and prior review comments that were collected. Instruct the agent: "If a prior review comment on a file is still relevant to the current diff (same area, same pattern), flag it as a recurring issue. If the recent commit log shows high churn on a file, note it as a stability concern."
 
-### Specialized Agent Augmentation (Medium/Large PRs only)
+### Specialized Agent Augmentation (Medium, Large and Very Large PRs)
 
 For PRs in the **Medium**, **Large**, or **Very Large** size categories, assign the primary review subagent the relevant specialist perspectives below. Do not ask a subagent to recursively dispatch more agents.
 
-| Sub-agent role | When to use |
+| Review perspective | When to use |
 |----------------|-------------|
 | Silent failure hunter | PR touches error handling, catch blocks, or fallback logic |
 | Comment analyzer | PR adds or modifies comments/docstrings |
@@ -432,7 +432,7 @@ Use this structure:
 - **High-Confidence Issues**: {N}
 - **Top Issue Categories**: {ranked list of most common issue types}
 - **Size Distribution**: {N} Lockfile-only, {N} Small, {N} Medium, {N} Large, {N} Very Large
-- **Models Used**: {N} haiku, {N} sonnet
+- **Subagents Used**: {N} rush, {N} inspector, {N} deep (count actual calls, not candidates skipped before dispatch)
 
 ## Trend Comparison
 (if previous session data exists in learnings)
@@ -509,7 +509,7 @@ they are not individual guidance candidates.
 ## Session Log
 ### {date}
 - Reviewed {N} PRs: #{n1}, #{n2}, ...
-- Models used: {N} haiku, {N} sonnet
+- Subagents used: {N} rush, {N} inspector, {N} deep (same actual call counts as the summary)
 - Skipped: {N} (reasons)
 - New observations: {brief notes on anything new learned this session}
 - Trend vs last session: {any notable changes in issue rates}

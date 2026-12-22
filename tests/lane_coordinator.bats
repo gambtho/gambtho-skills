@@ -839,7 +839,7 @@ for phrase in ("3–4 running lanes", "next unblocked piece in **Plans in flight
                "reuses the same prompt file", "(references/covered-answers.md)"):
     assert phrase in main, phrase
 assert "| Worker |" in coordination and "Every worker is `lane`" in coordination
-assert "no manual or Herdr-specific fallback" in lane
+assert "no manual fallback" in lane
 for name in ("launch.py", "send.py", "messages.py"):
     assert not (skill / "scripts" / name).exists(), name
 for name in ("morning.py", "codex-review.sh", "claude-review.sh", "pi-review.sh"):

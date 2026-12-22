@@ -170,7 +170,7 @@ merge authority; refresh on head change.
 - Conflicts resolved; CI checks inspected and final status (including external/pending blockers and flake evidence).
 - Threads: bots replied/resolved; human threads with **drafted replies** (verbatim, one line each where possible) or posted ones if authorized; anything left open and why.
 - Bot opportunity: head, ready-for-review/new-head observation time, bot identity and completed/no-round-observed/skipped/rate-limited status, final thread-read time, bot review-body findings with dispositions, and mandatory blockers. Record any [independent fallback](#independent-review-fallback) separately from PR bot coverage.
-- Local verification commands run; review step (`$autoreview`/polish) run or why not.
+- Local verification commands run and any local review method used, or why it wasn't run.
 - Loaded profile paths and review evidence reused/run; feedback candidates and pending coordinator maintenance.
 - Each independent P1's disposition/verification and posted-record URL, or the human's exact draft and pending posting action.
 - Merge readiness and remaining human/external blockers.

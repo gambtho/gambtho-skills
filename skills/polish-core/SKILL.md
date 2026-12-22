@@ -126,7 +126,7 @@ Then gather the diff:
 
 ## Phase 3: Analyze
 
-This phase is **read-only with respect to file edits**. You MUST use repository search and file discovery to search the codebase for references — all analysis should be grounded in actual search results, not guesses.
+This phase is **read-only with respect to file edits**. Search the repository for references where relevant. Cite the evidence for each finding.
 
 Each finding is classified with:
 - **Confidence:** HIGH or MEDIUM
@@ -298,7 +298,7 @@ If a source has no findings, say so briefly. Keep this section when NEEDS REVIEW
 - **Number each NEEDS REVIEW item** sequentially across all categories for interactive follow-up.
 - Generic subagent findings are merged into the appropriate category groups. Findings associated with project checklist items appear once in Project review, grouped by source/item, not duplicated in the generic categories.
 - Use severity/confidence tags: `[Critical|HIGH]`, `[Warning|MEDIUM]`, etc.
-- Include subagent attribution in parentheses for findings that originated from a subagent: `(via code-reviewer)`, `(via silent-failure-hunter)`, etc.
+- Include reviewer attribution in parentheses for findings that came from the independent reviewer: `(via independent-reviewer)`, or `(via project-reviewer)` for project checklist items.
 - If there are zero fixed/would-fix items, omit the FIXED/WOULD FIX section.
 - If there are zero review items, omit the NEEDS REVIEW section and congratulate briefly; still include Project review with its status and coverage.
 
@@ -322,4 +322,3 @@ If the user provides item numbers, apply those fixes using the platform's patch/
 - Always ground your feedback in the actual codebase patterns — "the rest of the codebase does X, but this code does Y" is more useful than "best practice is X."
 - When flagging over-engineering, be specific about the simpler alternative — don't just say "this is too complex."
 - If the changes are trivially correct (e.g., fixing a typo, updating a version), say so briefly and don't force findings where there are none.
-- When in doubt between `auto-fix` and `report`, choose `report`. False positives in auto-fix erode trust.
