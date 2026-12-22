@@ -16,7 +16,7 @@ any required review or check for work that proceeds.
 
 - Require a decision summary of at most ten lines at the top of the report: PR/head and
   CI at that head, ready or blocked, and the human's next action. Have the owner fix a
-  buried or oversized summary; don't relay the whole report through the human.
+  buried or oversized summary; don't relay or save a copy of the whole report.
 - Reuse review evidence before reviewing again. Match base, scope, content identity and
   profile identity under the [shared review contract](project-review-contract.md#review-evidence);
   keep the reviewed head as provenance. For a match, check freshness, blockers and the
@@ -71,6 +71,9 @@ Before giving a lane git commands (rebase, retarget, reset), verify the branch's
 ancestry (`gh api repos/<o>/<r>/compare/<base>...<head>`). For takeovers and stacked-branch
 recovery, keep the original design, list deviations and draft any takeover comment for
 approval; never rewrite someone else's branch.
+
+For a verified owner-only squash merge, give the head-pinned command inline as described
+in the [coordinator base rules](../../lane-coordinator/references/base-rules.md#before-you-tell-the-human-anything), not a script file per PR.
 
 ## Pushback
 
