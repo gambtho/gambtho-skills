@@ -444,6 +444,7 @@ class Readers:
 class Scan(NamedTuple):
     rows: list[tuple[Item, Check]]
     empty_since: str | None
+    items: dict[str, Item]
 
 
 def stamp(info: os.stat_result) -> tuple:
@@ -465,7 +466,7 @@ def scan(root: pathlib.Path, *, queue_only=False, budget=None) -> Scan:
     if stamp(path.stat()) != stamp(info):
         raise ValueError('ledger changed during the check; rerun the view')
     written = utc_stamp(dt.datetime.fromtimestamp(info.st_mtime, dt.timezone.utc)) if not items else None
-    return Scan(results, written)
+    return Scan(results, written, {item.id: item for item in items})
 
 
 def utc_stamp(value: dt.datetime) -> str:
@@ -502,7 +503,7 @@ def line(item: Item, result: Check) -> str:
 
 def view(root: pathlib.Path) -> int:
     try:
-        results, empty_since = scan(root)
+        results, empty_since, _ = scan(root)
     except (OSError, ValueError, OverflowError, RecursionError) as exc:
         print(f'OPEN-ITEMS.json: {exc}', file=sys.stderr)
         return 1
@@ -519,22 +520,26 @@ class Watch:
     def __init__(self, root: pathlib.Path, stdout):
         self.root, self.stdout = root, stdout
         self.previous: dict[str, tuple[Item, Check]] = {}
+        self.items: dict[str, Item] = {}
         self.last_known: dict[str, tuple[Item, Check, str]] = {}
         self.in_queue: dict[str, PullRequest] = {}
         self.started = False
         self.error = None
         self.empty_since = None
 
-    def poll(self, *, queue_only=False, budget=30):
+    def poll(self, *, queue_only=False, budget=30) -> bool | None:
+        """Report later changes to saved rows or confirmed observations; None on scan failure."""
         try:
-            results, empty_since = scan(self.root, queue_only=queue_only, budget=budget)
+            results, empty_since, items = scan(self.root, queue_only=queue_only, budget=budget)
         except (OSError, ValueError, OverflowError, RecursionError) as exc:
             error = str(exc)
             if error != self.error:
                 print(f'OPEN-ITEMS.json: unknown — {error} (observed {observed()})',
                       file=self.stdout, flush=True)
             self.error = error
-            return
+            return None
+        changed = self.started and items != self.items
+        self.items = items
         now = observed()
         messages = []
         if empty_since and (empty_since != self.empty_since or self.error is not None):
@@ -548,6 +553,8 @@ class Watch:
         for item, result in results:
             prior = self.last_known.get(item.id)
             if result.status != 'unknown':
+                if prior and prior[0] == item and prior[1] != result:
+                    changed = True
                 self.last_known[item.id] = (item, result, now)
             previous = self.previous.get(item.id)
             if previous == (item, result):
@@ -576,3 +583,4 @@ class Watch:
         self.previous = current
         if messages:
             print(f'Open-items check (observed {now})\n' + '\n'.join(messages), file=self.stdout, flush=True)
+        return changed

@@ -15,7 +15,9 @@ report a capability blocker rather than silently skipping or replacing them.
 | Durable facts about people and preferences | Auto-memory, one fact per file; STATE.md stays the source of truth for lanes | `session_query` for missing context from a known session file; record durable facts in COORDINATION.md |
 | Worktree writes | Normal git worktrees | The worktree guard blocks writes in primary checkouts; use linked worktrees |
 
-On other harnesses, read the pending attention view at the start of coordinator work.
+On other harnesses, read pending attention at the start of coordinator work. If the
+harness wakes on background command exit, see the ledger's
+[one-shot watch](open-items.md#one-shot-watch).
 
 A lane host starts its tasks through developerlanes; the worker enrollment pins the
 harness, so add no client-side agent flag. There is no Herdr-specific or manual launch path.
