@@ -3,6 +3,13 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.29] - 2026-12-22
+
+- Overnight runs stop on terminal failures and keep their starting branch across midnight. `improve` runs npm checks from the detected project directory and distinguishes an empty review from an incomplete one. (#99)
+- Lane guidance uses `lane publish` under existing authority and includes issue text when workers can't read GitHub. Background review collection defaults to 10 minutes per batch without stopping the reviewers, and second-opinion and polish follow shared model fallback rules. Polish keeps unproven idiom rewrites report-only, overnight retries track the defect rather than the line number, and the README shows how to choose a published release tag. (#100)
+- `coordinator.py watch` can exit on the first actionable lane or ledger change with `--open-items-root` and `--exit-on-change`. The initial ledger snapshot doesn't trigger an exit, and streaming remains the default. (#101)
+- Coordinators read reports through `lane report` and record only facts they act on. PR and issue drafts stay in session scratch, and records link to published text instead of copying it. Prompt drafts stay available until task closure, when existing cleanup rules apply. Owner squash merges use an inline command pinned to the PR head. (#102)
+
 ## [0.3.28] - 2026-12-19
 
 - Coordinators name the maintainer and tracking location when a gap belongs to another tool. Skipped checks stay open until the skill puts the check where the mistake happens or a tooling hand-off has an owner and tracking link. Retired rows record the disposition, evidence, and next step. Lane drafts are rewritten before exact-text approval, and coordinators don't resend when delivery is uncertain. (#90)
