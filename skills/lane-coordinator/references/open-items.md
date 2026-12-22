@@ -50,8 +50,26 @@ In ledger mode, use `--open-items` on morning, end-of-day and weekly commands so
 require the file. Add `--open-items-root "$root"` to the existing `watch --by "$coord"`
 command, rather than starting another listener. This checks PR rows every 15 minutes
 while the stream runs and sources can be read. Restart the existing watch as usual after
-reboot. If the harness can't use the stream, run `open-items` on each wake yourself.
-Don't claim the interval while offline or without the running stream.
+reboot. Don't claim the interval while offline or without a running watch.
+
+### One-shot watch
+
+If the harness wakes when a background command exits rather than on output, use
+`watch --by "$coord" --open-items-root "$root" --exit-on-change` instead. It still
+polls every 15 minutes, even if there are no PR rows. An unavailable PR read isn't
+itself a confirmed change.
+
+- Exit `0`: an actionable lane change (cursor saved), a saved row edit, or a confirmed
+  PR observation changed. Run the full `open-items` view and re-arm one watcher.
+- Nonzero with `watch stopped after …`: the watch reached its time limit, not a
+  change. Re-arm if you still need coverage.
+- Other nonzero exits: check the diagnostic, for example a failed ledger scan, lane
+  wait, or cursor write. Fix the problem before re-arming; don't loop on failure.
+
+Startup prints a fresh ledger baseline without waking on it. Ledger changes between
+watchers aren't replayed; the new baseline shows current state. The lane cursor is
+separate and reused if still valid. If the harness can't wake on either output or exit,
+use a supported lane wake and run `open-items` yourself; ledger-only changes won't wake it.
 
 ## Pilot before switching
 

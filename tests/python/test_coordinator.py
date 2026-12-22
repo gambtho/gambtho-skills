@@ -1280,6 +1280,15 @@ sys.exit(response.get('exit', 0))
         self.assertEqual(cursor_path.read_text(), 'baseline\n')
         self.assertEqual(len(calls), 1)
 
+    def test_exit_on_change_flag_requires_ledger_mode(self):
+        args = ['watch', '--by', 'sample-coord', '--exit-on-change']
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('--exit-on-change requires --open-items-root', result.stderr)
+        result = self.run_script(*args, '--open-items-root', str(self.tmp))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('OPEN-ITEMS.json: unknown', result.stdout)
+
     def test_max_hours_rejects_non_finite_values(self):
         for value in ('nan', '1e307'):
             result = self.run_script('watch', '--by', 'sample-coord', '--max-hours', value)

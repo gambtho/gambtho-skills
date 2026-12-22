@@ -56,7 +56,10 @@ Before a PR exists, perform this review phase and local verification only; do no
    Use the project's COORDINATION.md to identify internal repos; otherwise treat
    the repo as external. Flag excess size (don't silently ship); suggest a split
    along ownership boundaries.
-4. **Body.** Load [pr-text](../pr-text/SKILL.md) when writing PR bodies, review comments/replies and issues. Stacked PRs say "stacked on #N — review after it lands" and stay draft until the parent merges.
+4. **Body.** Load [pr-text](../pr-text/SKILL.md) when writing PR bodies, review comments/replies and issues.
+   Write PR bodies and issue drafts in private session scratch, not the coordinator folder; link to
+   the published text on GitHub instead of saving a copy. Stacked PRs say "stacked on #N — review after it lands"
+   and stay draft until the parent merges.
 
 ## Snapshot helper
 
@@ -94,7 +97,8 @@ blocker). No empty commits or reassurance reruns.
 Bots installed, required by repository policy, active on this PR or unknown are in
 scope; missing config is not verified absence. Allow one bot review round after the
 final planned push. Fix verified changed-code findings; later outside-diff findings
-become follow-up issue drafts in the report, not commits. Report out-of-scope blockers.
+go in the report as follow-up issue candidates, not commits. Draft issue text in private
+session scratch. Report out-of-scope blockers.
 Correction pushes verify fixes/mandatory current-head reviews, not fresh optional
 rounds, waits or re-trigger budgets.
 
@@ -170,7 +174,7 @@ merge authority; refresh on head change.
 - Conflicts resolved; CI checks inspected and final status (including external/pending blockers and flake evidence).
 - Threads: bots replied/resolved; human threads with **drafted replies** (verbatim, one line each where possible) or posted ones if authorized; anything left open and why.
 - Bot opportunity: head, ready-for-review/new-head observation time, bot identity and completed/no-round-observed/skipped/rate-limited status, final thread-read time, bot review-body findings with dispositions, and mandatory blockers. Record any [independent fallback](#independent-review-fallback) separately from PR bot coverage.
-- Local verification commands run; review step (`$autoreview`/polish) run or why not.
+- Local verification commands run and any local review method used, or why it wasn't run.
 - Loaded profile paths and review evidence reused/run; feedback candidates and pending coordinator maintenance.
 - Each independent P1's disposition/verification and posted-record URL, or the human's exact draft and pending posting action.
 - Merge readiness and remaining human/external blockers.

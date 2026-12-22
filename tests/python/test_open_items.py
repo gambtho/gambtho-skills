@@ -291,6 +291,124 @@ class OpenItemsTests(unittest.TestCase):
             self.assertEqual(output.getvalue().count('PR left the merge queue'), 1)
             self.assertIn('last successful check', output.getvalue())
 
+    def run_one_shot(self, root, *, on_wait=None, max_hours=0.3):
+        now, waits = [0], []
+        output, stderr = io.StringIO(), io.StringIO()
+        cursor = root / 'cursor'
+
+        def run(command, **kwargs):
+            waits.append(command)
+            rows = on_wait(len(waits)) if on_wait else []
+            now[0] += kwargs['timeout']
+            return subprocess.CompletedProcess(command, 0, json.dumps(dict(cursor='next', rows=rows)), '')
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        args = types.SimpleNamespace(by='sample-coord', max_hours=max_hours,
+                                     open_items_root=root, exit_on_change=True)
+        with (mock.patch.dict(sys.modules, {'open_items': ledger}),
+              mock.patch.object(coordinator, 'watch_cursor_path', return_value=cursor)):
+            code = coordinator.run_watch(args, clock=lambda: now[0], sleep=sleep, run=run,
+                                         stdout=output, stderr=stderr)
+        return code, output.getvalue(), stderr.getvalue(), waits
+
+    def test_one_shot_ledger_edit_wakes_but_rearming_on_same_row_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / 'OPEN-ITEMS.json'
+            manual = item('manual', 'owner', {'key': 'trial', 'wait': 'try', 'evidence': 'test result'})
+            path.write_bytes(document(manual, version=2))
+
+            def edit(count):
+                if count == 1:
+                    path.write_bytes(document({**manual, 'action': 'repeat the trial'}, version=2))
+                return []
+
+            code, output, _, waits = self.run_one_shot(root, on_wait=edit)
+            self.assertEqual(code, 0, output)
+            self.assertIn('next: owner: check evidence', output)
+            self.assertIn('ledger changed', output)
+            self.assertTrue(waits)
+
+            code, output, _, waits = self.run_one_shot(root)
+            self.assertEqual(code, 1)
+            self.assertIn('next: owner: repeat the trial', output)
+            self.assertIn('watch stopped', output)
+            self.assertNotIn('ledger changed', output)
+            self.assertEqual(waits[0][6], 'next')  # persisted lane cursor on re-arm
+
+    def test_one_shot_pr_read_failure_alone_does_not_wake(self):
+        for changed in (True, False):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                (root / 'OPEN-ITEMS.json').write_bytes(document(item('pr')))
+                queued = dict(state='OPEN', headRefOid=PR['head'], isInMergeQueue=True)
+                after = {**queued, 'state': 'MERGED', 'isInMergeQueue': False} if changed else queued
+                reads = [queued, ledger.asks.ReadError('offline'), after]
+                with mock.patch.object(ledger.asks, 'live_pr', side_effect=reads) as read:
+                    code, output, _, _ = self.run_one_shot(root, max_hours=0.6)
+                self.assertEqual(read.call_count, 3)
+                self.assertEqual(code, 0 if changed else 1)
+                self.assertIn('pr: unknown', output)
+                self.assertEqual('ledger changed' in output, changed)
+
+    def test_one_shot_cannot_wake_on_ledger_read_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / 'OPEN-ITEMS.json'
+            code, output, _, waits = self.run_one_shot(root)
+            self.assertEqual(code, 1)
+            self.assertIn('OPEN-ITEMS.json: unknown', output)
+            self.assertEqual(waits, [])
+            path.write_bytes(document())
+
+            def invalidate(count):
+                path.write_bytes(b'{')
+                return []
+
+            code, output, _, waits = self.run_one_shot(root, on_wait=invalidate)
+            self.assertEqual(code, 1)
+            self.assertTrue(waits)
+            self.assertIn('OPEN-ITEMS.json: unknown', output)
+            self.assertNotIn('ledger changed', output)
+
+    def test_one_shot_lane_wake_requires_saved_cursor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'OPEN-ITEMS.json').write_bytes(document())
+            cursor = root / 'cursor'
+            cursor.write_text('prior\n')
+
+            def lane_change(count):
+                self.assertEqual(count, 1)
+                return [dict(lane='example-7', state='done')]
+
+            with mock.patch.object(coordinator, 'write_watch_cursor', side_effect=OSError('write failed')):
+                code, _, stderr, _ = self.run_one_shot(root, on_wait=lane_change)
+            self.assertEqual(code, 1)
+            self.assertIn('cannot save watch cursor', stderr)
+            self.assertEqual(cursor.read_text(), 'prior\n')
+
+            code, output, _, waits = self.run_one_shot(root, on_wait=lane_change)
+            self.assertEqual(code, 0)
+            self.assertEqual(cursor.read_text(), 'next\n')
+            self.assertEqual(len(waits), 1)
+            self.assertIn('example-7 |  | done', output)
+
+    def test_one_shot_does_not_consume_lane_change_at_deadline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'OPEN-ITEMS.json').write_bytes(document())
+            cursor = root / 'cursor'
+            cursor.write_text('prior\n')
+            code, output, _, _ = self.run_one_shot(root, max_hours=1 / 3600,
+                                                  on_wait=lambda _: [dict(lane='example-7', state='done')])
+            self.assertEqual(code, 1)
+            self.assertIn('watch stopped', output)
+            self.assertNotIn('example-7', output)
+            self.assertEqual(cursor.read_text(), 'prior\n')
+
     def test_wake_just_before_tick_gets_one_full_pass_with_normal_budget(self):
         calls, _, output = self.watch_timing(initial_cursor=True, wake_at=899)
         self.assertEqual(calls, [(0, {'budget': 30}), (900, {'queue_only': False, 'budget': 30})])

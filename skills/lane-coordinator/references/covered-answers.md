@@ -5,7 +5,7 @@ it in full. Common cases are publishing within the repository's PR rules, contin
 within approved scope, fixing in-scope review findings and routine sandbox approvals.
 Check [the lane rules](lane-rules.md#reviews-delivery-and-reports) for exclusions. A
 mixed or unclear question goes to the human. A covered answer grants nothing new and
-is never a `tom-decision` or a reply to a tool dialog.
+is not a new owner decision or a reply to a tool dialog.
 
 - **Instruction:** Send an owner instruction with `lane instruct` naming the question
   and citing the grant or decision with its source. The citation closes the lane's wait;

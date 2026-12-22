@@ -88,13 +88,13 @@ When no named piece is left, ask once, naming the candidate pieces, and start no
 Before a long run, start approved independent pieces that fit the lane limit; [pilot and time-box the run](references/base-rules.md#pace-and-risk).
 Prompt prep isn't launch authority. New plans, merges, costs and live changes still need human approval.
 Use the installed bundled coordinator's `lane` start, recovery and input contract. Never send STATE,
-other lanes' context or credentials; a restart elsewhere reuses the same prompt file.
+other lanes' context or credentials. Follow [draft cleanup](references/base-rules.md#drafts-and-copies).
 
 ## Handling a report
 
-<a id="handle-a-lane-report"></a>Use the bundled skill for report retrieval, readiness,
-question cards, task closure and archive order. Save and check the report first. Close the lane in the same
-turn you read its final report, unless it has an open pull request or unpublished commits. Respect existing closure gates.
+<a id="handle-a-lane-report"></a>Read and check the report with `lane report <task>`; don't save a copy.
+Put only facts you act on (head, verdict, decisions, learnings) in STATE or the reply. The bundled skill owns
+report lifecycle, readiness, cards and closure. Close that turn unless a PR is open or commits are unpublished; respect closure gates.
 
 1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
    after closure before a try, its status remains `untried`. Record the pending try, owner and next try date separately.
@@ -124,7 +124,7 @@ or record the pending try, owner and date against it before removing the plan ro
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
 **Replace, don't add**: one home per fact. Keep waits in STATE unless [opted in](references/open-items.md#pilot-before-switching).
 Follow the bundled skill's task closure and archive procedure; do not treat closure as outcome acceptance.
-Keep STATE within its word budget and every decision still in force. Bulky-output deletion needs the human's exact approved list.
+Keep STATE within its word budget and every decision still in force. Never bulk-delete old files; deleting history needs the human's exact approved list.
 Pick-up test: state the goal, each outcome's status and the human's next decision from STATE and the full view if opted in.
 Durable facts go to [COORDINATION.md](references/coordination-template.md) and [PEOPLE.md](references/people-template.md);
 update the [fleet file](references/fleet-template.md) the same turn a host or fleet fact changes.
@@ -151,7 +151,7 @@ commit STATE and the other coordination changes; push only to a remote whose pus
 are confirmed private. Otherwise skip the push and say why.
 
 **Weekly:** re-try each outcome row or explain why stale; ask if decisions deferred over two weeks still hold; disk check and retirement audit; check STATE trimming, rule-file budgets and parked lanes without stop/resume lines.
-Review your Claude memory under [Retire topics](references/base-rules.md#retire-topics-not-just-old-rows): rewrite or delete stale entries,
+In Claude, review your Claude memory under [Retire topics](references/base-rules.md#retire-topics-not-just-old-rows): rewrite or delete stale entries,
 merge duplicates, confirm named files, flags and hosts exist; trim the index. Never edit another coordinator's memory.
 Run `coordinator.py weekly` (read-only: audit rows, friction ages, lane-review PR, drift, private-store freshness); fix your rows (escalate after two failing weeks), tidy cards, apply eligible bundled closures and merge or close the read lane-review PR.
 List duplicate, contradictory or superseded rules and additions since last intent check. Verify overlay examples with `lane help` on their host;

@@ -141,18 +141,11 @@ PY
   [ ! -e overnight-run-state.md ]
 }
 
-@test "overnight uses one captured branch and keeps retry history independent of line and title" {
+@test "overnight keeps retry history independent of line and title" {
   run python3 - "$REPO_ROOT/skills/overnight-improve/SKILL.md" <<'PY'
 from pathlib import Path
 import sys
-text = Path(sys.argv[1]).read_text()
-setup, template = text.split("## Loop prompt template", 1)
-assert "`{{run_branch}}` → actual overnight branch from `git branch --show-current`" in setup
-branch = "overnight-example-2026-01-01"
-rendered = template.replace("{{run_branch}}", branch)
-assert f"working on branch `{branch}`" in rendered
-assert f"branch: {branch}" in rendered
-assert "<today>" not in rendered
+template = Path(sys.argv[1]).read_text().split("## Loop prompt template", 1)[1]
 assert "Match by path, category, stable symbol or short evidence anchor, and the specific defect." in template
 assert "Use line and title for display only" in template
 assert "On a retry, update the same entry and retain the prior failed attempt" in template

@@ -1,6 +1,6 @@
 ---
 name: fix-pr
-description: Analyze a PR's open comments and failing CI checks, then produce a detailed implementation plan to resolve all issues. Add --deep to also dispatch specialized agents for preemptive findings reviewers may have missed.
+description: Analyze a PR's open comments and failing CI checks, then produce a detailed implementation plan to resolve all issues. Add --deep to send specialized review roles to deep subagents for findings reviewers may have missed.
 argument-hint: "<PR URL or number> [--deep]"
 ---
 
@@ -35,7 +35,7 @@ Run: `gh auth status`
 
 Parse the arguments. There is a required PR identifier and an optional `--deep` flag (in any position):
 
-- **`--deep`** (optional): if present, set `DEEP_MODE=true` and remove the token before parsing the PR identifier. Without this flag, the plan reflects only what reviewers and CI flagged. With it, Phase 4c additionally dispatches specialized agents (silent-failure-hunter, code-reviewer, code-explorer, pr-test-analyzer) for preemptive findings.
+- **`--deep`** (optional): if present, set `DEEP_MODE=true` and remove the token before parsing the PR identifier. Without this flag, the plan reflects only what reviewers and CI flagged. With it, Phase 4c assigns the relevant review roles to `deep` subagents for preemptive findings.
 
 After stripping `--deep`, the remaining argument is the PR identifier:
 1. **A full URL**: `https://github.com/{OWNER}/{REPO}/pull/{NUMBER}` — extract OWNER, REPO, and NUMBER
@@ -311,7 +311,7 @@ For each agent, provide:
 - Context about what the PR is trying to accomplish
 
 **Important:**
-- Only dispatch agents relevant to the changes (e.g. skip silent-failure-hunter if there's no error handling code; skip pr-test-analyzer if the diff introduces no test files and no new untested functionality)
+- Only dispatch roles relevant to the changes (e.g. skip the silent failure hunter if there's no error handling code; skip the test analyzer if the diff introduces no test files and no new untested functionality)
 - Incorporate agent findings into the plan as additional issues (clearly marked as "Proactive — not flagged by reviewers") in the Detailed Plan section
 - If agents are unavailable or fail, proceed without them — agent findings are supplementary
 

@@ -726,6 +726,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
     recovering_cursor = False
     deadline = clock() + args.max_hours * 3600
     ledger = None
+    exit_on_change = getattr(args, 'exit_on_change', False)
     pending_wake = False
     tick = deadline
     if root := getattr(args, 'open_items_root', None):
@@ -733,7 +734,9 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
 
         ledger = Watch(root.expanduser(), stdout)
         tick = clock() + QUEUE_INTERVAL
-        ledger.poll(budget=min(LEDGER_PASS_SECONDS, deadline - clock()))
+        initial = ledger.poll(budget=min(LEDGER_PASS_SECONDS, deadline - clock()))
+        if exit_on_change and initial is None:
+            return 1
     failures = 0
     failure_causes = []
     while True:
@@ -745,8 +748,15 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
         if ledger is not None and moment >= tick:
             # Keep the clock anchored to startup, not the last lane wake.
             tick += (int((moment - tick) // QUEUE_INTERVAL) + 1) * QUEUE_INTERVAL
-            ledger.poll(queue_only=not pending_wake or left < LEDGER_PASS_SECONDS,
-                        budget=min(LEDGER_PASS_SECONDS, left))
+            changed = ledger.poll(queue_only=not pending_wake or left < LEDGER_PASS_SECONDS,
+                                  budget=min(LEDGER_PASS_SECONDS, left))
+            if exit_on_change:
+                if changed is None:
+                    return 1
+                if changed and clock() < deadline:
+                    print('Open-items ledger changed; run `coordinator.py open-items` for the full view.',
+                          file=stdout, flush=True)
+                    return 0
             pending_wake = False
             continue
         grace = WATCH_SUBPROCESS_GRACE_SECONDS if first else WATCH_RETRY_SECONDS
@@ -833,12 +843,14 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
             continue
         failures = 0
         failure_causes.clear()
+        if exit_on_change and clock() >= deadline:
+            continue
         if lines:
             try:
                 for line in lines:
                     print(line, file=stdout)
                 stdout.flush()
-                if ledger is not None:
+                if ledger is not None and not exit_on_change:
                     moment = clock()
                     if tick - moment < LEDGER_PASS_SECONDS:
                         # Run one full pass at the tick, not a starved pass now.
@@ -849,7 +861,7 @@ def run_watch(args, *, clock=time.monotonic, sleep=time.sleep, run=subprocess.ru
                 return 1
         if not save_watch_cursor(cursor_path, next_cursor, stderr):
             return 1
-        if lines and ledger is None:
+        if lines and (ledger is None or exit_on_change):
             return 0
         cursor, first, recovering_cursor = next_cursor, False, False
         if ledger is not None and timeout == 0 and not lines and window < WATCH_RETRY_SECONDS + 1:
@@ -1275,6 +1287,8 @@ def main(argv: list[str] | None = None) -> int:
     watch.add_argument('--by', required=True, help='only watch tasks started with this coordinator name')
     watch.add_argument('--open-items-root', type=pathlib.Path,
                        help='pilot: stream wake and ledger changes; check PR rows every 15 minutes')
+    watch.add_argument('--exit-on-change', action='store_true',
+                       help='exit after the first lane or ledger change instead of streaming')
     watch.add_argument('--max-hours', type=float, default=WATCH_DEFAULT_HOURS,
                        help=f'maximum watch duration (default: {WATCH_DEFAULT_HOURS})')
 
@@ -1338,6 +1352,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == 'watch':
         if not math.isfinite(args.max_hours * 3600) or args.max_hours <= 0:
             parser.error('--max-hours must be a finite positive number')
+        if args.exit_on_change and args.open_items_root is None:
+            parser.error('--exit-on-change requires --open-items-root')
         return run_watch(args)
     if args.command == 'open-items':
         import open_items
