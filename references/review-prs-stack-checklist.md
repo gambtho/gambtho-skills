@@ -3,7 +3,7 @@
 Read this once during Phase 2 (project stack detection). Use the **Detection** column to figure out what's in the project, then assemble the review checklist by including only the sections matching what you detected.
 
 The checklist has two layers:
-1. **Universal items** (always include) — listed at the bottom.
+1. **Universal items** (always include) — in "Universal review checklist" below.
 2. **Stack-specific items** — include only what applies.
 
 ## Stack detection table

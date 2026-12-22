@@ -95,7 +95,7 @@ You are running one iteration of an autonomous overnight improvement loop. The s
 
 == OPERATING RULES (pre-authorized for this loop only) ==
 
-- You are working on branch `{{branch_prefix}}-<today>`. Verify with `git branch --show-current` first. If you are on any other branch, output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` immediately — DO NOT switch branches autonomously.
+- You are working on branch `{{branch_prefix}}-<today>`. Verify with `git branch --show-current` first. If you are on any other branch, output both `<promise>NO_FINDINGS_WORTH_FIXING</promise>` and `<promise>COMPLETE</promise>` immediately — DO NOT switch branches autonomously.
 - For rollback only, you MAY run `git reset --hard HEAD && git clean -fd -e '/.pi/overnight-run-state.md' -e '/.pi/overnight-config.yaml'` from the root of the verified, dedicated overnight worktree. The explicit exclusions protect untracked run state and config even if the ignore rules changed. Never use `git clean -x`.
 - Never stage the run state or an untracked overnight config. Before committing in either phase, use `git check-ignore` on each of those untracked files separately. If either is no longer ignored, treat it as a failed gate and roll back.
 - You may NOT: force-push, switch/merge/delete branches, run any `--no-verify` variant, touch any other branch.
@@ -196,15 +196,15 @@ For each round, append one line to `== Wrap-up ==` in the state file: `round <N>
 
 W5. Verify the PR reflects the latest state. Run `gh pr view "$PR" --json headRefOid -q .headRefOid` and confirm it matches `git rev-parse HEAD`. Log a mismatch under `== Wrap-up ==`.
 
-W6. Output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` and stop.
+W6. Output both `<promise>NO_FINDINGS_WORTH_FIXING</promise>` and `<promise>COMPLETE</promise>` and stop.
 
 == COMPLETION PROMISE RULES ==
 
-Output `<promise>NO_FINDINGS_WORTH_FIXING</promise>` ONLY when at least one of:
+Output both `<promise>NO_FINDINGS_WORTH_FIXING</promise>` and `<promise>COMPLETE</promise>` ONLY when at least one of:
 - PHASE 2 wrap-up has finished (cleanly or with a logged failure).
 - You are on the wrong branch (safety check) — skip wrap-up in this case.
 
-Do NOT output the promise to escape the loop because "this is hard" or "I am stuck". The loop is designed to continue through failed attempts — that is what `failed-once`/`failed-twice` tracking is for.
+Do NOT output either promise to escape the loop because "this is hard" or "I am stuck". The loop is designed to continue through failed attempts — that is what `failed-once`/`failed-twice` tracking is for.
 
 == PROJECT-SPECIFIC DO NOTs ==
 

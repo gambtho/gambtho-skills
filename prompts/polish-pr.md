@@ -28,7 +28,7 @@ Bugs, security issues, over-engineering, naming, pattern-adherence, and anything
 
 ## Phase 0: Validate & parse the argument
 
-**Narration rule for this command**: keep the running narration minimal. Do not announce each Phase. The moments that warrant a one-line update are (a) right after Phase 0d when the PR is identified, (b) in Phase 1 if existing worktrees are left alone, and (c) right before Phase 4d when the push confirmation prompt is shown. Everything else speaks for itself via tool output.
+**Updates for this command**: give a one-line update (a) right after Phase 0d when the PR is identified, (b) in Phase 1 if existing worktrees are left alone, and (c) right before Phase 4d when the push confirmation prompt is shown. Phase changes need no update of their own.
 
 ### 0a: Require the argument
 

@@ -11,7 +11,7 @@ Read the project's AGENTS.md (its overlay), `<resolved package path>/skills/lane
 AGENTS.md and contribution guide, and any effort rules; use the shared workflow's
 prompt-hash checkpoints. Publication follows COORDINATION.md; otherwise draft exact text.
 Host: <chosen host>: <reason matched against the fleet file's roles; local if none matches>.
-The host's `Worker` is `lane`; start and steer it through developerlanes. There is no manual or Herdr-specific fallback.
+The host's `Worker` is `lane`; start and steer it through developerlanes. There is no manual fallback.
 Context: <why, in a few lines; issue/PR links; what other lanes own and which PRs to stay off>.
 In: <what the human will see or do in the human's current workflow, or infrastructure-only>.
 Out: <explicit exclusions>.

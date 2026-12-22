@@ -31,8 +31,8 @@ committed and remotely backed up separately, with the pending action. Don't clai
 push succeeded without checking it. If the store is not Git-backed, report local-only
 storage; do not initialize or configure a remote without separate authorization.
 
-This is not the old helper's lock, backup, CAS or pending-receipt protocol. Plain Git
-does not supply those guarantees; don't claim equivalent concurrent-writer protection.
+Plain Git provides no lock, backup, compare-and-swap or pending-receipt guarantees;
+don't claim concurrent-writer protection.
 Never commit credentials, sessions, raw logs or workflow artifacts. Private Git is not
 secret storage. Repository-tracked guidance and public posts still require their own
 authority. Summarize added/updated/retired items, source evidence and local/remote status.

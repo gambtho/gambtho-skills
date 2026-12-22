@@ -55,7 +55,7 @@ Pass the resulting file list as the scope for Phase 1 (run tests/lint scoped to 
 
 ## Step 1: Check for previous findings
 
-Read the memory file for this project (path varies per platform — see `references/platforms.md`). Note what was found last time so you can compare — which issues persist, which improved, which are new. If no previous findings exist, this is the first run.
+Read the memory file for this project (path in `references/platforms.md`). Note what was found last time so you can compare — which issues persist, which improved, which are new. If no previous findings exist, this is the first run.
 
 ## Step 2: Phase 1 — Quantitative Sweep
 
@@ -111,7 +111,7 @@ cd <web-dir> && npm test
 go mod tidy -diff 2>&1 || true
 
 # Check for known npm vulnerabilities
-cd web && npm audit --audit-level=moderate 2>&1 || true
+cd <web-dir> && npm audit --audit-level=moderate 2>&1 || true
 ```
 
 Capture any findings — unused modules or vulnerabilities are findings, not blockers.
@@ -139,31 +139,27 @@ Using Phase 1 data as a guide, do targeted code reading. Phase 1 points at *wher
 
 ### Parallelize with sub-agents (full and backend scope)
 
-Spawn 3 explore agents in parallel in a single message — see `references/platforms.md` for the per-platform tool name. For narrow scopes (single package, diff, frontend-only), run in the main context — sub-agents add overhead that isn't worth it for small reviews.
+Dispatch the three reviewers in parallel as described in `references/platforms.md`. For narrow scopes (single package, diff, frontend-only), run in the main context — sub-agents add overhead that isn't worth it for small reviews.
 
 ### Agent roles and targets
 
 - **Agent 1 — Semantic & architectural (the one that matters most)**: Categories 1, 3, 6. **Prime this agent** by having it read the project's architecture docs first (look for `docs/ARCHITECTURE.md`, `ARCHITECTURE.md` at repo root, or the architecture section of the project instructions) so it has a mental model of the intended layering before it looks for drift. **Target 3 findings by default**, up to 5 if all 5 would independently earn a top-10 slot. Returning 2 excellent findings beats 5 mixed ones; the orchestrator backfills Low-severity spots from other agents if needed.
-- **Agent 2 — Correctness & quality**: Categories 2, 4, 5, 9. **Target 3 findings**, up to 5 if warranted. **Prime this agent** by reading the language idiom rules that match the scope (the `code-simplifier` rule files — paths in `references/platforms.md`). If unavailable, proceed without — the agent's value is what linters miss regardless. **Don't re-surface findings that `make check`/`golangci-lint` already flagged.** **Evidence-verification rule**: before reporting anything as dead code or "unused export", grep for the identifier across the whole repo (including `cmd/`, `internal/`, and `*_test.go`) and confirm no callers exist. Coverage gaps for wiring code are expected — they are not evidence of dead code. Dead-code claims require grep evidence, not intuition.
+- **Agent 2 — Correctness & quality**: Categories 2, 4, 5, 9. **Target 3 findings**, up to 5 if warranted. **Prime this agent** by reading the language idiom rules that match the scope (the `polish-core/rules/` files; see `references/platforms.md`). If unavailable, proceed without — the agent's value is what linters miss regardless. **Don't re-surface findings that `make check`/`golangci-lint` already flagged.** **Evidence-verification rule**: before reporting anything as dead code or "unused export", grep for the identifier across the whole repo (including `cmd/`, `internal/`, and `*_test.go`) and confirm no callers exist. Coverage gaps for wiring code are expected — they are not evidence of dead code. Dead-code claims require grep evidence, not intuition.
 - **Agent 3 — Surface & dependencies**: Categories 7, 8, 10. **Target 2 findings, max 3** — this category often produces low-impact noise, so keep the budget tight. Return 0 if nothing warrants a top-10 slot.
 
 ### Structuring each agent's prompt
 
-**The strict output contract must be the FIRST block of the agent prompt — before role, before Phase 1 data, before anything else.** Observed failure mode: when the contract is buried mid-prompt or placed at the end, sub-agents ignore it and produce prose preambles ("Now I have enough data...", "Here are my findings...", "Based on my analysis..."). Putting it first, as the first thing the agent reads, fixes this.
+Order each agent prompt as 4 blocks, output format first:
 
-Order each agent prompt as 5 blocks:
-
-**Block 1 — Strict output contract (FIRST):**
+**Block 1 — Output format:**
 
 ```
-STRICT OUTPUT CONTRACT — read this before anything else:
-- Your response MUST begin with the literal characters `### #1:` — no prose preamble, no acknowledgement sentence, no "Now I have enough data", no "Here are my findings", no "Based on my analysis". The orchestrator discards everything before the first `###`.
-- Your response MUST end with the last finding's fields — no concluding summary, no "Let me know if you need more detail".
-- If nothing warrants a top-10 slot, your response is the single line `No findings worth top-10 consideration.` and nothing else.
-- Padding is a failure mode. Returning fewer findings than your target is valid and expected when the code doesn't warrant more — a two-finding return from Agent 1 tells the orchestrator something real.
+Your response is parsed. Start with the first finding (`### #1:`) and end with the last finding's fields; text before the first `###` is discarded.
+If nothing warrants a top-10 slot, return only the line `No findings worth top-10 consideration.`
+Returning fewer findings than your target is valid when the code does not warrant more.
 ```
 
-**Block 2 — Role, categories, and priming reads.** Inline the role bullet from above and the *category descriptions for that agent's owned categories only* — pull them from `references/categories.md` so the agent has the relevant subset without seeing the others. Include the priming reads (architecture docs for Agent 1, code-simplifier rules for Agent 2).
+**Block 2 — Role, categories, and priming reads.** Inline the role bullet from above and the *category descriptions for that agent's owned categories only* — pull them from `references/categories.md` so the agent has the relevant subset without seeing the others. Include the priming reads (architecture docs for Agent 1, language idiom rules for Agent 2).
 
 **Block 3 — Phase 1 data summary:**
 
@@ -181,11 +177,9 @@ Previous findings (from memory): <titles + status, so the agent can annotate new
 
 **Block 4 — Finding format** (the template from Step 4).
 
-**Block 5 — Kickoff sentence**, literally: `Now begin. First character of your response must be '#'.` This re-asserts the contract at the moment generation starts.
-
 ## Step 4: Synthesize and rank — up to 10
 
-From all Phase 1 and Phase 2 findings, select **up to 10** of the highest-impact items. Don't pad: if only 6 findings deserve a spot, return 6. If only 3, return 3. Seven sharp findings beats ten diluted ones — dilution trains the reader to ignore the list.
+From all Phase 1 and Phase 2 findings, select **up to 10** of the highest-impact items. Return fewer when fewer deserve a spot.
 
 ### Ranking logic
 
@@ -237,7 +231,7 @@ If there are previous findings from Step 1, note for each item whether it is **n
 
 ## Step 5: Save findings to memory and clean up
 
-Write the summary to the platform-appropriate memory location — see `references/platforms.md` for the path and any platform-specific size constraints. When updating an existing file, **preserve the metrics history table** — append a new row and keep the last 5 rows. For findings, update the status of resolved items (add the PR number if known) and add new items.
+Write the summary to the memory file named in `references/platforms.md`. When updating an existing file, **preserve the metrics history table** — append a new row and keep the last 5 rows. For findings, update the status of resolved items (add the PR number if known) and add new items.
 
 Memory file structure:
 

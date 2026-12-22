@@ -121,7 +121,7 @@ Perform call-chain analysis beyond simple reachability. For each category, searc
 - **Dead branches** — conditional branches where the condition is always true or always false based on surrounding code or control flow. **Action**: `auto-fix` at HIGH confidence.
 - **Orphaned abstractions** — interfaces, traits, or protocols implemented by exactly one type with no indication of testing or extension intent. **Action**: `report`.
 - **Stale feature flags** — feature flags that are always on or always off with no toggle path in the codebase. **Action**: `report`.
-- **Dead error handling** — catch/rescue blocks for error types that the called function never throws. Common after refactors where the error type changes but the handler remains. **Action**: `report` (complements silent-failure-hunter, which detects *missing* error handling).
+- **Dead error handling** — catch/rescue blocks for error types that the called function never throws. Common after refactors where the error type changes but the handler remains. **Action**: `report` (the silent-failure check covers *missing* error handling).
 - **Vestigial TODO/FIXME comments** — referencing closed issues, shipped features, or already-refactored code. If the TODO references an issue number, check if it's verifiable as closed. **Action**: `auto-fix` at HIGH confidence if verified closed, otherwise `report`.
 
 ## 3h: Structural Simplification

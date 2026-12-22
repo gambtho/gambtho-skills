@@ -35,7 +35,7 @@ Run: `gh auth status`
 
 Parse the arguments. There is a required PR identifier and an optional `--deep` flag (in any position):
 
-- **`--deep`** (optional): if present, set `DEEP_MODE=true` and remove the token before parsing the PR identifier. Without this flag, the plan reflects only what reviewers and CI flagged. With it, Phase 4c additionally dispatches specialized agents (silent-failure-hunter, code-reviewer, code-explorer, pr-test-analyzer) for preemptive findings.
+- **`--deep`** (optional): if present, set `DEEP_MODE=true` and remove the token before parsing the PR identifier. Without this flag, the plan reflects only what reviewers and CI flagged. With it, Phase 4c additionally dispatches the specialized review roles listed there for preemptive findings.
 
 After stripping `--deep`, the remaining argument is the PR identifier:
 1. **A full URL**: `https://github.com/{OWNER}/{REPO}/pull/{NUMBER}` — extract OWNER, REPO, and NUMBER
@@ -311,7 +311,7 @@ For each agent, provide:
 - Context about what the PR is trying to accomplish
 
 **Important:**
-- Only dispatch agents relevant to the changes (e.g. skip silent-failure-hunter if there's no error handling code; skip pr-test-analyzer if the diff introduces no test files and no new untested functionality)
+- Only dispatch roles relevant to the changes (e.g. skip the silent failure hunter if there's no error handling code; skip the test analyzer if the diff introduces no test files and no new untested functionality)
 - Record each returned agent ID, then poll each with `get_subagent_result({ agent_id, wait: false })`
 - Poll without blocking unrelated work; after the workflow's collection budget, mark unfinished reports late/incomplete and ignore later notifications rather than claiming the agent was stopped
 - Incorporate agent findings into the plan as additional issues (clearly marked as "Proactive — not flagged by reviewers") in the Detailed Plan section

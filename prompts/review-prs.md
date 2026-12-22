@@ -317,9 +317,9 @@ For each PR, provide the agent with:
 5. **The full review checklist**: Universal + Stack-Specific + Project Config items
 6. **Any relevant learnings** about this author or common issues
 7. **Size category and re-review flag**: so the agent knows whether to do a full review, summary, or focused delta review
-8. **File history** from Phase 1c (if available): for each changed file, the recent commit log and any prior review comments on that file from merged PRs. Instruct the agent: "If a prior review comment on a file is still relevant to the current diff (same area, same pattern), flag it as a recurring issue. If the recent commit log shows high churn on a file, note it as a stability concern."
+8. **File history** from Phase 4c step 6 (if available): for each changed file, the recent commit log and any prior review comments on that file from merged PRs. Instruct the agent: "If a prior review comment on a file is still relevant to the current diff (same area, same pattern), flag it as a recurring issue. If the recent commit log shows high churn on a file, note it as a stability concern."
 
-### Specialized Agent Augmentation (Medium/Large PRs only)
+### Specialized Agent Augmentation (Medium, Large and Very Large PRs)
 
 For PRs in the **Medium**, **Large**, or **Very Large** size categories, assign the primary review subagent the relevant specialist perspectives below. Do not ask a subagent to recursively dispatch more agents.
 
@@ -432,7 +432,7 @@ Use this structure:
 - **High-Confidence Issues**: {N}
 - **Top Issue Categories**: {ranked list of most common issue types}
 - **Size Distribution**: {N} Lockfile-only, {N} Small, {N} Medium, {N} Large, {N} Very Large
-- **Models Used**: {N} haiku, {N} sonnet
+- **Subagents Used**: {N} rush, {N} inspector, {N} deep
 
 ## Trend Comparison
 (if previous session data exists in learnings)
@@ -509,7 +509,7 @@ they are not individual guidance candidates.
 ## Session Log
 ### {date}
 - Reviewed {N} PRs: #{n1}, #{n2}, ...
-- Models used: {N} haiku, {N} sonnet
+- Subagents used: {N} rush, {N} inspector, {N} deep
 - Skipped: {N} (reasons)
 - New observations: {brief notes on anything new learned this session}
 - Trend vs last session: {any notable changes in issue rates}
