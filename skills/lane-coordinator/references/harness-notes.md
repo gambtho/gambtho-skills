@@ -20,7 +20,7 @@ harness wakes on background command exit, see the ledger's
 [one-shot watch](open-items.md#one-shot-watch).
 
 A lane host starts its tasks through developerlanes; the worker enrollment pins the
-harness, so add no client-side agent flag. There is no Herdr-specific or manual launch path.
+harness, so add no client-side agent flag. There is no manual launch path.
 
 Background reviewers are read-only helpers, not lanes: say so in their prompt (no edits,
 commits, pushes or posts) and spot-check what they find.
@@ -111,7 +111,7 @@ A nonzero exit is a blocker to report, not a reason to switch reviewers.
 
 - Write the report before saying ready.
 - Run long checks with output and exit-code files. Claude lanes foreground-poll background
-  checks/CI/reviews to prevent false Herdr idle/ready status. At lane-budget expiry,
+  checks/CI/reviews to prevent false idle/ready status. At lane-budget expiry,
   report pending work and park, not ready; retain stricter project wait rules. Otherwise
   never end with work running. Bound polls to ~9 minutes, not larger timeouts.
 - A lane that needs one more path (for example SSH config) gets it for that lane only.
