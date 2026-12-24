@@ -22,7 +22,6 @@ while [ -z "${LANES_COORDINATOR_PROFILE:-}" ]; do
             \~/*) profile=$HOME/${profile#\~/} ;;
         esac
         if [ -n "$profile" ] && [ -f "$profile" ]; then
-            export LANES_COORDINATOR_PROFILE="$profile"
             break
         fi
     fi
@@ -34,8 +33,13 @@ while :; do
     # Recheck after a restart: lane can be missing briefly during an upgrade.
     if help=$(lane wait --help 2>/dev/null); then
         printf '%s\n' "$help" | grep -Eq '^[[:space:]]+--follow([[:space:],=]|$)' || exit 0
+        # Probe with the session environment, not a profile we read from the file.
+        if run_child lane coordinator claude-wake --check >/dev/null 2>&1; then
+            printf '%s\n' 'Lanes wake is active here.'
+            exit 0
+        fi
         started=$(date +%s)
-        run_child lane wait --attention --follow
+        LANES_COORDINATOR_PROFILE="${LANES_COORDINATOR_PROFILE:-$profile}" run_child lane wait --attention --follow
         if [ "$(($(date +%s) - started))" -gt 600 ]; then
             backoff=5
         fi
