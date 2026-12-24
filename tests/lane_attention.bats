@@ -9,7 +9,12 @@ setup() {
   export FOLLOW_HELP='  --follow  Stream attention'
   stub_command lane '
 printf "%s\n" "$*" >> lane-calls
-if [[ "$*" == "wait --help" ]]; then
+if [[ "$*" == "coordinator claude-wake --check" ]]; then
+  printf "%s\n" "${LANES_COORDINATOR_PROFILE-unset}" > check-profile
+  echo "probe output"
+  echo "probe diagnostic" >&2
+  exit "${WAKE_STATUS:-1}"
+elif [[ "$*" == "wait --help" ]]; then
   printf "%s\n" "$FOLLOW_HELP"
 else
   printf "%s\n" "$*" "$LANES_COORDINATOR_PROFILE"
@@ -26,6 +31,25 @@ fi'
   [ "$output" = 'always' ]
 }
 
+@test "monitor steps aside without a reader when the Lanes wake is active" {
+  touch local.json
+  printf 'Coordinator profile: local.json\n' >COORDINATION.md
+  export WAKE_STATUS=0
+  run sh -c "$command"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'Lanes wake is active here.' ]
+  [ "$(<check-profile)" = unset ]
+  [ "$(<lane-calls)" = $'wait --help\ncoordinator claude-wake --check' ]
+}
+
+@test "monitor still follows when an older lane rejects the wake check" {
+  export WAKE_STATUS=2 LANES_COORDINATOR_PROFILE=local.json
+  run sh -c "$command"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'wait --attention --follow\nlocal.json' ]
+  [ "$(<lane-calls)" = $'wait --help\ncoordinator claude-wake --check\nwait --attention --follow' ]
+}
+
 @test "monitor reads a home-relative profile from the session folder" {
   mkdir -p "$HOME/attention"
   touch "$HOME/attention/my profile.json"
@@ -35,12 +59,14 @@ fi'
   [ "$output" = "$(printf 'wait --attention --follow\n%s' "$HOME/attention/my profile.json")" ]
 }
 
-@test "monitor preserves the environment override" {
+@test "monitor checks and follows the environment override when no wake matches" {
+  export WAKE_STATUS=1
   printf 'Coordinator profile: local.json\n' >COORDINATION.md
   touch local.json
   export LANES_COORDINATOR_PROFILE="$HOME/override.json"
   run sh -c "$command"
   [ "$status" -eq 0 ]
+  [ "$(<check-profile)" = "$LANES_COORDINATOR_PROFILE" ]
   [ "$output" = "$(printf 'wait --attention --follow\n%s' "$LANES_COORDINATOR_PROFILE")" ]
 }
 
@@ -102,6 +128,8 @@ printf "%s\n" "$*" >> delays
 if [[ "$*" == "wait --help" ]]; then
   [[ ! -e upgrading ]] || exit 127
   printf "%s\n" "$FOLLOW_HELP"
+elif [[ "$*" == "coordinator claude-wake --check" ]]; then
+  exit 1
 else
   [[ ! -e ran ]] || { printf "restarted\n"; exit 0; }
   : >ran
