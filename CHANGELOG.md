@@ -3,6 +3,10 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.30] - 2026-12-24
+
+- The Claude Code monitor steps aside when the bundled Lanes wake is active in the session folder, avoiding duplicate attention readers. (#104)
+
 ## [0.3.29] - 2026-12-22
 
 - Overnight runs stop on terminal failures and keep their starting branch across midnight. `improve` runs npm checks from the detected project directory and distinguishes an empty review from an incomplete one. (#99)
