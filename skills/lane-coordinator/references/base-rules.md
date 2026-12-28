@@ -131,6 +131,9 @@ in [lane-rules.md](lane-rules.md).
 
 - First open and read the linked design, or read the owner's request for Maintenance. Use the matching `Plan:` line in
   [lane-template.md](lane-template.md): `# Goal / # Scope / # Done when / # Report location`.
+- Before writing a prompt for work a person must do by hand (a checklist, re-check or form), find out why
+  the items are open. Read a few and what the person already supplied. If a strict label or
+  status rule keeps them open, propose fixing that rule; ask the person only for what's still unknown.
 - Each limit in a prompt says what it protects; resource names match the target host's
   naming rules. Stop rules name the failures that count, never "anything".
 - Refill only from named, unblocked **Plans in flight** pieces with recorded approval for
