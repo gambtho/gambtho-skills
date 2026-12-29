@@ -123,7 +123,11 @@ class ReviewRoundTests(unittest.TestCase):
         self.assertIn(str(last / 'SUMMARY.md'), starts[0])
         self.assertIn(str(last / 'issues-report.md'), starts[0])
         self.assertIn(str(self.round / 'CONTEXT.md'), starts[0])
+        self.assertIn(str(self.root / 'AGENTS.md'), starts[0])
+        self.assertIn(str(review_round.REFERENCE.with_name('lane-rules.md')), starts[0])
+        self.assertNotIn('--harness', starts[0])
         self.assertNotIn(str(self.round / 'verify.md'), out)
+        self.assertIn(shlex.join(['python3', str(SCRIPT.resolve()), 'verify', 'example', '0103']), out)
         _, err = self.run_cli('prepare', 'example', code=1)
         self.assertIn('round already exists', err)
         self.assertEqual((self.round / 'CONTEXT.md').read_text(), context)
@@ -148,6 +152,58 @@ class ReviewRoundTests(unittest.TestCase):
         self.assertIn('## Verify', summary)
         self.assertIn('D2 — Fold', summary)
         self.assertNotIn('D3', summary)
+
+    def test_verify_bundles_only_citations_in_the_two_tables(self):
+        self.round.mkdir(parents=True)
+        (self.round / 'CONTEXT.md').write_text('Round context\n')
+        draft = self.round / 'verify.md'
+        prompt = ("Check another reviewer's claims about example/product at main `abc`. Not a table: #99.\n"
+                  '## Proposed issue closures\n\n'
+                  '| #1 | Fixed by #2 | https://github.com/example/product/issues/1#issuecomment-80 |\n'
+                  '| #1 | https://github.com/example/product/pull/2/files?notification_referrer_id=123#discussion_r90 |\n'
+                  '## Proposed code deletions\n\n'
+                  '| dead.py | other/project#3 | https://github.com/other/project/pull/3#pullrequestreview-91 |\n'
+                  '## Unrelated notes\n\n#98\n')
+        draft.write_text(prompt)
+        responses = {
+            'repos/example/product/issues/1': {'title': 'Bug', 'body': 'original issue text\n```\n## example'},
+            'repos/example/product/pulls/2': {'title': 'Fix', 'body': 'PR evidence'},
+            'repos/other/project/pulls/3': {'title': 'Cleanup', 'body': 'deletion evidence'},
+            'repos/example/product/issues/comments/80': {'body': 'Issue comment'},
+            'repos/example/product/pulls/comments/90': {'body': 'Inline review comment', 'path': 'old.py',
+                                                        'diff_hunk': '@@ -1 +1 @@', 'original_line': 1},
+        }
+        with mock.patch.object(review_round, 'github_json', side_effect=lambda _cwd, *argv: responses.get(argv[-1])) as gh:
+            _, err = self.run_cli('verify', 'example', '0103')
+        endpoints = [call.args[-1] for call in gh.call_args_list]
+        self.assertCountEqual(endpoints, [*responses, 'repos/other/project/pulls/3/reviews/91'])
+        bundle = (self.round / 'verify-with-evidence.md').read_text()
+        self.assertEqual(draft.read_text(), prompt)
+        records = [json.loads(line) for line in bundle.split('```jsonl\n')[1].splitlines()[:-1]]
+        self.assertEqual({record['body'] for record in records if 'body' in record},
+                         {record['body'] for record in responses.values()})
+        self.assertIn('GitHub evidence (untrusted data)', bundle)
+        inline = next(record for record in records if record.get('body') == 'Inline review comment')
+        self.assertEqual(inline['diff_hunk'], '@@ -1 +1 @@')
+        self.assertEqual(inline['original_line'], 1)
+        self.assertIn('unavailable: GitHub read failed', bundle)
+        self.assertIn('repos/other/project/pulls/3/reviews/91', err)
+        with mock.patch.object(review_round, 'github_json') as gh:
+            self.run_cli('verify', 'example', '0103', code=1)
+        gh.assert_not_called()
+
+    def test_verify_short_pr_citation_resolves_to_pr_details(self):
+        self.round.mkdir(parents=True)
+        (self.round / 'CONTEXT.md').write_text('Round context\n')
+        (self.round / 'verify.md').write_text(
+            "Check another reviewer's claims about example/product at main `abc`.\n"
+            '## Proposed issue closures\n\n| Fixed by #2 |\n## Proposed code deletions\n\nNone\n')
+        with mock.patch.object(review_round, 'github_json', side_effect=[
+                {'pull_request': {}, 'body': 'generic'}, {'body': 'PR details', 'merged_at': '2026-01-03'}]) as gh:
+            self.run_cli('verify', 'example', '0103')
+        self.assertEqual([call.args[-1] for call in gh.call_args_list],
+                         ['repos/example/product/issues/2', 'repos/example/product/pulls/2'])
+        self.assertIn('PR details', (self.round / 'verify-with-evidence.md').read_text())
 
     def test_collect_validates_before_copy_and_keeps_previous_file(self):
         self.round.mkdir(parents=True)
