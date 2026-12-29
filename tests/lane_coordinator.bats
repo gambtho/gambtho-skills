@@ -1158,9 +1158,11 @@ for phrase in ("Stop for the human", "Only the coordinator writes STATE", "pre-a
                "do the fix, review, report; nothing else", "you repeat a stale belief twice",
                "Run the full local suite once before first publish", "fixes in new commits",
                "targeted local tests", "After two bot rounds", "existing merge gate",
-               "append-only", "only with `lane publish`", "No manual `git push` or `gh pr create`",
+               "append-only", "only with `lane publish`", "the starting coordinator runs `lane publish TASK --by ID`",
+               "on the controller, with `--dry-run` first", "it can't update a PR from another branch",
                "For public and private repos alike", "non-empty `private_words` list", "controller config.",
-               "with the human at enrollment", "Never put the words in the repo", "case-insensitive substring",
+               "with the human at enrollment", "Never put the words in the repo",
+               "Matching ignores case and uses whole words or phrases (`host-1` doesn't match `host-1040`)",
                "branch, PR title and body, added diff lines, commit messages, identities and paths",
                "security-concerns register", "one at a time",
                "- YYYY-MM-DD: what happened · what the human wanted · generic? (y/n)", "one skill PR a week",
@@ -1181,7 +1183,13 @@ for phrase in ("sends this file **as it is**", "never copies or rewrites it", "#
 closeout = flat(skill.parent / "pr-closeout/SKILL.md")
 for text in (base, rules, closeout):
     assert "only with `lane publish`" in text
-assert "no manual `git push` or `gh pr create`" in rules
+for text in (base, rules):
+    assert "unless the owner records permission for lanes to use plain `git push` and `gh pr create` in the project's own rules" in text
+for phrase in ("Pi lanes with the controller mailbox use `lane publish --request`",
+               "A Claude Code lane started on the controller commits its work",
+               "leaves a clean worktree, reports the PR title and body, and stops for its starting coordinator to publish",
+               "Review fixes use the same handoff without new PR text"):
+    assert phrase in rules, phrase
 assert "For standalone closeout, push only the PR branch" in closeout
 assert not (refs / "common-rules-template.md").exists(), "one source for lane rules"
 # Templates: the lanes prompt headings, a word budget and the STATE-archive.md archive.
