@@ -1188,7 +1188,9 @@ for text in (base, rules):
 for phrase in ("Pi lanes with the controller mailbox use `lane publish --request`",
                "A Claude Code lane started on the controller commits its work",
                "leaves a clean worktree, reports the PR title and body, and stops for its starting coordinator to publish",
-               "Review fixes use the same handoff without new PR text"):
+               "Review fixes use the same handoff without new PR text",
+               "If the prompt authorizes a step these rules assign to you",
+               "For publication, follow the [lane or coordinator path above](#worktrees-and-pull-requests)"):
     assert phrase in rules, phrase
 assert "For standalone closeout, push only the PR branch" in closeout
 assert not (refs / "common-rules-template.md").exists(), "one source for lane rules"

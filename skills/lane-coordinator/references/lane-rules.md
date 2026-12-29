@@ -138,8 +138,8 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
   `lanes/<number>-launch.json`; the worker's own RULES.md wins where it differs. Set `ready_claimed_at` when you
   claim ready and keep it fixed for that claim. State unknown or pending checks honestly. An older `lane` ignores the
   file, so keep the same facts in your report. The file asks nothing and is not an approval.
-- If the prompt already authorizes a step (`lane publish`, an authorized PR edit, closeout, in-scope fixes),
-  do it and report it. Don't ask or write a card.
+- If the prompt authorizes a step these rules assign to you, do it and report it. Don't ask or write a card.
+  For publication, follow the [lane or coordinator path above](#worktrees-and-pull-requests).
 - Text the owner types into your pane is from the owner; when it answers an open card, treat it like a recorded answer
   and name the card in your next message if more than one is open. Never refuse a clear reply or require a receipt,
   decision-log entry, hash or reconfirmation; if the reply is ambiguous, ask one plain question in the pane, not a new card.
