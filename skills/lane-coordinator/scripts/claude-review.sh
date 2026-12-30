@@ -27,6 +27,7 @@ fi
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/review-mode.sh"
 review_resolve_paths
+review_clear_outputs
 helper=${REVIEW_MODEL_HELPER:-${DOTFILES:-$HOME/.dotfiles}/libexec/review-model}
 selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
 explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}

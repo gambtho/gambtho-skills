@@ -26,8 +26,10 @@ fi
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/review-mode.sh"
 review_resolve_paths
+review_clear_outputs
 if ! mode=$(review_mode "$repo_root"); then
   echo "pi-review.sh: invalid trusted repository review mode" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 
@@ -65,6 +67,7 @@ selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
 explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
 if [[ -n "$selected_model" && "$selected_model" != github-copilot/* ]]; then
   echo "pi-review.sh: selected model must be a GitHub Copilot model" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 for candidate in "${models[@]}"; do
@@ -103,6 +106,7 @@ for candidate in "${models[@]}"; do
     --provider github-copilot --model "$model" --tools read,grep,find,ls \
     <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
 
+  parse_status=0
   result=$(review_with_error_classifier "$raw" "$model" <<'PY'
 import json, sys
 from pathlib import Path
@@ -149,7 +153,6 @@ if not body:
 print(json.dumps({"class":"success","body":body}))
 PY
   ) || parse_status=$?
-  parse_status=${parse_status:-0}
   if ((parse_status != 0)); then
     echo "pi-review.sh: malformed Pi output for $model" >>"$out.stderr"
     rm -f -- "$raw"

@@ -27,6 +27,7 @@ fi
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/review-mode.sh"
 review_resolve_paths
+review_clear_outputs
 helper=${REVIEW_MODEL_HELPER:-${DOTFILES:-$HOME/.dotfiles}/libexec/review-model}
 selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
 explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
@@ -142,7 +143,6 @@ fi
 if ((status == 127)) && [[ -s "$raw" ]]; then status=70; fi
 if ((status == 127)); then
   if [[ -n "$selected_model" && "$explicit_model" == 1 ]]; then
-    ((status == 75)) && status=70
     echo "$status" >"$out.exit"
     exit "$status"
   fi

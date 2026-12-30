@@ -631,3 +631,41 @@ PY
     "$REPO_ROOT/skills/second-opinion-core/SKILL.md"
   [ "$status" -eq 1 ]
 }
+
+@test "a failed rerun does not leave the earlier review, record or status behind" {
+  set_review_mode open-source
+  stub_command codex 'cat >/dev/null
+    if [ -e "$TEST_ROOT/codex-fails" ]; then
+      printf '\''%s\n'\'' '\''{"type":"turn.failed","error":{"message":"internal error"}}'\''
+      exit 1
+    fi
+    printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"first review"}}'\'' '\''{"type":"turn.completed","usage":{}}'\'''
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_ROOT/out.md")" = "first review" ]
+  [ -s "$TEST_ROOT/out.model" ]
+
+  : >"$TEST_ROOT/codex-fails"
+  DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$TEST_ROOT/out.exit")" = "$status" ]
+  run grep -F "first review" "$TEST_ROOT/out.md"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TEST_ROOT/out.model" ]
+}
+
+@test "pi-review records its exit status when the selected model is not a Copilot model" {
+  stub_pi_review
+  printf '0\n' >"$TEST_ROOT/out.exit"
+  printf 'old review\n' >"$TEST_ROOT/out.md"
+  REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" REVIEW_MODEL_SELECTED_MODEL=other/model \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/pi-review.sh" claude "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 70 ]
+  [ "$(cat "$TEST_ROOT/out.exit")" = 70 ]
+  [ ! -e "$TEST_ROOT/out.md" ]
+}

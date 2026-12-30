@@ -84,8 +84,8 @@ enrollment instead of documenting or running a direct Codex task command here.
 
 **Unavailable-bot review fallback.** Resolve the script paths to this skill's `scripts/` before
 delivery. Run one only under the prompt's bot-unavailable rule. Each script writes
-`<out-prefix>.md`, `.model`, `.stderr` and `.exit`, exits with the review
-status, and follows the shared [review-model routing contract](../../../references/review-model-routing.md).
+`<out-prefix>.exit` and exits with the review status. `.model` exists only after a
+successful review; without it, `.md` is not a review. It follows the shared [review-model routing contract](../../../references/review-model-routing.md).
 The `.model` file contains the public-safe route/model/model_observed record.
 
 - Claude Code lanes: `bash <skill>/scripts/codex-review.sh <prompt-file> <out-prefix>`.

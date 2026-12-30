@@ -119,8 +119,10 @@ filters before trying the next candidate. Explicit model failures, permission or
 denials, cancellation, model mismatch and other unclassified failures are terminal.
 When wrappers select routes internally rather than running an exact route, they handle
 fallback themselves. In Microsoft/default mode they skip personal CLIs and call
-`pi-review.sh` directly. All three scripts create `<out-prefix>.md`, `.model`, `.stderr`,
-and `.exit`.
+`pi-review.sh` directly. Each script removes an earlier run's
+`<out-prefix>.md`, `.model` and `.exit` when it starts, then writes `.exit` with its status.
+`.model` exists only after a successful review; without it, `.md` is not a review
+(a failed Codex run leaves its raw output there).
 
 For manual Pi-role dispatch (rather than `pi-review.sh`), use the read-only named roles
 that resolve to the route model:

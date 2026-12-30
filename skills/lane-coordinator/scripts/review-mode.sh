@@ -18,6 +18,11 @@ review_resolve_paths() {
   }
 }
 
+# A failed run must not leave an earlier run's review, record or status behind.
+review_clear_outputs() {
+  rm -f -- "$out.md" "$out.model" "$out.exit"
+}
+
 review_in_repo() (
   cd -- "$repo_root" && exec "$@"
 )
