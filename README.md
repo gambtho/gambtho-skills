@@ -4,10 +4,10 @@ Skills and prompts for coding agents: reviewing pull requests, planning work,
 writing PR text, closing out a PR, and coordinating several agent "lanes" at once.
 It works as a Pi package and as a Claude Code plugin.
 
-- **Claude Code** gets all 15 skills, named `gambtho-skills:<skill>` (for
+- **Claude Code** gets all 14 skills, named `gambtho-skills:<skill>` (for
   example `/gambtho-skills:pr-closeout`; plain `/pr-closeout` also works when no
   other skill has that name).
-- **Pi** gets the same 15 skills plus 9 prompt templates (`/polish`, `/fix-pr`, …).
+- **Pi** gets the same 14 skills plus 9 prompt templates (`/polish`, `/fix-pr`, …).
   The prompts dispatch Pi's named subagents, so they are Pi-only.
 
 Each release is a Git tag. Choose a published `vX.Y.Z` tag from [Releases](https://github.com/gambtho/gambtho-skills/releases)
@@ -69,7 +69,6 @@ To uninstall without updating, run the Claude Code `uninstall` and marketplace
 - `cold-read` — advisory document-understanding check using a fresh reader without project context.
 - `implementation-plan` — evidence-based implementation planning.
 - `improve` — holistic codebase audit with ranked findings.
-- `jekyll-media-gallery` — Jekyll media-gallery workflow.
 - `lane-coordinator` — coordinate lanes across harnesses and maintain project state; `lane` commands follow the developerlanes bundled coordinator, and lanes start only on explicit request.
 - `overnight-improve` — iterative improvement loop using Pi Ralph tooling.
 - `pr-closeout` — drive a PR to merge-ready in any repo: conflicts, CI (with flake discipline), review threads (bots answered, human replies follow project authority), project review profiles, size check.

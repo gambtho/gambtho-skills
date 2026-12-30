@@ -41,7 +41,7 @@ run_validator() {
   run bash "$REPO_ROOT/scripts/validate" --verbose
   [ "$status" -eq 0 ]
   [[ "$output" == *"PASSED"* ]]
-  [[ "$output" == *"Skills:   15"* ]]
+  [[ "$output" == *"Skills:   14"* ]]
 }
 
 @test "real Pi manifest is an exhaustive inventory of skills" {
@@ -62,11 +62,6 @@ run_validator() {
   local version
   version=$(jq -r .version "$REPO_ROOT/package.json")
   [[ "$output" == *"OK:    one version: $version"* ]]
-}
-
-@test "Jekyll gallery skill frontmatter has a scalar description" {
-  run grep -n '^description:.*: ' "$REPO_ROOT/skills/jekyll-media-gallery/SKILL.md"
-  [ "$status" -eq 1 ]
 }
 
 @test "validator rejects a nonexistent declared Pi skill" {

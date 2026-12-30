@@ -18,7 +18,7 @@ tests/               # Bats (*.bats) and Python (tests/python) tests
 ```
 
 Skills: `adversarial-review`, `blindspot-pass`, `change-explainer`, `cli-ergonomics`,
-`cold-read`, `implementation-plan`, `improve`, `jekyll-media-gallery`,
+`cold-read`, `implementation-plan`, `improve`,
 `lane-coordinator`, `overnight-improve`, `polish-core`, `pr-closeout`, `pr-text`,
 `product-owner`, `second-opinion-core`.
 
