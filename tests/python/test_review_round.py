@@ -118,6 +118,8 @@ class ReviewRoundTests(unittest.TestCase):
             prompt = (self.round / f'{portion}.md').read_text()
             self.assertNotRegex(prompt, r'\{[A-Z_]+\}')
             self.assertIn(sha, prompt)
+            if portion in review_round.PRIMARY:
+                self.assertTrue(prompt.startswith('# Goal\nMaintenance:'), portion)
         starts = [shlex.split(line) for line in out.splitlines() if line.startswith('lane start')]
         self.assertEqual(len(starts), 6)
         self.assertIn(str(last / 'SUMMARY.md'), starts[0])

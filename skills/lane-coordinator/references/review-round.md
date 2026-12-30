@@ -74,8 +74,10 @@ Rule and skill drift stay in Weekly. Design ideas that survive the round get the
    the verifier doesn't need GitHub access. Check the bundle against your data-sharing rules.
    Missing reads are listed in the bundle and on stderr; fix access or leave the affected row
    unverified. To rebuild the bundle after edits, move the old bundle aside first.
-   From the product checkout, pass `verify-with-evidence.md` to `scripts/codex-review.sh`
-   with a private output prefix. Confirm the resolved reviewer is from a different family.
+   Keep the product checkout as the working directory. Run
+   `bash "<skill>/scripts/codex-review.sh" "<round-dir>/verify-with-evidence.md" "<private-output-prefix>"`,
+   where `<skill>` is the installed lane-coordinator skill directory. Confirm the resolved
+   reviewer is from a different family.
    Don't send other private coordination files. Collect the verify report the same way.
 
 Keep CONTEXT, the ledger, all prompts, reports and SUMMARY private. Omit hostnames,
@@ -166,7 +168,7 @@ mark any such finding NEW EVIDENCE. Lead the findings with `## Top 5` (up to fiv
 
 ```markdown
 # Goal
-Sort {REPO}'s open issues into close, fold, do now and keep.
+Maintenance: Sort {REPO}'s open issues into close, fold, do now and keep.
 
 # Scope
 {PREAMBLE}
@@ -189,7 +191,7 @@ This task's numbered report path.
 
 ```markdown
 # Goal
-Find where the next cohort loses time or gets stuck, from setup through a normal day.
+Maintenance: Find where the next cohort loses time or gets stuck, from setup through a normal day.
 
 # Scope
 {PREAMBLE}
@@ -210,7 +212,7 @@ This task's numbered report path.
 
 ```markdown
 # Goal
-Decide which user-visible features earn their place for today's users and the next cohort.
+Maintenance: Decide which user-visible features earn their place for today's users and the next cohort.
 
 # Scope
 {PREAMBLE}
@@ -229,7 +231,7 @@ This task's numbered report path.
 
 ```markdown
 # Goal
-Measure whether {PROJECT} got simpler and rank the biggest simplifications left. Baseline: {BASELINE}.
+Maintenance: Measure whether {PROJECT} got simpler and rank the biggest simplifications left. Baseline: {BASELINE}.
 
 # Scope
 {PREAMBLE}
@@ -251,7 +253,7 @@ This task's numbered report path.
 
 ```markdown
 # Goal
-Read one bounded area of {PROJECT} closely for bugs, special paths and structures that keep producing bugs.
+Maintenance: Read one bounded area of {PROJECT} closely for bugs, special paths and structures that keep producing bugs.
 
 # Scope
 {PREAMBLE}
@@ -271,7 +273,7 @@ This task's numbered report path.
 
 ```markdown
 # Goal
-Find where the owner was needed for something that wasn't a real decision, and the smallest fix for each.
+Maintenance: Find where the owner was needed for something that wasn't a real decision, and the smallest fix for each.
 
 # Scope
 {PREAMBLE}
