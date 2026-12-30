@@ -1187,9 +1187,9 @@ for text in (base, rules, closeout):
 for text in (base, rules):
     assert "unless the owner records permission for lanes to use plain `git push` and `gh pr create` in the project's own rules" in text
     assert "Those commands don't run Lanes' `private_words` check; project privacy rules still apply" in text
-for phrase in ("Pi lanes with the controller mailbox use `lane publish --request`",
+for phrase in ("Pi lanes with the controller mailbox use `lane publish --request` unless the project's own rules record that permission",
                "A Claude Code lane started on the controller without that permission commits its work",
-               "leaves a clean worktree, reports the PR title and body, and stops for its starting coordinator to publish",
+               "leaves a clean worktree, and reports the PR title and body. It stops for its starting coordinator to publish",
                "Review fixes use the same handoff without new PR text",
                "If the prompt authorizes a step these rules assign to you",
                "For publication, follow the [lane or coordinator path above](#worktrees-and-pull-requests)"):
