@@ -3,6 +3,11 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.31] - 2026-12-30
+
+- Claude Code lanes started on the controller hand PR publication and review-fix pushes back to the coordinator who started them, unless the project's rules explicitly allow direct publication. (#109)
+- The lane-coordinator skill adds `review round <project>`, a repeatable whole-project review. It prepares reviewer inputs without starting lanes, then collects reports and cited GitHub evidence for verification and summarizes findings for owner decisions. The weekly check flags a missing or stale review date without starting a round. (#110)
+
 ## [0.3.30] - 2026-12-24
 
 - The Claude Code monitor steps aside when the bundled Lanes wake is active in the session folder, avoiding duplicate attention readers. (#104)
