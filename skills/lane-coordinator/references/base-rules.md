@@ -174,12 +174,10 @@ in [lane-rules.md](lane-rules.md).
   Keep the same local file for restart while the task is open. After confirmed closure,
   delete that draft and any task-only private input files under the existing cleanup authority,
   once no other work needs them. Keep reusable templates, shared inputs and Lanes-owned records.
-- Read reports through `lane report <task>` rather than copying them to the project folder.
-  The bundled coordinator owns the report lifecycle; keep only facts you act on in STATE or the reply.
-- Write PR bodies and issue drafts in private session scratch, not the coordinator folder.
-  Link to published text on GitHub rather than storing a copy.
-- Never bulk-delete existing files. Deleting history requires the human's exact approved list;
-  this policy is not retroactive cleanup approval.
+- Read reports with `lane report <task>`; don't copy them. The bundled coordinator owns their lifecycle.
+  Keep only facts you act on in STATE or the reply.
+- Keep PR bodies and issue drafts in private session scratch, not the coordinator folder. Link to published text.
+- Never bulk-delete existing files. Deleting history requires the human's exact approved list; this policy doesn't grant it.
 
 ## Where things go
 
@@ -193,14 +191,16 @@ in [lane-rules.md](lane-rules.md).
 - Before filing a card or issue, check for the exact title over a plain list of all issues
   (never a search); after a create whose result is unknown, list again before retrying; to
   file more than five at once, show the list to the human first.
-- Keep a security-concerns register (`reports/SECURITY-CONCERNS.md`) from lanes' Security
-  concerns lines; review it weekly.
+- Review the security-concerns register (`reports/SECURITY-CONCERNS.md`) weekly; fill it from lanes' Security concerns lines.
 - Reader-facing documents go through `/cold-read` before any PR.
-- Publish task branches and PRs only with `lane publish`. No manual `git push` or `gh pr create`.
-- For public and private repos alike, keep a non-empty `private_words` list in the project's
-  controller config. Agree on it with the human at enrollment. Never put the words in the repo.
-- Prefer specific words over short ones. Matching is by case-insensitive substring in what the
-  push adds: branch, PR title and body, added diff lines, commit messages, identities and paths.
+- Publish task branches and PRs only with `lane publish` unless the owner records permission for lanes to use plain `git push` and `gh pr create`
+  in the project's own rules. Those commands don't run Lanes' `private_words` check; project privacy rules still apply.
+- If a Claude Code lane started on the controller lacks that permission, the starting coordinator runs `lane publish TASK --by ID`
+  on the controller, with `--dry-run` first. Lanes publishes only the lane's own branch; it can't update a PR from another branch.
+- For public and private repos alike, keep a non-empty `private_words` list in the project's controller config.
+  Agree on specific words with the human at enrollment. Never put the words in the repo.
+- For public targets, `lane publish` checks the branch, PR title and body, added diff lines, commit messages, identities and paths.
+  Matching ignores case and uses whole words or phrases (`host-1` doesn't match `host-1040`).
 - A repo with different owners gets its own authority columns in the overlay, including how
   pushes to others' branches are done.
 

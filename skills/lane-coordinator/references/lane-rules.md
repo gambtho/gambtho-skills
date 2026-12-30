@@ -86,20 +86,20 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
 
 ### Worktrees and pull requests
 
-- Never edit another lane's worktree. In your report's top lines, use `lane launch-base <lane> --json` for
-  `base.ref`, `base.commit` and `base.source`. Say `cached` or `missing` as shown. It reads the launch record
-  without fetching or checking upstream. Don't claim the base is current. Never fetch or merge to refresh it.
+- Never edit another lane's worktree. Report `base.ref`, `base.commit` and `base.source` up top from `lane launch-base <lane> --json`, including `cached` or `missing`.
+  This reads the launch record, not upstream. Don't claim it's current or fetch or merge to refresh it.
   The coordinator delivers new bases to open lanes through `lane`.
 - Lanes detect or record merge-queue status from policy; do not assume it. With a merge queue, stay queue-ready
   (green PR-head CI, no conflicts, threads answered); merge a delivered base only for a real conflict. Without a
   queue, a later overlapping PR merges the delivered base and passes CI on the combined head before merge.
 - Keep PRs small. Use `pr-closeout`; keep approval gates and reuse valid review evidence.
-- On an open PR, fix only findings that show the change going the wrong way on something it claims, or a regression it
-  causes anywhere; put the rest in a follow-up issue or your Notes for later. Report each push as a size change (files, lines added and removed).
-- For developerlanes tasks, publish branches and PRs only with `lane publish` under project authority;
-  no manual `git push` or `gh pr create`. Follow the [lean review-fix rules](base-rules.md#pace-and-risk).
-  Before publishing, run tests for the modules you changed, plus the repo's type check, lint and
-  `git diff --check`. CI green at the PR head is still required.
+- On an open PR, fix only findings that contradict a claim or show a regression; put the rest in a follow-up issue or Notes. Report each push's size (files, lines added and removed).
+- Publish developerlanes branches and PRs only with `lane publish` under project authority unless the owner records permission for lanes to use plain `git push` and `gh pr create`
+  in the project's own rules. Those commands don't run Lanes' `private_words` check; project privacy rules still apply.
+  Pi lanes with the controller mailbox use `lane publish --request` unless the project's own rules record that permission.
+  A Claude Code lane started on the controller without that permission commits its work, leaves a clean worktree, and reports the PR title and body.
+  It stops for its starting coordinator to publish. Review fixes use the same handoff without new PR text; follow the [lean review-fix rules](base-rules.md#pace-and-risk).
+  Before publishing, run tests for the modules you changed, the repo's type check, lint and `git diff --check`. CI green at the PR head is still required.
 - Load the `pr-text` skill when writing PR bodies, review comments/replies and issues.
 - PR publication, replies and other public text follow the authority table in COORDINATION.md. Without permission
   there, draft exact text for the human. Production/provider approvals are unchanged.
@@ -138,8 +138,8 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
   `lanes/<number>-launch.json`; the worker's own RULES.md wins where it differs. Set `ready_claimed_at` when you
   claim ready and keep it fixed for that claim. State unknown or pending checks honestly. An older `lane` ignores the
   file, so keep the same facts in your report. The file asks nothing and is not an approval.
-- If the prompt already authorizes a step (`lane publish`, an authorized PR edit, closeout, in-scope fixes),
-  do it and report it. Don't ask or write a card.
+- If the prompt authorizes a step these rules assign to you, do it and report it. Don't ask or write a card.
+  For publication, follow the [lane or coordinator path above](#worktrees-and-pull-requests).
 - Text the owner types into your pane is from the owner; when it answers an open card, treat it like a recorded answer
   and name the card in your next message if more than one is open. Never refuse a clear reply or require a receipt,
   decision-log entry, hash or reconfirmation; if the reply is ambiguous, ask one plain question in the pane, not a new card.
