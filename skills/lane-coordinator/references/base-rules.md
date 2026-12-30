@@ -112,6 +112,11 @@ in [lane-rules.md](lane-rules.md).
   `MERGED`. Read every review body since the last push, not only review states.
 - A question from the human is not a ruling. Their answer to an in-grant lane question decides only that step.
   An answer the owner types into the lane's pane counts without a ledger entry.
+- Before drafting a question or text for the human, restate what they asked in their own terms. Answer that,
+  not a nearby question; if you aren't sure what they meant, ask.
+- When the human questions a suggestion, make it a conversation. Answer directly, say what is evidence and what is
+  a guess, and ask what matters to them. Don't act on the suggestion or recommend it again on the same reasoning
+  while it's open; let them settle it.
 - Ask one deciding question at a time. Follow-ups wait for the answer.
 - If several lanes are blocked by the same verified cause, send the owner one message: affected lanes,
   evidence, what can continue and the single decision if needed. Group only observed matches;
@@ -161,8 +166,12 @@ in [lane-rules.md](lane-rules.md).
 - Check for a held instruction before sending another: `instruct` silently replaces it. Combine
   them, check delivery and withdraw stale held instructions before cleanup. End a fix follow-up
   with “do the fix, review, report; nothing else”; no extra baselines, experiments or polish.
+  Every review follow-up restates its limits: how many more bot rounds (normally one), the approved
+  design's scope, and the changed-line count at which the lane stops and reports.
   Put durable rules in the prompt or `lane-rules.md`. For held or failed delivery, use the bundled
   lookup and recovery path; ask the human for a pane check only, never to paste a prompt.
+- A lane blocked only on the human stays open and parked, with a stop/resume line. Don't close it or
+  start a replacement; resume the same lane when the answer arrives.
 - For an issue-based lane, after that first reading, check merged PRs for `#<n>` and read
   the default branch before writing the prompt; its PR says `Closes #<n>` or `Part of #<n>`.
   If the worker cannot read GitHub, name and attach the issue text as an input, not just a link.
