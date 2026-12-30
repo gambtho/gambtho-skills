@@ -94,10 +94,10 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
   queue, a later overlapping PR merges the delivered base and passes CI on the combined head before merge.
 - Keep PRs small. Use `pr-closeout`; keep approval gates and reuse valid review evidence.
 - On an open PR, fix only findings that contradict a claim or show a regression; put the rest in a follow-up issue or Notes. Report each push's size (files, lines added and removed).
-- Publish developerlanes branches and PRs only with `lane publish` under project authority unless the owner
-  records permission for lanes to use plain `git push` and `gh pr create` in the project's own rules.
-  Pi lanes with the controller mailbox use `lane publish --request`. A Claude Code lane started on the controller commits its work,
-  leaves a clean worktree, reports the PR title and body, and stops for its starting coordinator to publish.
+- Publish developerlanes branches and PRs only with `lane publish` under project authority unless the owner records permission for lanes to use plain `git push` and `gh pr create`
+  in the project's own rules. Those commands don't run Lanes' `private_words` check; project privacy rules still apply.
+  Pi lanes with the controller mailbox use `lane publish --request`. A Claude Code lane started on the controller without that permission
+  commits its work, leaves a clean worktree, reports the PR title and body, and stops for its starting coordinator to publish.
   Review fixes use the same handoff without new PR text. Follow the [lean review-fix rules](base-rules.md#pace-and-risk).
   Before publishing, run tests for the modules you changed, the repo's type check, lint and `git diff --check`. CI green at the PR head is still required.
 - Load the `pr-text` skill when writing PR bodies, review comments/replies and issues.

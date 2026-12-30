@@ -1158,12 +1158,13 @@ for phrase in ("Stop for the human", "Only the coordinator writes STATE", "pre-a
                "do the fix, review, report; nothing else", "you repeat a stale belief twice",
                "Run the full local suite once before first publish", "fixes in new commits",
                "targeted local tests", "After two bot rounds", "existing merge gate",
-               "append-only", "only with `lane publish`", "the starting coordinator runs `lane publish TASK --by ID`",
+               "append-only", "only with `lane publish`",
+               "If a Claude Code lane started on the controller lacks that permission, the starting coordinator runs `lane publish TASK --by ID`",
                "on the controller, with `--dry-run` first", "it can't update a PR from another branch",
                "For public and private repos alike", "non-empty `private_words` list", "controller config.",
                "with the human at enrollment", "Never put the words in the repo",
                "Matching ignores case and uses whole words or phrases (`host-1` doesn't match `host-1040`)",
-               "branch, PR title and body, added diff lines, commit messages, identities and paths",
+               "For public targets, `lane publish` checks the branch, PR title and body, added diff lines, commit messages, identities and paths",
                "security-concerns register", "one at a time",
                "- YYYY-MM-DD: what happened · what the human wanted · generic? (y/n)", "one skill PR a week",
                "citing the merged commit", "Fleet file: <path>", "Reading a lane you cannot see",
@@ -1185,8 +1186,9 @@ for text in (base, rules, closeout):
     assert "only with `lane publish`" in text
 for text in (base, rules):
     assert "unless the owner records permission for lanes to use plain `git push` and `gh pr create` in the project's own rules" in text
+    assert "Those commands don't run Lanes' `private_words` check; project privacy rules still apply" in text
 for phrase in ("Pi lanes with the controller mailbox use `lane publish --request`",
-               "A Claude Code lane started on the controller commits its work",
+               "A Claude Code lane started on the controller without that permission commits its work",
                "leaves a clean worktree, reports the PR title and body, and stops for its starting coordinator to publish",
                "Review fixes use the same handoff without new PR text",
                "If the prompt authorizes a step these rules assign to you",

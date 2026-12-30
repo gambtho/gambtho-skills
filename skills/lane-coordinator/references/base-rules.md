@@ -193,14 +193,14 @@ in [lane-rules.md](lane-rules.md).
   file more than five at once, show the list to the human first.
 - Review the security-concerns register (`reports/SECURITY-CONCERNS.md`) weekly; fill it from lanes' Security concerns lines.
 - Reader-facing documents go through `/cold-read` before any PR.
-- Publish task branches and PRs only with `lane publish` unless the owner records permission for lanes to
-  use plain `git push` and `gh pr create` in the project's own rules.
-- For Claude Code lanes started on the controller, the starting coordinator runs `lane publish TASK --by ID`
+- Publish task branches and PRs only with `lane publish` unless the owner records permission for lanes to use plain `git push` and `gh pr create`
+  in the project's own rules. Those commands don't run Lanes' `private_words` check; project privacy rules still apply.
+- If a Claude Code lane started on the controller lacks that permission, the starting coordinator runs `lane publish TASK --by ID`
   on the controller, with `--dry-run` first. Lanes publishes only the lane's own branch; it can't update a PR from another branch.
 - For public and private repos alike, keep a non-empty `private_words` list in the project's controller config.
   Agree on specific words with the human at enrollment. Never put the words in the repo.
-- Matching ignores case and uses whole words or phrases (`host-1` doesn't match `host-1040`). It checks the
-  branch, PR title and body, added diff lines, commit messages, identities and paths.
+- For public targets, `lane publish` checks the branch, PR title and body, added diff lines, commit messages, identities and paths.
+  Matching ignores case and uses whole words or phrases (`host-1` doesn't match `host-1040`).
 - A repo with different owners gets its own authority columns in the overlay, including how
   pushes to others' branches are done.
 
