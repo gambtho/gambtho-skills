@@ -28,15 +28,17 @@ Load and follow the `using-git-worktrees` skill. Read the configured prefix and 
 ```bash
 BRANCH_PREFIX=$(awk '/^branch_prefix:/ {print $2}' .pi/overnight-config.yaml)
 BRANCH="${BRANCH_PREFIX}-$(date +%Y-%m-%d)"
+BASE_BRANCH=$(awk '/^base_branch:/ {print $2}' .pi/overnight-config.yaml)
+BASE_BRANCH=${BASE_BRANCH:-main}
 # Choose the worktree path according to the using-git-worktrees skill.
-git worktree add -b "$BRANCH" <worktree-path> origin/main
+git worktree add -b "$BRANCH" <worktree-path> "origin/$BASE_BRANCH"
 ```
 
 Continue all remaining steps from `<worktree-path>`. Copy or create `.pi/overnight-config.yaml` there if it is intentionally untracked.
 
 ## 3. Seed the state file
 
-Verify `.pi/overnight-run-state.md` is untracked and ignored in the new worktree before writing it. If not, stop: rollback must leave the state intact. The same applies to any untracked config or logs the loop needs to keep.
+Verify `.pi/overnight-run-state.md` is untracked and ignored in the new worktree before writing it. If not, stop: rollback must leave the state intact. The same applies to any untracked config or logs the loop needs to keep. The review skill may write its own untracked files (the default `improve` skill writes `.pi/memory/`). Check they are ignored too; otherwise each rollback deletes them and the clean-tree check fails every iteration.
 
 ```bash
 mkdir -p .pi

@@ -29,7 +29,7 @@ The preflight covers:
 - Verifies permission-system YOLO is temporarily enabled and explicit denies remain active
 - Runs a representative gate and treats any prompt timeout or permission deny as blocked
 - Verifies the starting checkout is clean and fetches the remote base
-- Creates a linked worktree and overnight branch from `origin/main`
+- Creates a linked worktree and overnight branch from `origin/<base_branch>` (default `main`)
 - Seeds `.pi/overnight-run-state.md`
 - Runs each gate from `.pi/overnight-config.yaml` against baseline; any failure aborts
 
@@ -42,6 +42,7 @@ improve_skill: improve             # skill name to load each iteration
 max_iterations: 15                 # PHASE 2 fires when iteration counter hits this
 max_wrap_iterations: 3             # max PR review follow-up rounds in PHASE 2
 branch_prefix: overnight-improvements
+base_branch: main                  # optional; branch the run starts from and the PR targets
 gates:                             # ordered list; all must exit 0 to commit
   - name: <human label>
     command: <bash command, run from repo root>
@@ -59,6 +60,7 @@ Substitute:
 - `{{improve_skill}}` → value of `improve_skill` from config
 - `{{max_iterations}}` → value of `max_iterations` from config
 - `{{max_wrap_iterations}}` → value of `max_wrap_iterations` from config
+- `{{base_branch}}` → value of `base_branch` from config, or `main` when it is absent
 - `{{expected_branch}}` → the actual branch name captured from the dedicated worktree created by preflight
 - `{{gates_block}}` → for each gate, render `<name>: <command>` lines; the loop runs them sequentially and fails on the first non-zero exit
 - `{{do_nots_block}}` → render each do-not as a `- <text>` bullet
@@ -81,7 +83,7 @@ The loop stops when any of:
 
 On every terminal path, including safety stops, return to the parent workflow: open `/permission-system`, disable YOLO, verify the status reports YOLO off, and tell the user where to find:
 - `.pi/overnight-run-state.md` — the per-iteration log
-- `git log --oneline origin/main..HEAD` — what got committed
+- `git log --oneline origin/<base_branch>..HEAD` — what got committed
 - `gh pr view` — the PR if one was opened
 
 ---
@@ -100,7 +102,7 @@ You are running one iteration of an autonomous overnight improvement loop. Call 
 - Never stage the run state or an untracked overnight config. Before committing in either phase, use `git check-ignore` on each of those untracked files separately. If either is no longer ignored, treat it as a failed gate and roll back.
 - You may NOT: force-push, switch/merge/delete branches, run any `--no-verify` variant, touch any other branch.
 - During PHASE 2 (wrap-up) ONLY, you MAY `git push -u origin HEAD`, run `gh pr create`, and run additional `git push` commands for follow-up commits. These permissions do NOT apply during normal iteration work — only inside the wrap-up phase below.
-- You may run any read-only command (tests, lint, typecheck, build).
+- You may run the project's tests, lint, typecheck and build, and any read-only command.
 - Commits must use a clear subject `improve: <finding title>`. Do not hand-write a `Co-Authored-By` trailer.
 
 == STATE TRACKING ==
@@ -132,7 +134,7 @@ The frontmatter `iteration` counter tracks how many times this prompt has fired.
 
 0. Bump the iteration counter. Read `iteration` from the frontmatter, add 1, write it back. Note the new value — call it `N`. If the frontmatter is missing the field (older state file), add `iteration: 1`, `max_iterations: {{max_iterations}}`, and `max_wrap_iterations: {{max_wrap_iterations}}`.
 
-1. Load the named `{{improve_skill}}` skill with the `read` tool and follow it with no arguments (full codebase scope). Capture the top 10 findings. If the review reports incomplete coverage, log the failure under `== Wrap-up ==` and end the run without pushing; do not treat an incomplete review as an empty one.
+1. Load the named `{{improve_skill}}` skill with the `read` tool and follow it with no arguments (full codebase scope). Skip its interactive follow-up step; this loop is unattended. Capture the top 10 findings. If the review reports incomplete coverage, log the failure under `== Wrap-up ==` and end the run without pushing; do not treat an incomplete review as an empty one.
 
 2. Pick the highest-ranked finding not already marked `succeeded`, `failed-twice`, or `skipped-design` under the identity above. A `failed-once` finding may be retried. If none is eligible, jump to PHASE 2 (wrap-up) below — do not end the run yet.
 
@@ -162,7 +164,7 @@ If the wrong-branch safety check trips, skip wrap-up and end the run — never p
 
 Permissions for this phase only: `git push -u origin HEAD`, `gh pr create`, and follow-up `git push` are allowed. Force-push, branch switching, merging, and `--no-verify` remain forbidden.
 
-W1. Verify there is something to push. Run `git log --oneline origin/main..HEAD` — if zero commits, log `no commits, nothing to PR` under `== Wrap-up ==` in the state file and end the run.
+W1. Verify there is something to push. Run `git log --oneline origin/{{base_branch}}..HEAD` — if zero commits, log `no commits, nothing to PR` under `== Wrap-up ==` in the state file and end the run.
 
 W2. Push the branch:
 
@@ -170,13 +172,13 @@ git push -u origin HEAD
 
 If push fails, log the error under `== Wrap-up ==` and end the run.
 
-W3. Open or find the PR (target `main`, ready for review — not draft):
+W3. Open or find the PR (target `{{base_branch}}`, ready for review — not draft):
 
-gh pr create --base main --head "$(git branch --show-current)" \
+gh pr create --base {{base_branch}} --head "$(git branch --show-current)" \
   --title "improve: overnight loop $(date +%Y-%m-%d)" \
-  --body "Autonomous overnight improvement loop on $(date +%Y-%m-%d). Per-finding log: \`.pi/overnight-run-state.md\`. Commits: $(git log --oneline origin/main..HEAD). All commits passed the configured gates."
+  --body "Autonomous overnight improvement loop on $(date +%Y-%m-%d). Per-finding log: \`.pi/overnight-run-state.md\`. Commits: $(git log --oneline origin/{{base_branch}}..HEAD). All commits passed the configured gates."
 
-Get the PR number from the creation result, or use `gh pr view "{{expected_branch}}" --json number,headRefName,baseRefName` to verify an existing PR for this run's branch targeting `main`. If you cannot get a verified PR number, log the error under `== Wrap-up ==` and end the run. Do not proceed to W4 without it. Call the verified number `PR` and log `pr: #<PR>` under `== Wrap-up ==`.
+Get the PR number from the creation result, or use `gh pr view "{{expected_branch}}" --json number,headRefName,baseRefName` to verify an existing PR for this run's branch targeting `{{base_branch}}`. If you cannot get a verified PR number, log the error under `== Wrap-up ==` and end the run. Do not proceed to W4 without it. Call the verified number `PR` and log `pr: #<PR>` under `== Wrap-up ==`.
 
 W4. Address GitHub PR review findings. Use the repository's configured review bot, including the CodeRabbit GitHub app where installed. Loop up to `max_wrap_iterations` (read from state file frontmatter). Each round: wait up to 15 minutes for review of the *current HEAD*, then read review bodies and threads on GitHub using the read-only checks in the sibling `pr-closeout` skill. For a verified skip or rate limit, use its independent review fallback once. Never install tools or ask for a sign-in during wrap-up.
 
