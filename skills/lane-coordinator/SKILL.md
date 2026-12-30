@@ -131,10 +131,9 @@ update the [fleet file](references/fleet-template.md) the same turn a host or fl
 
 ## Routines
 
-`coordinate <project>`, `end of day <project>`, `weekly <project>`; with only one project
-folder (`~/<project>-local/`) the name is optional, and with several, ask. Commands and
-budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [shared checker](references/morning.md)),
-grant no authority, and a failed check is **unknown**, never clean.
+`coordinate <project>`, `end of day <project>`, `weekly <project>`, `review round <project>` ([process and prepare command](references/review-round.md)).
+With only one project folder (`~/<project>-local/`) the name is optional; with several, ask.
+Commands and budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [shared checker](references/morning.md)), grant no authority, and failed checks are **unknown**.
 
 **Coordinate:** keep the watch running and [catch stalls early](references/base-rules.md#writing-prompts-and-starting-lanes).
 Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.
@@ -151,8 +150,8 @@ commit STATE and the other coordination changes; push only to a remote whose pus
 are confirmed private. Otherwise skip the push and say why.
 
 **Weekly:** re-try each outcome row or explain why stale; ask if decisions deferred over two weeks still hold; disk check and retirement audit; check STATE trimming, rule-file budgets and parked lanes without stop/resume lines.
-In Claude, review your Claude memory under [Retire topics](references/base-rules.md#retire-topics-not-just-old-rows): rewrite or delete stale entries,
-merge duplicates, confirm named files, flags and hosts exist; trim the index. Never edit another coordinator's memory.
+Flag `review round <project>` if `Last review round:` is missing or over 7 days old; don't run it unasked.
+In Claude, [retire stale or duplicate memory](references/base-rules.md#retire-topics-not-just-old-rows), verify names, trim the index; never edit another coordinator's memory.
 Run `coordinator.py weekly` (read-only: audit rows, friction ages, lane-review PR, drift, private-store freshness); fix your rows (escalate after two failing weeks), tidy cards, apply eligible bundled closures and merge or close the read lane-review PR.
 List duplicate, contradictory or superseded rules and additions since last intent check. Verify overlay examples with `lane help` on their host;
 compare local scripts with installed skill and callers. Give the human one list (`file:line`, evidence, proposed edit/removal).

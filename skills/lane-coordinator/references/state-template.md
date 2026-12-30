@@ -5,6 +5,7 @@ and `AGENTS.md`; people: `PEOPLE.md`.
 Last updated: <date>. Last lane number used: **<prefix><n>** (use the project's configured lane prefix).
 Last end of day: <date time>.
 Last weekly pass: <date>.
+Last review round: <date>.
 Single writer: <coordinator session; other sessions leave notes at the project report path>.
 
 <!-- Writing it: re-read before replacing and refuse to overwrite a file changed since you
