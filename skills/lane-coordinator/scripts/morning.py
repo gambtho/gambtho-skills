@@ -567,20 +567,37 @@ def budget_counts(documents, prompts, *, state_words=None):
             for name, text in {**documents, **prompts}.items()]
 
 
+def historical_date(month_day, as_of):
+    annual = dt.date.fromisoformat(f'2000-{month_day}')
+    for year in range(as_of.year, 0, -1):
+        try:
+            candidate = annual.replace(year=year)
+        except ValueError:  # February 29 in a non-leap year
+            continue
+        if candidate <= as_of:
+            return candidate
+    return None
+
+
 def state_dates(state):
     header = re.search(r"Last updated:\s*(\d{4}-\d{2}-\d{2})", state)
+    try:
+        as_of = dt.date.fromisoformat(header[1]) if header else None
+    except ValueError:
+        as_of = None
     dates = []
     for line in state.splitlines():
         if not line.startswith("|"):
             continue
-        for match in re.finditer(r"(?<![\d-])(?:(20\d{2})-)?(\d{2}-\d{2})(?![\d-])", line):
-            year = match[1] or (header[1][:4] if header else None)
-            if year:
-                try:
-                    dates.append(dt.date.fromisoformat(f"{year}-{match[2]}").isoformat())
-                except ValueError:
-                    continue
-    return header[1] if header else "unknown", max(dates) if dates else "unknown"
+        for match in re.finditer(r"(?<![\d-])(?:(\d{4})-)?(\d{2}-\d{2})(?![\d-])", line):
+            try:
+                date = (dt.date.fromisoformat(match[0]) if match[1]
+                        else historical_date(match[2], as_of) if as_of else None)
+            except ValueError:
+                continue
+            if date is not None:
+                dates.append(date)
+    return header[1] if header else "unknown", max(dates).isoformat() if dates else "unknown"
 
 
 def utc_boundary(value):

@@ -43,6 +43,15 @@ are templates and do not count as real values),
 `--lane-review-repo`: a "lane review" PR open more than 7 days). Exit 1 means rows were
 found. `--previous` marks rows that were also in last week's JSON; those go to the human.
 
+Yearless dates use two rules:
+- An `until MM-DD` deadline uses the next occurrence, unless it fell within the past
+  30 days. That recent occurrence still shows as overdue.
+- An `MM-DD` in a STATE table row uses the most recent occurrence on or before the
+  `Last updated` date. Use `YYYY-MM-DD` for planned dates after that header.
+
+February 29 uses a leap year in the applicable direction. Dates written with a year
+keep that year; use one if a deadline should keep showing as overdue after 30 days.
+
 `asks.py` prints, for each PR, its state, `mergeable`, merge state, merge queue, head, review
 states and full bodies, plus any unresolved review-thread comments since the last push (the
 later of the head commit's date and its last force-push). Only an open, `MERGEABLE`, unqueued,

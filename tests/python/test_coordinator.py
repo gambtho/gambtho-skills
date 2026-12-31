@@ -381,11 +381,36 @@ class AuditTests(Base):
         self.assertEqual((code, doc['rows']), (0, []))
 
     def test_temporary_rule_dates_roll_over_the_year(self):
-        agents = self.dir / 'clean-local/AGENTS.md'
-        agents.write_text(agents.read_text() + '- Lanes stay small until 12-20.\n')
-        self.assertEqual(self.audit('clean-local')[0], 0, 'a December date judged in November is ahead')
-        code, doc = self.run_script('audit', '--root', 'clean-local', '--today', '2027-01-05', '--json').returncode, None
-        self.assertEqual(code, 1)
+        fleet = self.dir / 'date-fleet.md'
+        (self.dir / 'clean-local/reports/SKILL-FRICTION.md').unlink()
+        for today, deadline, overdue in (
+            ('2026-12-30', '01-15', None),
+            ('2027-01-02', '12-30', '2026-12-30'),
+            ('2027-01-18', '01-15', '2027-01-15'),
+            ('2027-03-01', '01-15', None),
+            ('2024-03-02', '02-29', '2024-02-29'),
+            ('2027-12-30', '02-29', None),
+            ('2026-12-30', '2026-01-15', '2026-01-15'),
+            ('2027-01-02', '2027-12-30', None),
+        ):
+            with self.subTest(today=today, deadline=deadline):
+                fleet.write_text(f'Lanes stay small until {deadline}.\n')
+                result = self.run_script('audit', '--root', 'clean-local', '--fleet', fleet.name,
+                                         '--today', today, '--json')
+                self.assertEqual(result.returncode, int(overdue is not None), result.stdout + result.stderr)
+                rows = json.loads(result.stdout)['rows']
+                if overdue is None:
+                    self.assertEqual(rows, [])
+                else:
+                    [row] = rows
+                    self.assertEqual(row['check'], 'temp-rule')
+                    self.assertIn(f'has passed ({overdue})', row['detail'])
+
+    def test_yearless_leap_day_resolves_to_the_next_leap_year(self):
+        coordinator = load_script(SCRIPT)
+        self.assertEqual(coordinator.deadline_date(None, '02', '29', dt.date(2099, 12, 30)),
+                         dt.date(2104, 2, 29))
+        self.assertIsNone(coordinator.deadline_date(None, '02', '30', dt.date(2027, 1, 2)))
 
     def test_fleet_temporary_rule_belongs_to_its_writer(self):
         code, doc = self.audit('clean-local', extra=('--today', '2026-12-20'))
