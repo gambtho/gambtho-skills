@@ -51,8 +51,11 @@ mandatory PR review still blocks.
 Split additions by kind:
 
 ```sh
-gh pr view <n> -R <repo> --json files --jq '[.files[]|{p:.path,a:.additions}]|{tests:(map(select(.p|test("_test\\.|\\.(test|spec)\\.|(^|/)tests?/|test_")))|map(.a)|add // 0),docs:(map(select(.p|test("\\.md$")))|map(.a)|add // 0),product:(map(select(.p|test("_test\\.|\\.(test|spec)\\.|(^|/)tests?/|test_|\\.md$")|not))|map(.a)|add // 0)}'
+gh pr view <n> -R <repo> --json files --jq '[.files[]|{p:.path,a:.additions}]|def sum(f):map(select(.p|f)|.a)|add // 0;def t:test("_test\\.|\\.(test|spec)\\.|(^|/)tests?/|(^|/)test_");def d:test("\\.md$");def g:test("(^|/)(package-lock\\.json|yarn\\.lock|pnpm-lock\\.yaml|go\\.sum|[^/]*\\.lock)$|(^|/)(dist|build|vendor)/|\\.pb\\.go$|\\.min\\.");{tests:sum(t and (g|not)),docs:sum(d and (g|not)),generated:sum(g),product:sum((t or d or g)|not)}'
 ```
+
+Lockfiles, vendored and built output count as `generated`, not product. The patterns are
+a first pass: check any path they misfile.
 
 Flag tests above ~1.5× product unless each test is a distinct safety invariant, and flag
 new scripts or tools outside the lane's goal.

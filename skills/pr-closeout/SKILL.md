@@ -90,11 +90,11 @@ It reports local branch/head, PR metadata, unresolved review threads (bodies omi
 
 ## Bounded waiting
 
-Poll active checks at sensible intervals while timestamps move. Stop on stable
+**CI.** Poll active checks at sensible intervals while timestamps move. Stop on stable
 pass/fail, external/human blockers only, or queued checks without logs (external
 blocker). No empty commits or reassurance reruns.
 
-Bots installed, required by repository policy, active on this PR or unknown are in
+**Which bots, and how many rounds.** Bots installed, required by repository policy, active on this PR or unknown are in
 scope; missing config is not verified absence. Allow one bot review round after the
 final planned push. Fix verified changed-code findings; later outside-diff findings
 go in the report as follow-up issue candidates, not commits. Draft issue text in private
@@ -102,20 +102,21 @@ session scratch. Report out-of-scope blockers.
 Correction pushes verify fixes/mandatory current-head reviews, not fresh optional
 rounds, waits or re-trigger budgets.
 
-Prefer completed current-head review; otherwise allow roughly ten minutes from the
+**How long.** Prefer completed current-head review; otherwise allow roughly ten minutes from the
 later of ready-for-review and first observation of the final planned review-relevant
 head, not draft creation. A head that only merges the base without changing the PR
 diff carries forward the prior round; name both heads. Use the current observation
 for an unknown start, not a guessed push time or PR `updatedAt`. Overlap CI; end early
 only when every in-scope bot has completed a current-head or valid carried-over round.
 
-Re-read threads even when CI is green and each bot's review bodies for the current,
+**Final read.** Re-read threads even when CI is green and each bot's review bodies for the current,
 any carried-over head and earlier finding-bearing heads, including pre-correction
 heads (`gh api --paginate repos/OWNER/REPO/pulls/N/reviews`: `commit_id`, `body`).
 Retain unresolved bot findings across heads until verified disposition; an empty
 later review or outdated thread is not resolution. Verify body findings like thread
 findings; report dispositions.
-Record heads, start/observation, bot identities, coverage (including correction heads),
+
+**Record and limits.** Record heads, start/observation, bot identities, coverage (including correction heads),
 final thread-read time and optional no-round-observed/skipped/rate-limited results;
 mandatory missing review remains a blocker. If the session cannot wait or be resumed,
 report head/start/remaining budget, not ready. Elapsed time is not completed review evidence.
@@ -151,21 +152,6 @@ coverage, and finding dispositions in the report. When authorized, record `revie
 independent review by a different model family (reason)` in the PR body for a completed review.
 Recheck the PR base and head after the review. Verify findings against the reviewed diff
 and distinguish the reviewed head from any later head. There is no automatic rerun after fixes. This fallback does not replace mandatory PR review.
-
-## Readiness record
-
-Write private `<report-stem>-readiness.json` beside each final ready/blocked report
-(otherwise `~/.pi/pr-closeout/OWNER/REPO/N/readiness.json`):
-
-```json
-{"repo":"OWNER/REPO","pr":123,"head":"SHA","ci":{"head":"SHA","conclusion":"success","evidence":["URL"]},"review_evidence":["report-or-receipt"],"unresolved_threads":0,"observed_at":"UTC-RFC3339","ready":true}
-```
-
-Use actual SHAs (`ci.head:null` if unknown), CI `success|failure|pending|unknown`,
-independent/bot review/disposition references, and `null` for unknown thread count.
-Unknown required CI/thread count, stale/missing required evidence or blockers means
-`ready:false`; optional bot timeouts alone do not. Observation, not CI attestation or
-merge authority; refresh on head change.
 
 ## Final report
 

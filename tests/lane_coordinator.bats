@@ -670,16 +670,19 @@ filters = re.findall(r"--json files --jq '([^']+)'", text)
 assert len(filters) == 1, filters
 # Each kind's additions are distinct bits, so a miscounted path changes the exact total.
 tests = ["tests/lane_coordinator.bats", "tests/python/pr_snapshot_stable.json", "test/run.sh",
-         "pkg/tests/run.py", "pkg/test/run.py", "src/app_test.go", "src/app.spec.ts"]
+         "pkg/tests/run.py", "pkg/test/run.py", "src/app_test.go", "src/app.spec.ts", "pkg/test_run.py"]
 docs = ["README.md", "docs/guide.md"]
-product = ["bin/dot-install", "latests/run.sh", "src/tests.py", "libexec/testsuite/run.sh"]
-paths = tests + docs + product
+product = ["bin/dot-install", "latests/run.sh", "src/tests.py", "libexec/testsuite/run.sh",
+           "src/latest_results.py"]
+generated = ["package-lock.json", "web/Cargo.lock", "vendor/lib/a.go", "go.sum"]
+paths = tests + docs + product + generated
 files = [{"path": path, "additions": 1 << bit} for bit, path in enumerate(paths)]
 def total(group):
     return sum(item["additions"] for item in files if item["path"] in group)
 result = subprocess.run(["jq", "-c", filters[0]], input=json.dumps({"files": files}),
                         capture_output=True, text=True, check=True)
 assert json.loads(result.stdout) == {"tests": total(tests), "docs": total(docs),
+                                     "generated": total(generated),
                                      "product": total(product)}, result.stdout
 PY
   [ "$status" -eq 0 ] || {
