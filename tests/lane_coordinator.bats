@@ -25,7 +25,8 @@ for title in ("Design, then plan", "Worktrees and pull requests", "Scope and evi
 for phrase in ("/second-opinion`", "/second-opinion --with-spec", "repo's PR review bot",
                "No pre-PR independent review", "special risk",
                "No timeout increases as a fix", "Never edit another lane's worktree",
-               "only after the previous one merges", "No secrets in files"):
+               "By default, wait for the previous PR to merge", "The project overlay may allow stacking",
+               "No secrets in files"):
     assert phrase in workflow, phrase
 assert "equivalent review" not in workflow
 assert "run `/adversarial-review`" not in workflow

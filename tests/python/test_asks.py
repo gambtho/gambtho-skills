@@ -42,6 +42,27 @@ class AsksTests(base.Base):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue(result.stdout.startswith('ASK example/project#7: open, MERGEABLE, merge state CLEAN'))
 
+    def test_pasted_urls_and_bare_default_repo(self):
+        self.respond_pr()
+        result = self.asks('https://github.com/example/project/pull/7/files?diff=split#discussion_r9',
+                           'https://github.com/example/project/pull/8/commits',
+                           'https://github.com/example/project/pull/9#pullrequestreview-1',
+                           'https://github.com/example/project/pull/10?diff=split',
+                           'example/project/pull/11', '#12', '--repo', 'example/project')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual([line.split(':')[0] for line in result.stdout.splitlines() if line.startswith('ASK ')],
+                         [f'ASK example/project#{n}' for n in range(7, 13)])
+
+    def test_invalid_pr_urls_do_not_query_github(self):
+        urls = [f'{host}/example/project/pull/7' for host in (
+            'https://github.com.evil.test', 'https://github.com@evil.test', 'https://other.test')]
+        urls += [f'https://github.com/example/project/{path}' for path in (
+            'issues/7', 'pull/7abc', 'pull/7/unknown', 'pull/7/files/extra', 'pull/0', 'pull/７')]
+        result = self.asks(*urls, '--repo', 'example/project')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(result.stdout.count('not a PR reference'), len(urls), result.stdout)
+        self.assertEqual(self.calls(), [])
+
     def test_not_askable_states(self):
         cases = [({'state': 'MERGED', 'mergedAt': '2026-11-28T09:00:00Z'}, 'merged 2026-11-28T09:00:00Z'),
                  ({'state': 'CLOSED'}, 'closed'),

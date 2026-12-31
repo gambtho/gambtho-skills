@@ -41,6 +41,37 @@ class StateParsingTests(unittest.TestCase):
                 refs = morning.parse_pr_refs(text)
                 self.assertEqual([(r["repo"], r["number"]) for r in refs], expected)
 
+    def test_pr_url_suffixes_do_not_become_separate_references(self):
+        url = 'https://github.com/example/project/pull/12/files?filter=core#13'
+        text = f'[diff]({url}), <https://github.com/upstream/repo/pull/34/commits#35> and #36.'
+        with patch.object(morning, 'REPOS', ('example/project',)):
+            refs = morning.parse_pr_refs(text, include_bare=True)
+        self.assertEqual([(r['repo'], r['number']) for r in refs],
+                         [('example/project', 12), ('upstream/repo', 34), ('example/project', 36)])
+        self.assertEqual(text[refs[0]['start']:refs[0]['end']], url)
+
+    def test_emphasized_pr_urls_keep_the_full_url_span(self):
+        bare_url = 'https://github.com/example/project/pull/12'
+        suffixed_url = bare_url + '/files?filter=core#discussion_r1_'
+        for marker in ('**', '_', ''):
+            for url in (bare_url, suffixed_url):
+                with self.subTest(marker=marker, url=url):
+                    text = f'Review:{marker}{url}{marker}.'
+                    [ref] = morning.parse_pr_refs(text)
+                    self.assertEqual((ref['repo'], ref['number']), ('example/project', 12))
+                    self.assertEqual(text[ref['start']:ref['end']], url)
+        self.assertEqual(morning.parse_pr_refs(bare_url + '**'), [])
+
+    def test_invalid_urls_do_not_match_prs_or_fragment_shorthand(self):
+        urls = [f'{host}/example/project/pull/12' for host in (
+            'https://github.com.evil.test', 'https://github.com@evil.test', 'nothttps://github.com',
+            'https://other.test/https://github.com')]
+        urls += [f'https://github.com/example/project/{path}' for path in (
+            'issues/12', 'pull/12abc', 'pull/12/unknown', 'pull/12/files/extra', 'pull/0', 'pull/１')]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(morning.parse_pr_refs(url + '?filter=core#13', include_bare=True), [])
+
     def test_issue_references_ignore_code_and_keep_url_repository(self):
         cases = [
             ("Closes #12; Refs #13; Part of #14; see #15",

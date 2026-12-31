@@ -4,6 +4,7 @@ import argparse
 import csv
 import datetime as dt
 import html
+import importlib.util
 import io
 import itertools
 import json
@@ -17,6 +18,13 @@ import tempfile
 import time
 import urllib.parse
 from typing import BinaryIO, cast
+
+# This script is also loaded by file path; find the sibling without relying on sys.path.
+_asks_spec = importlib.util.spec_from_file_location('lane_asks', pathlib.Path(__file__).with_name('asks.py'))
+assert _asks_spec is not None and _asks_spec.loader is not None
+_asks = importlib.util.module_from_spec(_asks_spec)
+_asks_spec.loader.exec_module(_asks)
+normalize_pr_url = _asks.normalize_pr_url
 
 # Configuration is entirely project-owned; these are format defaults only.
 REPOS = ()
@@ -379,26 +387,39 @@ def lane_pattern(legacy=True, *, lowercase=False):
 
 def parse_pr_refs(text, *, include_bare=False):
     """Qualified shorthand and GitHub PR URLs, plus bare asks when requested."""
-    pattern = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)"
+    # Consume other URLs too, so their paths and fragments cannot become shorthand refs.
+    pattern = re.compile(r"(?<![\w./@+-])(\*{1,3}|_{1,3})?([a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>\"'`()\[\]|]+)"
                          r"|\b([\w.-]+(?:/[\w.-]+)?)#(\d+)((?:/#\d+)*)"
                          r"|(?<![\w/#])#(\d+)\b")
     default_repo = REPOS[0] if len(REPOS) == 1 else None
     refs = []
     for lineno, line in enumerate(text.splitlines(), 1):
         for match in pattern.finditer(line):
-            url_repo, url_num, name, short_num, suffix, bare = match.groups()
-            if bare:
+            opening, url, name, short_num, suffix, bare = match.groups()
+            start, end = match.span()
+            if url:
+                token = url.rstrip('.,;:!?')  # punctuation outside a URL in prose
+                if opening:
+                    token = token.removesuffix(opening)
+                parsed = normalize_pr_url(token)
+                if parsed is None:
+                    continue
+                repo, number = parsed
+                alias, numbers = repo, [number]
+                start = match.start(2)
+                end = start + len(token)
+            elif bare:
                 if not include_bare:
                     continue
                 repo, alias, numbers = default_repo, '', [int(bare)]
             else:
-                repo = url_repo or (name if "/" in name else ALIASES.get(name))
-                alias = name or repo
-                numbers = [int(url_num or short_num)]
+                repo = name if "/" in name else ALIASES.get(name)
+                alias = name
+                numbers = [int(short_num)]
                 numbers += [int(n) for n in re.findall(r"#(\d+)", suffix or "")]
             for number in numbers:
                 refs.append(dict(repo=repo, number=number, alias=alias,
-                                 line=line, lineno=lineno, start=match.start(), end=match.end()))
+                                 line=line, lineno=lineno, start=start, end=end))
     return refs
 
 
@@ -533,11 +554,13 @@ WORD_BUDGETS = {"AGENTS": 900, "COORDINATION": 1500, "PEOPLE": 700, "STATE": 160
 PROMPT_WORD_BUDGET = 800
 
 
-def budget_counts(documents, prompts):
+def budget_counts(documents, prompts, *, state_words=None):
     # A project overlay may set a lower STATE budget in COORDINATION.md ("STATE budget: N words").
     lower = re.search(r"STATE budget:\s*([\d,]+)\s*words", documents.get("COORDINATION", ""))
     limits = dict(WORD_BUDGETS)
-    if lower:
+    if state_words is not None:
+        limits["STATE"] = state_words
+    elif lower:
         limits["STATE"] = min(limits["STATE"], int(lower[1].replace(",", "")))
     return [(name, len(text.split()), limits.get(name, PROMPT_WORD_BUDGET),
              len(text.split()) > limits.get(name, PROMPT_WORD_BUDGET))
@@ -1146,7 +1169,7 @@ def old_folders(state, now, budget):
     return folders
 
 
-def drift(client, state, now, me):
+def drift(client, state, now, me, *, state_words=None):
     """Compact receipt: every qualified reference remains visible, even offline."""
     checkout_text = checkout_observations(client)
     try:
@@ -1223,7 +1246,7 @@ def drift(client, state, now, me):
         matches = list((ROOT / "lanes").glob(f"{lane}-*.md"))
         if len(matches) == 1:
             prompts[lane] = read_local(str(matches[0].relative_to(ROOT)))
-    budgets = budget_counts(documents, prompts)
+    budgets = budget_counts(documents, prompts, state_words=state_words)
     budget_text = [f"{name}={count}/{limit}{'!' if over else ''}" for name, count, limit, over in budgets
                    if name in documents or over]
     try:
@@ -1247,7 +1270,7 @@ def drift(client, state, now, me):
               "## Dates", f"Header={header}; newest-row-date={newest}." +
               (" Flag: row date is newer (possibly planned work)." if header != "unknown" and newest != "unknown" and newest > header else ""),
               "## Budgets", " ".join(budget_text),
-              "Words/upper-limit; ! flags excess. STATE's budget is 1,600 words. Lane prompts shown only above 800 words.",
+              "Words/upper-limit; ! flags excess. Lane prompts shown only above 800 words.",
               "## Old folders", (f"{len(folders)} folders; {sum(s for _, s in folders) / 2**20:.1f} MiB; full list: STATE-DRIFT-folders.txt." if folders is not None else "unknown: folder coverage incomplete."),
               disk_text, "## Next actions", "Coordinator reconciles stale waits, heads and owners; checks unknown queries before treating this receipt as current. "
               "Budget flags invite archiving closed lanes to STATE-archive.md and trimming receipts, not deleting unresolved decisions. This check is advisory and does not edit STATE or its last-run stamp."]
@@ -1506,7 +1529,10 @@ def main(argv=None):
     parser.add_argument('--me', help='GitHub login: CLI > config > authenticated identity')
     parser.add_argument('--no-save', action='store_true', help='do not advance sweep stamp; --check still writes receipts')
     parser.add_argument('--check', action='store_true', help='write STATE-DRIFT.md and folder list; never advance activity stamp')
+    parser.add_argument('--state-words', type=int, help='override the STATE word budget for --check')
     args = parser.parse_args(argv)
+    if args.state_words is not None and args.state_words < 1:
+        parser.error('--state-words must be positive')
     try:
         configure(workspace_root(args.root))
         if args.me is not None and not re.fullmatch(r'[\w-]+', args.me):
@@ -1554,7 +1580,7 @@ def main(argv=None):
             me = None
     try:
         if args.check:
-            receipt, folders = drift(client, state, now, me)
+            receipt, folders = drift(client, state, now, me, state_words=args.state_words)
             print(receipt)
             try:
                 atomic_write(ROOT / 'STATE-DRIFT-folders.txt', folders)

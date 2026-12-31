@@ -27,8 +27,23 @@ LIVE_QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owne
     commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}
     reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}'''
 TIMEOUT = 30
-REF = re.compile(r'(?:https://github\.com/)?([\w.-]+)/([\w.-]+)(?:#|/pull/)(\d+)/?')
+REF = re.compile(r'([\w.-]+/[\w.-]+)#(\d+)/?')
 BARE = re.compile(r'#(\d+)')
+PR_URL = re.compile(
+    r'https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)/pull/([0-9]{1,10})'
+    r'(?:/(?:files|commits))?/?(?:\?[^\s\x00-\x1f\x7f#]*)?(?:#[^\s\x00-\x1f\x7f]*)?'
+)
+
+
+def normalize_pr_url(text: str) -> tuple[str, int] | None:
+    """Normalize a whole GitHub PR URL without interpreting its suffix."""
+    match = PR_URL.fullmatch(text)
+    if match:
+        repo, digits = match.groups()
+        number = int(digits)
+        if repo.split('/')[1] not in ('.', '..') and 0 < number <= 2**31 - 1:
+            return repo, number
+    return None
 
 
 class ReadError(Exception):
@@ -73,7 +88,10 @@ def parse_ref(text: str, default_repo: str | None) -> tuple[str, int]:
     text = text.strip()
     match = REF.fullmatch(text)
     if match:
-        return f'{match[1]}/{match[2]}', int(match[3])
+        return match[1], int(match[2])
+    url = normalize_pr_url('https://github.com/' + text if '://' not in text else text)
+    if url:
+        return url
     match = BARE.fullmatch(text)
     if match and default_repo:
         return default_repo, int(match[1])

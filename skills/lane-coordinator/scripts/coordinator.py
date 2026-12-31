@@ -67,7 +67,6 @@ WATCH_WAKE_STATES = frozenset(('ready', 'done', 'needs', 'question',
 INCOMPLETE = re.compile(r'^(?:#+ Failed queries\b|Activity unknown(?:\.$|:)|Activity coverage unknown\b|'
                         r'- Failed queries: [1-9])', re.M)
 LEGACY_ARCHIVE_TEXT = r'CLOSED-(?:\*|<month>|YYYY-MM|\d{4}-\d{2})\.md'
-LEGACY_ARCHIVE = re.compile(LEGACY_ARCHIVE_TEXT, re.I)
 ARCHIVE_VERBS = r'append|archive|copy|create|fold|migrate|move|put|save|store|write'
 LEGACY_ARCHIVE_WRITE = re.compile(
     rf'\b(?:{ARCHIVE_VERBS})\b(?:[^.;\n]{{0,120}}?\b(?:to|into|in)\s+|\s+)[`"]?'
@@ -315,7 +314,7 @@ def load_lane_prefix(root: pathlib.Path) -> str | None:
 
 
 def state_budget(root: pathlib.Path, default: int, override: int | None) -> int:
-    if override:
+    if override is not None:
         return override
     value = config_value(root, r'STATE budget:\s*([\d,]+)\s*words')
     return min(default, int(value.replace(',', ''))) if value else default
@@ -904,12 +903,14 @@ def lane_brief(project: str) -> tuple[str, bool]:
     return line, confirmed
 
 
-def run_checker(root: pathlib.Path, mode: str) -> tuple[str, bool]:
+def run_checker(root: pathlib.Path, mode: str, state_words: int | None = None) -> tuple[str, bool]:
     if not (root / 'coordination.json').is_file():
         return 'not checked: no coordination.json in this folder (see references/morning.md)', True
     command = [sys.executable, str(HERE / 'morning.py'), '--root', str(root)]
     if mode != 'morning':
         command += ['--check', '--no-save']
+        if state_words is not None:
+            command += ['--state-words', str(state_words)]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=330,
                                 stdin=subprocess.DEVNULL, check=False)
@@ -1195,10 +1196,11 @@ def coordinator_git_line(root: pathlib.Path) -> tuple[str, bool]:
 
 
 def routine(args, mode: str) -> int:
-    root = args.root
+    root = args.root.expanduser()
     if not root.is_dir():
         print(f'error: {root} is not a folder', file=sys.stderr)
         return 2
+    root = root.resolve()
     today = args.today or utc_now().date()
     fleet = fleet_info(args.fleet)
     ok = True
@@ -1217,7 +1219,7 @@ def routine(args, mode: str) -> int:
         ok = ok and confirmed
     out.append('\n## Shared checker (morning.py ' + ('sweep' if mode == 'morning' else '--check --no-save') + ')')
     progress('shared checker')
-    text, confirmed = run_checker(root, mode)
+    text, confirmed = run_checker(root, mode, getattr(args, 'state_words', None))
     out.append(text)
     ok = ok and confirmed
     if mode == 'eod':
@@ -1337,6 +1339,8 @@ def main(argv: list[str] | None = None) -> int:
     audit_options(audit)
     audit.add_argument('--json', action='store_true', help='print one JSON document')
     args = parser.parse_args(argv)
+    if getattr(args, 'state_words', None) is not None and args.state_words < 1:
+        parser.error('--state-words must be positive')
     if hasattr(args, 'prompt_days'):
         if args.prompt_days < 0:
             parser.error('--prompt-days must not be negative')
@@ -1375,7 +1379,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.owner and len(roots) > 1:
         parser.error('--owner needs exactly one --root')
     today = args.today or utc_now().date()
-    result, notes = run_audit(roots, args, today)
+    result, notes = run_audit([root.resolve() for root in roots], args, today)
     document = {'version': 1, 'date': today.isoformat(), 'notes': notes, 'rows': result.rows}
     if args.json_out:
         write_json(args.json_out, document)

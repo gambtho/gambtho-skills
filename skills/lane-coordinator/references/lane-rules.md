@@ -104,7 +104,7 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
 - PR publication, replies and other public text follow the authority table in COORDINATION.md. Without permission
   there, draft exact text for the human. Production/provider approvals are unchanged.
 - Follow the repo's changelog mechanism; never edit a shared file that every PR touches.
-- Open the next PR only after the previous one merges. Never push to someone else's repo to stack PRs.
+- By default, wait for the previous PR to merge before opening the next one. The project overlay may allow stacking. Never push to someone else's repo to stack PRs.
 - Resolve Git policy from project AGENTS.md, the COORDINATION.md repo row and repo rules; ask on conflict.
   A method grants no push authority. Never force-push anyone else's branch.
   Without project or repo Git policy, never push to a default branch or merge a PR, never rewrite someone else's branch,
