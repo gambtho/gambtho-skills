@@ -50,6 +50,18 @@ class StateParsingTests(unittest.TestCase):
                          [('example/project', 12), ('upstream/repo', 34), ('example/project', 36)])
         self.assertEqual(text[refs[0]['start']:refs[0]['end']], url)
 
+    def test_emphasized_pr_urls_keep_the_full_url_span(self):
+        bare_url = 'https://github.com/example/project/pull/12'
+        suffixed_url = bare_url + '/files?filter=core#discussion_r1_'
+        for marker in ('**', '_'):
+            for url in (bare_url, suffixed_url):
+                with self.subTest(marker=marker, url=url):
+                    text = f'Review {marker}{url}{marker}.'
+                    [ref] = morning.parse_pr_refs(text)
+                    self.assertEqual((ref['repo'], ref['number']), ('example/project', 12))
+                    self.assertEqual(text[ref['start']:ref['end']], url)
+        self.assertEqual(morning.parse_pr_refs(bare_url + '**'), [])
+
     def test_invalid_urls_do_not_match_prs_or_fragment_shorthand(self):
         urls = [f'{host}/example/project/pull/12' for host in (
             'https://github.com.evil.test', 'https://github.com@evil.test', 'nothttps://github.com',

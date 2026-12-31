@@ -388,23 +388,26 @@ def lane_pattern(legacy=True, *, lowercase=False):
 def parse_pr_refs(text, *, include_bare=False):
     """Qualified shorthand and GitHub PR URLs, plus bare asks when requested."""
     # Consume other URLs too, so their paths and fragments cannot become shorthand refs.
-    pattern = re.compile(r"(?<![\w./@:+-])([a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>\"'`()\[\]|]+)"
+    pattern = re.compile(r"(?<![\w./@:+-])(\*{1,3}|_{1,3})?([a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>\"'`()\[\]|]+)"
                          r"|\b([\w.-]+(?:/[\w.-]+)?)#(\d+)((?:/#\d+)*)"
                          r"|(?<![\w/#])#(\d+)\b")
     default_repo = REPOS[0] if len(REPOS) == 1 else None
     refs = []
     for lineno, line in enumerate(text.splitlines(), 1):
         for match in pattern.finditer(line):
-            url, name, short_num, suffix, bare = match.groups()
-            end = match.end()
+            opening, url, name, short_num, suffix, bare = match.groups()
+            start, end = match.span()
             if url:
                 token = url.rstrip('.,;:!?')  # punctuation outside a URL in prose
+                if opening:
+                    token = token.removesuffix(opening)
                 parsed = normalize_pr_url(token)
                 if parsed is None:
                     continue
                 repo, number = parsed
                 alias, numbers = repo, [number]
-                end = match.start() + len(token)
+                start = match.start(2)
+                end = start + len(token)
             elif bare:
                 if not include_bare:
                     continue
@@ -416,7 +419,7 @@ def parse_pr_refs(text, *, include_bare=False):
                 numbers += [int(n) for n in re.findall(r"#(\d+)", suffix or "")]
             for number in numbers:
                 refs.append(dict(repo=repo, number=number, alias=alias,
-                                 line=line, lineno=lineno, start=match.start(), end=end))
+                                 line=line, lineno=lineno, start=start, end=end))
     return refs
 
 
