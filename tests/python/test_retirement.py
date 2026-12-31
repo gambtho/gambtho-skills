@@ -141,15 +141,7 @@ print(json.dumps(response))
         (lanes / 'W5.record.md').write_text('lane: W5\nprs: stranger/beacon#91\n')
         (lanes / 'W6-prompt.md').write_text('# Scope\n`docs/readme.md`\n')
         (self.root / 'reports/W11-REPORT.md').write_text('Last activity: 2026-12-15\n')
-        # A ledger task number can coincide with a local lane or have no local
-        # lane at all. Neither case is evidence that it belongs to that repo.
-        ledger = self.root / 'OPEN-ITEMS.json'
-        ledger.write_text(json.dumps({'version': 1, 'items': [
-            {'id': f'gate-{i}', 'kind': 'gate', 'subject': {
-                'task': {'project': 'atlas', 'number': i}, 'card_hash': 'a' * 64},
-             'actor': 'owner', 'action': 'answer'} for i in (4, 7)
-        ]}))
-        self.init_history('OPEN-ITEMS.json')
+        self.init_history()
         out = self.audit('--references-reviewed')
         section = self.repositories(out)
         self.assertEqual([line.split('; activity:')[0] for line in section.splitlines() if line.startswith('- ')], [
@@ -160,8 +152,6 @@ print(json.dumps(response))
         self.assertNotIn('2026-12-15', section)
         self.assertNotIn('Mark ', out.stdout)
         self.assertIn('Archive STATE.md:4', out.stdout)
-        ledger.unlink()
-        self.assertEqual(self.repositories(self.audit('--references-reviewed')), section)
         manual = ('--references-reviewed', '--topic', 'atlas', '2026-09-16', 'manual.md:2')
         out = self.audit(*manual)
         self.assertEqual(self.repositories(out), section)
@@ -699,18 +689,15 @@ retirement.current_lane_hints = move_head
     def test_direct_typed_parked_and_indirect_pins(self):
         self.state.write_text(self.state.read_text() + '## Outcomes\n| O1 | untried | repo#35 |\n'
                               '## Decisions in force\n- Keep reports/group/clip.\n'
-                              '## Retired topics\n- done — archive pointer and reactivation condition\n')
-        items = [dict(id='parked', kind='gate', subject={'task': {'project': 'repo', 'number': 8},
-                      'card_hash': 'a' * 64}, topic='held', actor='owner', action='answer',
-                      not_before='2027-01-01T00:00:00Z')]
-        (self.root / 'OPEN-ITEMS.json').write_text(json.dumps(dict(version=1, items=items)))
+                              '## Retired topics\n- done — archive pointer and reactivation condition\n'
+                              '## Open lanes\n| W8 | held | Paused | owner: answer after 2027-01-01 | Manual |\n')
         for name in ('7-REPORT.md', '8-REPORT.md', 'group/clip', 'indirect/file'):
             self.artifact(name, 60_000_000)
         out = self.audit('--references-reviewed', '--topic', 'held', '2026-01-01', 'log.md',
                          '--topic', 'done', '2026-01-01', 'log.md', '--pin', 'indirect', 'live lane status')
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("'W7': closed row at STATE.md:3; held by 'STATE.md:5'", out.stdout)
-        for pointer in ('STATE.md:7', 'STATE.md:9', 'OPEN-ITEMS.json:parked', 'live lane status'):
+        for pointer in ('STATE.md:7', 'STATE.md:9', 'STATE.md:11', 'live lane status'):
             self.assertIn(f"held by '{pointer}'", out.stdout)
         self.assertIn('Exact-list approval checklist (not approval):\n  none found', out.stdout)
 
@@ -784,15 +771,11 @@ retirement.os.open = deny
         self.assertEqual(out.returncode, 1)
         self.assertIn('60000000 bytes', out.stdout)
         self.assertNotIn('Exact-list approval checklist', out.stdout)
-        ledger = self.root / 'OPEN-ITEMS.json'
-        self.config.write_text('Open items: ledger\n')
-        for contents, reason in ((None, 'missing'), ('{', 'Expecting')):
-            if contents:
-                ledger.write_text(contents)
-            out = self.audit('--references-reviewed')
-            self.assertEqual(out.returncode, 1)
-            self.assertIn(reason, out.stdout)
-            self.assertNotIn('Exact-list approval checklist', out.stdout)
+        (self.root / 'coordination.json').write_text('{"lane_prefix":"W","lane_prefix":"X"}')
+        out = self.audit('--references-reviewed')
+        self.assertEqual(out.returncode, 1)
+        self.assertIn('coordination.json: duplicate JSON object key', out.stdout)
+        self.assertNotIn('Exact-list approval checklist', out.stdout)
 
     def test_unknown_entries_only_hold_affected_groups(self):
         self.artifact('clean/clip', 61_000_000)

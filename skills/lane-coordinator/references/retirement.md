@@ -18,8 +18,6 @@ for when to run it, reference review and cleanup approval.
   without project fields can inherit a repository from the matching lane number. Titles,
   filenames, and undeclared PRs never create repositories. Unmatched lane evidence appears
   in one `unattributed` summary.
-  Ledger tasks remain reference protections, not lane IDs: a task number need not match
-  its coordinator lane number.
 - Bounded, first-parent Git history supplements lane counts, including lanes no longer on
   disk. If history or numbered report entries cannot be checked completely, lane counts and
   the unattributed total are `not checked` with the reason. The activity column shows the latest lane PR and its UTC date, using the newest of its
