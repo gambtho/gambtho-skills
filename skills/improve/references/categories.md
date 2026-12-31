@@ -68,7 +68,7 @@ Mechanical hexagonal violations are typically caught by a project-specific check
 - **Primitive obsession** — money, times, IDs passed as `int` or `string` instead of typed wrappers. Especially suspicious when the same int parameter appears in many signatures.
 - **Round-trip transformations** — data that goes `A→B→A` or `A→B→C→A` across layers without meaningful change. Usually means a layer isn't earning its keep.
 - **Data clumps** — the same 3+ parameters passed together through many call sites. Usually wants a struct.
-- **Shotgun surgery indicators** — if Phase 1 shows many files changed together in recent commits for the same feature, that's a shape-fit problem worth investigating.
+- **Shotgun surgery indicators** — if `git log --name-only` over recent commits shows the same set of files changing together for one feature, that's a shape-fit problem worth investigating.
 
 When reporting an architectural or smell finding: show the evidence (two file paths with the parallel dispatch, or the god-service method list, or the interface and its single impl). Abstract claims without evidence don't make the cut.
 
