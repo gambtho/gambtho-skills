@@ -8,6 +8,8 @@ argument-hint: "[backend | frontend | diff | since:<date> | <package-or-path>]"
 
 Perform a holistic codebase review and produce a ranked list (up to 10) of the highest-impact improvements. **Before running, read the project's `AGENTS.md` or `CLAUDE.md` fallback** to learn its architecture rules, language stack, and project-specific conventions — these inform what counts as architectural drift in Phase 2.
 
+The commands, metrics and examples below assume a Go backend with an npm frontend. On another stack, use the project's own lint, type-check, test and coverage commands, skip the Go-only checks, and record `n/a` for metrics that don't exist there.
+
 This skill uses Pi subagents and project-local memory. Read `references/platforms.md` before the steps that touch memory or spawn agents.
 
 ## What this skill is for (read before every run)
@@ -32,7 +34,7 @@ Parse the argument to determine review scope:
 |----------|-------|-----------------|-------------------|
 | *(empty)* | Full codebase | All backend + frontend | All 10 categories |
 | `backend` | Backend only | Backend only | Categories 1-6, 8-10 |
-| `frontend` | Frontend only | Frontend only | Categories 1-4, 7-8 |
+| `frontend` | Frontend only | Frontend only | Categories 1-5, 7-8, 10 |
 | `diff` | Files changed since last `/improve` run | Scoped to changed files | All applicable |
 | `since:<date>` | Files changed since date (e.g. `since:2026-04-10`) | Scoped to changed files | All applicable |
 | `<package>` | Specific package deep dive | Backend scoped to package | All applicable, deep dive |
@@ -144,7 +146,7 @@ Dispatch the three reviewers in parallel as described in `references/platforms.m
 
 ### Agent roles and targets
 
-- **Agent 1 — Semantic & architectural (the one that matters most)**: Categories 1, 3, 6. **Prime this agent** by having it read the project's architecture docs first (look for `docs/ARCHITECTURE.md`, `ARCHITECTURE.md` at repo root, or the architecture section of the project instructions) so it has a mental model of the intended layering before it looks for drift. **Target 3 findings by default**, up to 5 if all 5 would independently earn a top-10 slot. Returning 2 excellent findings beats 5 mixed ones; the orchestrator backfills Low-severity spots from other agents if needed.
+- **Agent 1 — Semantic & architectural (the one that matters most)**: Categories 1, 3, 6. **Prime this agent** by having it read the project's architecture docs first (look for `docs/ARCHITECTURE.md`, `ARCHITECTURE.md` at repo root, or the architecture section of the project instructions) so it has a mental model of the intended layering before it looks for drift. **Target 3 findings by default**, up to 5 if all 5 would independently earn a top-10 slot. Returning 2 excellent findings beats 5 mixed ones.
 - **Agent 2 — Correctness & quality**: Categories 2, 4, 5, 9. **Target 3 findings**, up to 5 if warranted. **Prime this agent** by reading the language idiom rules that match the scope (the `polish-core/rules/` files; see `references/platforms.md`). If unavailable, proceed without — the agent's value is what linters miss regardless. **Don't re-surface findings that `make check`/`golangci-lint` already flagged.** **Evidence-verification rule**: before reporting anything as dead code or "unused export", grep for the identifier across the whole repo (including `cmd/`, `internal/`, and `*_test.go`) and confirm no callers exist. Coverage gaps for wiring code are expected — they are not evidence of dead code. Dead-code claims require grep evidence, not intuition.
 - **Agent 3 — Surface & dependencies**: Categories 7, 8, 10. **Target 2 findings, max 3** — this category often produces low-impact noise, so keep the budget tight. Return 0 if nothing warrants a top-10 slot.
 
@@ -194,9 +196,9 @@ Severity weighted against effort. High-severity / small-effort items rank highes
 
 ### Reserve for semantic findings
 
-At least **3 of the top 10 slots** should be semantic/architectural findings from Agent 1 (logic duplication, architecture drift, code smells) — things that required reading code and reasoning, not just reading tool output.
+When Agent 1 returns that many worth a slot, at least **3 of the top 10 slots** should be its semantic/architectural findings (logic duplication, architecture drift, code smells) — things that required reading code and reasoning, not just reading tool output.
 
-If Agent 1 returned fewer than 3 findings worthy of the top 10, that's a signal to look harder before synthesizing — not to fill with linter-catchable noise. It's explicitly fine to return 7 strong findings rather than pad to 10. A surfaced "we didn't find much this run" is a valid outcome and tells the reader something real.
+If Agent 1 returned fewer than 3 findings worthy of the top 10, do not fill the gap with linter-catchable noise. It's explicitly fine to return 7 strong findings rather than pad to 10. A surfaced "we didn't find much this run" is a valid outcome and tells the reader something real.
 
 ### Field definitions
 
