@@ -40,8 +40,9 @@ summarized turn, even if the summary says nothing changed.
    lane state using the bundled coordinator skill. Recover waits, goals, outcomes
    (including pending tries), plans and in-force decisions from STATE.
 2. Read pending attention from scratch, without `--cursor`:
-   `lane wait --attention --by "$coord" --timeout 0 --json`. If the controller can't be
-   read, mark attention coverage unknown. Look up exact cards, reports and uncertain starts.
+   `lane wait --attention --by <coordinator-id> --timeout 0 --json`. Use the coordinator
+   name from the `--by` value in the project's lane launch records. If the controller
+   can't be read, mark attention coverage unknown. Look up exact cards, reports and uncertain starts.
    Pickup doesn't resolve a wait, and a missing card doesn't either. A replacement card
    hash is a different decision target. Read `STATE-archive.md` or legacy history only
    for a lookup or closure reconciliation.
