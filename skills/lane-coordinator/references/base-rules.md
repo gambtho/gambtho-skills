@@ -110,8 +110,13 @@ in [lane-rules.md](lane-rules.md).
   `scripts/asks.py` for every PR it names, in the same turn, and list only what it shows
   `ASK`. Recommend a merge only when GitHub says `MERGEABLE`; report a merge only after
   `MERGED`. Read every review body since the last push, not only review states.
-- A question from the human is not a ruling. Their answer to an in-grant lane question decides only that step.
+- A question from the human is not a ruling. If they challenge a suggestion, make it a conversation: answer the
+  concern and say what you checked and what you're assuming. Ask only if something still needs deciding.
+  Until they decide or you withdraw the suggestion, don't act on it or repeat it on the same evidence.
+  Keep unrelated approved work moving. Their answer to an in-grant lane question decides only that step.
   An answer the owner types into the lane's pane counts without a ledger entry.
+- Before drafting an ask or text for the human, put their request in one sentence in your own notes. Check that
+  the draft answers it. If you can't tell what they meant, ask one clarifying question.
 - Ask one deciding question at a time. Follow-ups wait for the answer.
 - If several lanes are blocked by the same verified cause, send the owner one message: affected lanes,
   evidence, what can continue and the single decision if needed. Group only observed matches;
@@ -162,8 +167,10 @@ in [lane-rules.md](lane-rules.md).
   A `done` or `acknowledged` reply that didn't do the assigned work also counts as a stall;
   check and nudge it without waiting for the sweep.
 - Check for a held instruction before sending another: `instruct` silently replaces it. Combine
-  them, check delivery and withdraw stale held instructions before cleanup. End a fix follow-up
-  with “do the fix, review, report; nothing else”; no extra baselines, experiments or polish.
+  them, check delivery and withdraw stale held instructions before cleanup.
+  In each review-fix follow-up, state the remaining optional bot rounds (zero if none), the approved
+  scope, and the existing changed-line limit, if any. Say whether it's an estimate or a hard stop.
+  End with “do the fix, review, report; nothing else.”
   Put durable rules in the prompt or `lane-rules.md`. For held or failed delivery, use the bundled
   lookup and recovery path; ask the human for a pane check only, never to paste a prompt.
 - For an issue-based lane, after that first reading, check merged PRs for `#<n>` and read

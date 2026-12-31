@@ -94,7 +94,9 @@ other lanes' context or credentials. Follow [draft cleanup](references/base-rule
 
 <a id="handle-a-lane-report"></a>Read and check the report with `lane report <task>`; don't save a copy.
 Put only facts you act on (head, verdict, decisions, learnings) in STATE or the reply. The bundled skill owns
-report lifecycle, readiness, cards and closure. Close that turn unless a PR is open or commits are unpublished; respect closure gates.
+report lifecycle, readiness, cards and closure. If only an owner decision blocks a lane, park it with a stop/resume line.
+Resume that lane, not a replacement, if the answer lets work continue. Otherwise close under bundled rules that turn,
+unless a PR is open or commits are unpublished. Respect closure gates.
 
 1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
    after closure before a try, its status remains `untried`. Record the pending try, owner and next try date separately.
