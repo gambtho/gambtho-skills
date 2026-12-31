@@ -209,6 +209,23 @@ run_validator() {
   [[ "$output" == *"pr-text/SKILL.md: missing frontmatter"* ]]
 }
 
+@test "validator does not call an empty inventory a duplicate" {
+  make_validator_repo
+  write_pi_inventory prompts '[]'
+  run_validator
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Pi manifest omits prompt"* ]]
+  [[ "$output" != *"inventory contains duplicates"* ]]
+}
+
+@test "validator fails outside a Git work tree instead of skipping the symlink check" {
+  make_validator_repo
+  rm -rf "$VALIDATOR_REPO/.git"
+  GIT_CEILING_DIRECTORIES="$TEST_ROOT" run_validator
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not a Git work tree"* ]]
+}
+
 @test "validator rejects a tracked symlink to the parent directory" {
   make_validator_repo
   ln -s .. "$VALIDATOR_REPO/parent-link"
