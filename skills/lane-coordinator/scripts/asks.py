@@ -16,8 +16,6 @@ import re
 import subprocess
 import sys
 
-from pr_refs import normalize_pr_url
-
 QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
   pullRequest(number:$number){url state isDraft mergeable mergeStateStatus isInMergeQueue mergedAt headRefOid
     commits(last:1){nodes{commit{oid committedDate}}}
@@ -31,6 +29,21 @@ LIVE_QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owne
 TIMEOUT = 30
 REF = re.compile(r'([\w.-]+/[\w.-]+)#(\d+)/?')
 BARE = re.compile(r'#(\d+)')
+PR_URL = re.compile(
+    r'https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)/pull/([0-9]{1,10})'
+    r'(?:/(?:files|commits))?/?(?:\?[^\s\x00-\x1f\x7f#]*)?(?:#[^\s\x00-\x1f\x7f]*)?'
+)
+
+
+def normalize_pr_url(text: str) -> tuple[str, int] | None:
+    """Normalize a whole GitHub PR URL without interpreting its suffix."""
+    match = PR_URL.fullmatch(text)
+    if match:
+        repo, digits = match.groups()
+        number = int(digits)
+        if repo.split('/')[1] not in ('.', '..') and 0 < number <= 2**31 - 1:
+            return repo, number
+    return None
 
 
 class ReadError(Exception):

@@ -52,9 +52,6 @@ def load_script(path):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        path = mock.patch.object(sys, 'path', [str(SCRIPT.parent), *sys.path])
-        path.start()
-        self.addCleanup(path.stop)
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         shutil.copytree(FIXTURES, self.tmp / 'coordinators')
@@ -435,6 +432,15 @@ class RoutineTests(Base):
                         self.assertTrue(result.stdout.startswith(f'# {mode} for {root.name}\n'), result.stdout)
                     if mode in ('weekly', 'audit'):
                         self.assertRegex(result.stdout, r'drifted-local/STATE\.md:\d+.*drifted-coord.*second week')
+
+    def test_nonpositive_state_budget_is_a_usage_error(self):
+        for mode in ('weekly', 'audit'):
+            for value in ('0', '-1'):
+                with self.subTest(mode=mode, value=value):
+                    result = self.run_script(mode, '--root', 'clean-local', '--state-words', value)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn('--state-words must be positive', result.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_weekly_state_budget_override_reaches_the_drift_receipt(self):
         root = self.dir / 'clean-local'

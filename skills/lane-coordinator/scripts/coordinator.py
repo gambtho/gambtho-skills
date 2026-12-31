@@ -314,7 +314,7 @@ def load_lane_prefix(root: pathlib.Path) -> str | None:
 
 
 def state_budget(root: pathlib.Path, default: int, override: int | None) -> int:
-    if override:
+    if override is not None:
         return override
     value = config_value(root, r'STATE budget:\s*([\d,]+)\s*words')
     return min(default, int(value.replace(',', ''))) if value else default
@@ -1339,6 +1339,8 @@ def main(argv: list[str] | None = None) -> int:
     audit_options(audit)
     audit.add_argument('--json', action='store_true', help='print one JSON document')
     args = parser.parse_args(argv)
+    if getattr(args, 'state_words', None) is not None and args.state_words < 1:
+        parser.error('--state-words must be positive')
     if hasattr(args, 'prompt_days'):
         if args.prompt_days < 0:
             parser.error('--prompt-days must not be negative')

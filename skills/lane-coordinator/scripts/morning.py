@@ -4,6 +4,7 @@ import argparse
 import csv
 import datetime as dt
 import html
+import importlib.util
 import io
 import itertools
 import json
@@ -18,7 +19,12 @@ import time
 import urllib.parse
 from typing import BinaryIO, cast
 
-from pr_refs import normalize_pr_url
+# This script is also loaded by file path; find the sibling without relying on sys.path.
+_asks_spec = importlib.util.spec_from_file_location('lane_asks', pathlib.Path(__file__).with_name('asks.py'))
+assert _asks_spec is not None and _asks_spec.loader is not None
+_asks = importlib.util.module_from_spec(_asks_spec)
+_asks_spec.loader.exec_module(_asks)
+normalize_pr_url = _asks.normalize_pr_url
 
 # Configuration is entirely project-owned; these are format defaults only.
 REPOS = ()
@@ -549,7 +555,7 @@ def budget_counts(documents, prompts, *, state_words=None):
     # A project overlay may set a lower STATE budget in COORDINATION.md ("STATE budget: N words").
     lower = re.search(r"STATE budget:\s*([\d,]+)\s*words", documents.get("COORDINATION", ""))
     limits = dict(WORD_BUDGETS)
-    if state_words:
+    if state_words is not None:
         limits["STATE"] = state_words
     elif lower:
         limits["STATE"] = min(limits["STATE"], int(lower[1].replace(",", "")))
@@ -1522,6 +1528,8 @@ def main(argv=None):
     parser.add_argument('--check', action='store_true', help='write STATE-DRIFT.md and folder list; never advance activity stamp')
     parser.add_argument('--state-words', type=int, help='override the STATE word budget for --check')
     args = parser.parse_args(argv)
+    if args.state_words is not None and args.state_words < 1:
+        parser.error('--state-words must be positive')
     try:
         configure(workspace_root(args.root))
         if args.me is not None and not re.fullmatch(r'[\w-]+', args.me):

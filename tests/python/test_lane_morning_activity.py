@@ -2,18 +2,15 @@
 import importlib.util
 import json
 import pathlib
-import sys
 import tempfile
 import unittest
 from typing import Any
 from unittest.mock import patch
 
-SCRIPT = pathlib.Path(__file__).resolve().parents[2] / 'skills/lane-coordinator/scripts/morning.py'
-spec = importlib.util.spec_from_file_location('activity_morning', SCRIPT)
+spec = importlib.util.spec_from_file_location("activity_morning", pathlib.Path(__file__).resolve().parents[2] / "skills/lane-coordinator/scripts/morning.py")
 assert spec is not None and spec.loader is not None
 morning: Any = importlib.util.module_from_spec(spec)
-with patch.object(sys, 'path', [str(SCRIPT.parent), *sys.path]):
-    spec.loader.exec_module(morning)
+spec.loader.exec_module(morning)
 # Synthetic project settings for pure activity tests; no private defaults.
 morning.REPOS = ("example/core", "example/suite", "example/sessions", "example/runtime", "upstream/engine", "upstream/runtime")
 morning.OWN_ONLY = {"upstream/engine"}

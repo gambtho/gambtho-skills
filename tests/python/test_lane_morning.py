@@ -43,8 +43,7 @@ class MorningTests(unittest.TestCase):
         assert spec is not None and spec.loader is not None
         self.m = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = self.m
-        with patch.object(sys, 'path', [str(SCRIPT.parent), *sys.path]):
-            spec.loader.exec_module(self.m)
+        spec.loader.exec_module(self.m)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = pathlib.Path(self.temp.name)
@@ -304,6 +303,18 @@ class MorningTests(unittest.TestCase):
                 receipt = (self.root / 'STATE-DRIFT.md').read_text()
                 self.assertEqual(re.findall(r'STATE=\d+/(\d+)!', receipt), [str(limit)])
                 self.assertNotIn('1,600 words', receipt)
+
+    def test_nonpositive_budget_leaves_receipt_untouched(self):
+        path = self.root / 'STATE-DRIFT.md'
+        path.write_text('previous')
+        for value in ('0', '-1'):
+            with self.subTest(value=value), self.assertRaises(SystemExit) as caught, \
+                 contextlib.redirect_stderr(io.StringIO()) as err:
+                self.main('--check', '--state-words', value)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn('--state-words must be positive', err.getvalue())
+        self.assertEqual(path.read_text(), 'previous')
+        self.assertEqual(self.calls(), [])
 
     def test_missing_state_keeps_old_receipt(self):
         path = self.root / 'STATE-DRIFT.md'
