@@ -355,7 +355,7 @@ mandate = re.search(r"\[Reviewer mandate\]\(([^)#]+)#reviewer-mandate\)", phase)
 assert mandate, "Missing section-only mandate link"
 assert "## Reviewer mandate\n" in (contract.parent / mandate.group(1)).read_text()
 polish = (skills / "polish-core/SKILL.md").read_text()
-dispatch = polish.split("### 3i: Dispatch Subagents\n", 1)[1].split("\nEach subagent receives:", 1)[0]
+dispatch = polish.split("### 3i: Dispatch Subagents\n", 1)[1].split("\nThe reviewer receives:", 1)[0]
 assert "one fresh whole-change reviewer" in dispatch
 assert "project-review-contract.md#one-review-phase" in dispatch
 assert "report-only even in fix mode" in dispatch
