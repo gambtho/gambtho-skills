@@ -3,6 +3,22 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.32] - 2026-12-31
+
+- Removed `jekyll-media-gallery` from both Pi and Claude Code. If you still use it, stay on `v0.3.31` or copy the skill out before upgrading. (#113)
+- Overnight runs can start from and target a branch other than `main` with `base_branch` in `.pi/overnight-config.yaml`. They skip interactive review follow-up and check before starting that files written by the review skill are ignored. (#114)
+- Polish reviews database migrations by default, leaves binary payloads out of its diff input, and no longer treats a Makefile alone as a sign of C or C++. It also reports a reviewer's `RETHINK` verdict without trying to fix it automatically. (#116)
+- `implementation-plan` defaults to a decision brief unless an executable task plan is requested. `blindspot-pass` makes the review ledger explicit in its output. (#118)
+- `improve` documents its Go and npm defaults and uses the project's own checks on other stacks. Frontend-only reviews include test and dependency findings, and reviews no longer pad the findings list. (#119)
+- `change-explainer` uses the session and commits when implementation notes are missing and writes a reader's report, not PR text. `product-owner` no longer points to an unavailable acceptance workflow. (#120)
+- Adversarial reviews report size and naming findings separately from their verdict on behavior. A second `REVISE` or `RETHINK` stops automatic plan revisions and returns control to the user. (#121)
+- Coordinators check why an item is still open before asking someone to re-check it by hand. (#106)
+- Coordinators wait for a decision on a questioned suggestion while unrelated approved work continues. They park lanes waiting on the owner and resume them when the answer lets work continue. Drafts stay tied to the owner's request, and review-fix follow-ups state the remaining review rounds and scope. (#112)
+- Coordinator checks identify the same project whether `--root` is `.` or a named folder and recognize GitHub PR links with extra path segments, queries or fragments. Weekly guidance lists the output files and how to opt in to checking lane-review PRs; stacking requires explicit project permission. (#128)
+- The coordinator's asks check uses GitHub's current review decision when available. Its fallback uses the latest approval or change request from each reviewer on the current head, so a later approval no longer leaves an earlier request blocking the PR. (#129)
+- Larger lane changes get a separate simplification review. The owner sees the trade-off before requirements change; routine smaller fixes skip the extra pass. (#131)
+- Coordinators load the retirement audit's detailed matching rules and examples only when running it. The audit and its cleanup approval rules are unchanged. (#132)
+
 ## [0.3.31] - 2026-12-30
 
 - Claude Code lanes started on the controller hand PR publication and review-fix pushes back to the coordinator who started them, unless the project's rules explicitly allow direct publication. (#109)
