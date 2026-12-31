@@ -24,5 +24,5 @@ For a chosen bet or a specific feature request, draft a short brief **in chat**:
 - Stay project-specific and proportional to the available evidence. If you cannot inspect the project, say what is unknown and begin with the user's goals instead of fabricating a roadmap.
 - Do not write files, create issues, commit, or delegate implementation as part of this skill. If asked to save a roadmap or brief, agree on its audience and location first and follow the project's artifact policy.
 - Strategic discussion is not implementation planning, issue creation, acceptance testing, or operational experimentation. Do not run clusters, download dependencies, or simulate user journeys just to make a roadmap. If the user explicitly wants an experiment, scope it as separate work before running it.
-- Do not perform a finished-work acceptance review here; that is a separate future workflow.
+- Do not perform a finished-work acceptance review here.
 - Ask before turning strategic recommendations into implementation scope. Do not quietly add features, schedule work, or claim the user approved a bet merely by discussing it.

@@ -14,8 +14,9 @@ claim on evidence you can see; never assert a check ran unless it actually did.
    what changed.
 2. **Read the surrounding code and tests** the change touches, to explain how it
    fits and behaves.
-3. **Read `implementation-notes.md`** if present, for decisions, deviations, and
-   unresolved risks recorded during the work.
+3. **Read `implementation-notes.md`** if the workflow kept one, for decisions,
+   deviations, and unresolved risks recorded during the work. This package does
+   not write that file; without it, take them from the session and the commits.
 4. **Classify the change scope.** Treat work as substantial when it is
    architectural, cross-cutting, security-sensitive, migration-related, changes
    public interfaces or persisted data, affects deployment, or otherwise needs
@@ -40,3 +41,6 @@ claim on evidence you can see; never assert a check ran unless it actually did.
   knowledge check.
 
 Keep it accurate and specific. Do not hide uncertainty behind confident wording.
+
+This is a report for the person reviewing with you, not PR text. For a PR body, load
+[pr-text](../pr-text/SKILL.md) and write a new, shorter text from it.
