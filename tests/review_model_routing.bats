@@ -231,3 +231,25 @@ PY
     grep -Eq '`--body-file` is the output' "$REPO_ROOT/$doc"
   done
 }
+
+@test "polish may add a same-family review only when no route exists, labelled not independent" {
+  run python3 - "$REPO_ROOT" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+polish = " ".join((root / "skills/polish-core/SKILL.md").read_text().split())
+for phrase in (
+    "no eligible route exists or every eligible route is unavailable",
+    "Same-family review (not independent)", "Keep independent coverage incomplete",
+    "never record it as review evidence", "Any other nonzero result",
+):
+    assert phrase in polish, phrase
+routing = " ".join((root / "references/review-model-routing.md").read_text().split())
+assert "The one exception is `polish-core`" in routing
+contract = " ".join((root / "skills/pr-closeout/references/project-review-contract.md").read_text().split())
+assert "a same-family review are not independent review" in contract
+for name in ("second-opinion-core", "adversarial-review", "pr-closeout"):
+    assert "Same-family review" not in (root / "skills" / name / "SKILL.md").read_text(), name
+PY
+  [ "$status" -eq 0 ]
+}

@@ -48,7 +48,7 @@ the author is unknown.
 Follow the [Reviewer mandate](../../adversarial-review/SKILL.md#reviewer-mandate): report-only,
 falsify claims, challenge unneeded code, supply reproductions or complete file:line arguments,
 log attempted/disproved attacks. Import the mandate, not its two-reviewer dispatch. Parent cleanup
-is not independent review; repository requirements remain. Specialists need a named risk or
+and a same-family review are not independent review; repository requirements remain. Specialists need a named risk or
 explicit request; record why, with no automatic fan-out. Reuse requires evidence of this
 method/independence and the identities below.
 

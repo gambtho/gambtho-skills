@@ -25,7 +25,9 @@ reviewer CLI yourself for such a review.
 - **Exit 2:** the arguments, the repository policy or the route file are wrong.
 
 A nonzero result is final. Report incomplete review coverage; do not start another
-reviewer, a subagent or a same-family substitute in its place.
+reviewer, a subagent or a same-family substitute in its place. The one exception is
+`polish-core`, which may add a same-family review when no route exists; it labels that
+review as not independent and still reports independent coverage as incomplete.
 
 Options:
 
