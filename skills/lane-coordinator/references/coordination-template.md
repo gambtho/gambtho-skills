@@ -19,6 +19,7 @@ Last reviewed: <date>.
 
 Keep executable plan/task IDs and current review evidence in lane prompts/reports,
 not the stable repo table. Verify repository identity before assigning a profile.
+Simplification reviewer: <strongest available model that didn't write the design>.
 
 ## Hosts
 

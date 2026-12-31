@@ -110,6 +110,12 @@ in [lane-rules.md](lane-rules.md).
   `scripts/asks.py` for every PR it names, in the same turn, and list only what it shows
   `ASK`. Recommend a merge only when GitHub says `MERGEABLE`; report a merge only after
   `MERGED`. Read every review body since the last push, not only review states.
+- **Simplification review.** Before approving a design or queueing a PR, run a read-only review
+  against the real code if the work is about 150 product lines or more. Skip routine fixes below
+  that size. Use the strongest available model that didn't write the design; the project overlay
+  names it. The reviewer may propose requirement changes, each with a one-line user impact and
+  estimated lines saved. Ask for total product lines with and without the changes. If there are
+  proposed changes, show the human both versions and let them choose.
 - A question from the human is not a ruling. If they challenge a suggestion, make it a conversation: answer the
   concern and say what you checked and what you're assuming. Ask only if something still needs deciding.
   Until they decide or you withdraw the suggestion, don't act on it or repeat it on the same evidence.
