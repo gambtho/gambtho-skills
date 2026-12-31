@@ -52,6 +52,9 @@ def load_script(path):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        path = mock.patch.object(sys, 'path', [str(SCRIPT.parent), *sys.path])
+        path.start()
+        self.addCleanup(path.stop)
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         shutil.copytree(FIXTURES, self.tmp / 'coordinators')
@@ -70,11 +73,11 @@ class Base(unittest.TestCase):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
-    def run_script(self, *args, env_extra=None):
+    def run_script(self, *args, env_extra=None, cwd=None):
         env = {**os.environ, 'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
                'FAKE_LOG': str(self.log), 'FAKE_RESPONSES': str(self.responses), **(env_extra or {})}
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
-                              env=env, cwd=self.dir, timeout=120, check=False)
+                              env=env, cwd=cwd or self.dir, timeout=120, check=False)
 
     def audit(self, *roots, extra=(), env_extra=None):
         args = ['audit', '--fleet', 'fleet.md', '--today', TODAY, '--json']
@@ -137,15 +140,15 @@ class AuditTests(Base):
     def test_audit_rejects_new_writes_to_legacy_monthly_archives(self):
         state = self.dir / 'clean-local/STATE.md'
         original = state.read_text()
-        for instruction in ('append its row to', 'fold its row into'):
-            with self.subTest(instruction=instruction):
-                state.write_text(original +
-                                 f'\n- When a lane closes, {instruction} `CLOSED-2026-11.md`.\n')
+        for instruction, filename in (('append its row to', 'CLOSED-2026-11.md'),
+                                      ('fold its row into', 'CLOSED-YYYY-MM.md')):
+            with self.subTest(filename=filename):
+                state.write_text(original + f'\n- When a lane closes, {instruction} `{filename}`.\n')
                 code, doc = self.audit('clean-local')
                 row = next(item for item in doc['rows'] if item['check'] == 'archive-write')
                 self.assertEqual(code, 1)
                 self.assertIn('STATE-archive.md', row['detail'])
-                self.assertIn('CLOSED-2026-11.md', row['detail'])
+                self.assertIn(filename, row['detail'])
 
     def test_audit_accepts_read_only_legacy_archive_references(self):
         state = self.dir / 'clean-local/STATE.md'
@@ -417,6 +420,30 @@ class RoutineTests(Base):
                'counts': {'questions': 1, 'working': 2}, 'unreachable': [],
                'next_to_move': {'lane': 'example-3', 'who': 'owner', 'why': 'question'}, **extra}
         return {'out': json.dumps(doc), 'exit': exit_code}
+
+    def test_dot_and_named_roots_use_the_same_project_identity(self):
+        root = self.dir / 'drifted-local'
+        previous = self.tmp / 'previous.json'
+        self.audit(root.name, extra=('--json-out', str(previous)))
+        for mode in ('morning', 'eod', 'weekly', 'audit'):
+            options = ('--previous', str(previous)) if mode in ('weekly', 'audit') else ()
+            with self.subTest(mode=mode):
+                named = self.run_script(mode, '--root', root.name, '--today', TODAY, *options)
+                dot = self.run_script(mode, '--root', '.', '--today', TODAY, *options, cwd=root)
+                for result in (named, dot):
+                    if mode != 'audit':
+                        self.assertTrue(result.stdout.startswith(f'# {mode} for {root.name}\n'), result.stdout)
+                    if mode in ('weekly', 'audit'):
+                        self.assertRegex(result.stdout, r'drifted-local/STATE\.md:\d+.*drifted-coord.*second week')
+
+    def test_weekly_state_budget_override_reaches_the_drift_receipt(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_text('{"repos": ["example/project"], "me": "reader"}')
+        self.respond({'gh api search/issues': {'out': '{"total_count": 0, "items": []}'}})
+        result = self.run_script('weekly', '--root', root.name, '--state-words', '10', '--today', TODAY)
+        receipt = (root / 'STATE-DRIFT.md').read_text()
+        self.assertRegex(receipt, r'STATE=\d+/10!')
+        self.assertRegex(result.stdout, r'\| state-budget \| clean-coord \| \d+/10 words')
 
     def test_morning_reads_brief_disk_and_asks(self):
         root = self.dir / 'clean-local'

@@ -2,15 +2,18 @@
 import importlib.util
 import json
 import pathlib
+import sys
 import tempfile
 import unittest
 from typing import Any
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("activity_morning", pathlib.Path(__file__).resolve().parents[2] / "skills/lane-coordinator/scripts/morning.py")
+SCRIPT = pathlib.Path(__file__).resolve().parents[2] / 'skills/lane-coordinator/scripts/morning.py'
+spec = importlib.util.spec_from_file_location('activity_morning', SCRIPT)
 assert spec is not None and spec.loader is not None
 morning: Any = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(morning)
+with patch.object(sys, 'path', [str(SCRIPT.parent), *sys.path]):
+    spec.loader.exec_module(morning)
 # Synthetic project settings for pure activity tests; no private defaults.
 morning.REPOS = ("example/core", "example/suite", "example/sessions", "example/runtime", "upstream/engine", "upstream/runtime")
 morning.OWN_ONLY = {"upstream/engine"}
@@ -40,6 +43,25 @@ class StateParsingTests(unittest.TestCase):
             with self.subTest(text=text):
                 refs = morning.parse_pr_refs(text)
                 self.assertEqual([(r["repo"], r["number"]) for r in refs], expected)
+
+    def test_pr_url_suffixes_do_not_become_separate_references(self):
+        url = 'https://github.com/example/project/pull/12/files?filter=core#13'
+        text = f'[diff]({url}), <https://github.com/upstream/repo/pull/34/commits#35> and #36.'
+        with patch.object(morning, 'REPOS', ('example/project',)):
+            refs = morning.parse_pr_refs(text, include_bare=True)
+        self.assertEqual([(r['repo'], r['number']) for r in refs],
+                         [('example/project', 12), ('upstream/repo', 34), ('example/project', 36)])
+        self.assertEqual(text[refs[0]['start']:refs[0]['end']], url)
+
+    def test_invalid_urls_do_not_match_prs_or_fragment_shorthand(self):
+        urls = [f'{host}/example/project/pull/12' for host in (
+            'https://github.com.evil.test', 'https://github.com@evil.test', 'nothttps://github.com',
+            'https://other.test/https://github.com')]
+        urls += [f'https://github.com/example/project/{path}' for path in (
+            'issues/12', 'pull/12abc', 'pull/12/unknown', 'pull/12/files/extra', 'pull/0', 'pull/１')]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(morning.parse_pr_refs(url + '?filter=core#13', include_bare=True), [])
 
     def test_issue_references_ignore_code_and_keep_url_repository(self):
         cases = [

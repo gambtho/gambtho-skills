@@ -151,8 +151,9 @@ are confirmed private. Otherwise skip the push and say why.
 
 **Weekly:** re-try each outcome row or explain why stale; ask if decisions deferred over two weeks still hold; disk check and retirement audit; check STATE trimming, rule-file budgets and parked lanes without stop/resume lines.
 Flag `review round <project>` if `Last review round:` is missing or over 7 days old; don't run it unasked.
-In Claude, [retire stale or duplicate memory](references/base-rules.md#retire-topics-not-just-old-rows), verify names, trim the index; never edit another coordinator's memory.
-Run `coordinator.py weekly` (read-only: audit rows, friction ages, lane-review PR, drift, private-store freshness); fix your rows (escalate after two failing weeks), tidy cards, apply eligible bundled closures and merge or close the read lane-review PR.
+Run `coordinator.py weekly`. It does not edit STATE. It prints drift, audit rows, friction ages and private-store freshness; it writes `STATE-DRIFT.md` and `STATE-DRIFT-folders.txt` when the shared checker runs, plus audit JSON if you pass `--json-out`.
+Opt in to the lane-review PR check with `coordinator.py weekly --root . --lane-review-repo example/project`. Read any PR it flags before merging or closing it.
+Fix your rows (escalate after two failing weeks), tidy cards and apply eligible bundled closures. In Claude, [retire stale or duplicate memory](references/base-rules.md#retire-topics-not-just-old-rows), verify names and trim the index; never edit another coordinator's memory.
 List duplicate, contradictory or superseded rules and additions since last intent check. Verify overlay examples with `lane help` on their host;
 compare local scripts with installed skill and callers. Give the human one list (`file:line`, evidence, proposed edit/removal).
 Propose at most 3 notes from `reports/BACKLOG-NOTES.md`; retire `reports/SKILL-FRICTION.md` lines (below); stamp `Last weekly pass: <date>`.

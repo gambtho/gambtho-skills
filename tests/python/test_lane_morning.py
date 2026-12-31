@@ -43,7 +43,8 @@ class MorningTests(unittest.TestCase):
         assert spec is not None and spec.loader is not None
         self.m = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = self.m
-        spec.loader.exec_module(self.m)
+        with patch.object(sys, 'path', [str(SCRIPT.parent), *sys.path]):
+            spec.loader.exec_module(self.m)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = pathlib.Path(self.temp.name)
@@ -292,11 +293,17 @@ class MorningTests(unittest.TestCase):
         self.assertIn('STATE=', receipt)
         self.assertNotIn('STATE-lines', receipt)
 
-    def test_check_flags_state_over_word_budget(self):
+    def test_check_prints_only_the_effective_state_budget(self):
         state = self.root / 'STATE.md'
         state.write_text(state.read_text() + ' word' * 1601)
-        self.assertEqual(self.main('--check', '--no-save')[0], 0)
-        self.assertRegex((self.root / 'STATE-DRIFT.md').read_text(), r'STATE=\d+/1600!')
+        for overlay, args, limit in (('', (), 1600), ('STATE budget: 120 words.', (), 120),
+                                     ('STATE budget: 120 words.', ('--state-words', '240'), 240)):
+            with self.subTest(overlay=overlay, args=args):
+                (self.root / 'COORDINATION.md').write_text(overlay)
+                self.assertEqual(self.main('--check', '--no-save', *args)[0], 0)
+                receipt = (self.root / 'STATE-DRIFT.md').read_text()
+                self.assertEqual(re.findall(r'STATE=\d+/(\d+)!', receipt), [str(limit)])
+                self.assertNotIn('1,600 words', receipt)
 
     def test_missing_state_keeps_old_receipt(self):
         path = self.root / 'STATE-DRIFT.md'

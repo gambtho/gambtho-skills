@@ -16,6 +16,8 @@ import re
 import subprocess
 import sys
 
+from pr_refs import normalize_pr_url
+
 QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
   pullRequest(number:$number){url state isDraft mergeable mergeStateStatus isInMergeQueue mergedAt headRefOid
     commits(last:1){nodes{commit{oid committedDate}}}
@@ -27,7 +29,7 @@ LIVE_QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owne
     commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}
     reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}'''
 TIMEOUT = 30
-REF = re.compile(r'(?:https://github\.com/)?([\w.-]+)/([\w.-]+)(?:#|/pull/)(\d+)/?')
+REF = re.compile(r'([\w.-]+/[\w.-]+)#(\d+)/?')
 BARE = re.compile(r'#(\d+)')
 
 
@@ -73,7 +75,10 @@ def parse_ref(text: str, default_repo: str | None) -> tuple[str, int]:
     text = text.strip()
     match = REF.fullmatch(text)
     if match:
-        return f'{match[1]}/{match[2]}', int(match[3])
+        return match[1], int(match[2])
+    url = normalize_pr_url('https://github.com/' + text if '://' not in text else text)
+    if url:
+        return url
     match = BARE.fullmatch(text)
     if match and default_repo:
         return default_repo, int(match[1])
