@@ -93,6 +93,42 @@ class AsksTests(base.Base):
         self.assertIn('    > looks fine', text)
         self.assertNotIn('hidden', text)
 
+    def test_latest_decisive_review_per_reviewer_on_the_head(self):
+        request = review('alice', 'CHANGES_REQUESTED', '2026-11-27T11:00:00Z', HEAD, 'fix it')
+        approval = review('alice', 'APPROVED', '2026-11-27T12:00:00Z', HEAD, 'fixed')
+        comment = review('alice', 'COMMENTED', '2026-11-27T13:00:00Z', HEAD)
+        cases = [
+            ('approval supersedes request across pages', [[request], [approval]], 'ASK'),
+            ('request supersedes approval', [[{**approval, 'submitted_at': '2026-11-27T10:30:00Z'}, request]],
+             "DON'T ASK"),
+            ('another reviewer still blocks', [[request, {**request, 'user': {'login': 'bob'}}, approval]],
+             "DON'T ASK"),
+            ('dismissed request does not block', [[{**request, 'state': 'DISMISSED'}]], 'ASK'),
+            ('comment does not clear request', [[request, comment]], "DON'T ASK"),
+            ('approval on another commit does not clear request', [[request, {**approval, 'commit_id': OLD}]],
+             "DON'T ASK"),
+        ]
+        for label, pages, verdict in cases:
+            with self.subTest(label=label):
+                self.respond_pr(reviews_pages=pages, reviewDecision=None)
+                result = self.asks('example/project#7', '--json')
+                [row] = json.loads(result.stdout)['rows']
+                self.assertEqual(row['verdict'], verdict)
+                self.assertEqual(result.returncode, int(verdict != 'ASK'))
+                self.assertEqual([r['state'] for r in row['reviews']], [r['state'] for p in pages for r in p])
+
+    def test_github_review_decision_takes_precedence(self):
+        request = review('alice', 'CHANGES_REQUESTED', '2026-11-27T11:00:00Z', HEAD)
+        cases = [('APPROVED', [[request]], 'ASK'), ('REVIEW_REQUIRED', [[request]], 'ASK'),
+                 ('CHANGES_REQUESTED', [[]], "DON'T ASK")]
+        for decision, pages, verdict in cases:
+            with self.subTest(decision=decision):
+                self.respond_pr(reviews_pages=pages, reviewDecision=decision)
+                result = self.asks('example/project#7', '--json')
+                [row] = json.loads(result.stdout)['rows']
+                self.assertEqual(row['verdict'], verdict)
+                self.assertEqual(result.returncode, int(verdict != 'ASK'))
+
     def test_unresolved_review_threads_since_the_last_push_are_reported(self):
         """Missing thread evidence would hide an unresolved review from a merge decision."""
         threads = {'nodes': [{'isResolved': False, 'comments': {
@@ -136,12 +172,14 @@ class AsksTests(base.Base):
 
     def test_force_push_moves_the_boundary(self):
         pages = [[review('b', 'CHANGES_REQUESTED', '2026-11-27T11:00:00Z', OLD, 'fix it')]]
+        # The old-head request still counts inside the boundary, even with a current-head approval.
+        pages[0].append(review('b', 'APPROVED', '2026-11-27T11:30:00Z', HEAD))
         self.respond_pr(reviews_pages=pages)
         self.assertIn('changes requested since the last push', self.asks('example/project#7').stdout)
         self.respond_pr(reviews_pages=pages, timelineItems={'nodes': [{'createdAt': '2026-11-27T12:00:00Z'}]})
         result = self.asks('example/project#7')
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('reviews since the last push (2026-11-27T12:00:00+00:00): 0; older: 1', result.stdout)
+        self.assertIn('reviews since the last push (2026-11-27T12:00:00+00:00): 1; older: 1', result.stdout)
 
     def test_bare_reference_needs_one_repository(self):
         result = self.asks('#7')

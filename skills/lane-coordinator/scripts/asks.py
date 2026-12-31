@@ -3,7 +3,7 @@
 
 For each PR: state, mergeable, merge state, merge queue, head, review states and full bodies,
 and unresolved thread comments since the last push. The verdict line says ASK only for an open, mergeable, unqueued,
-non-draft PR with no change request since the last push. Read-only; uses `gh`.
+non-draft PR with no effective change request. Read-only; uses `gh`.
 
 Exit 0: every PR is ASK. Exit 1: at least one is DON'T ASK or unknown. Exit 2: usage error.
 """
@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-  pullRequest(number:$number){url state isDraft mergeable mergeStateStatus isInMergeQueue mergedAt headRefOid
+  pullRequest(number:$number){url state isDraft mergeable mergeStateStatus isInMergeQueue mergedAt headRefOid reviewDecision
     commits(last:1){nodes{commit{oid committedDate}}}
     timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],last:1){nodes{... on HeadRefForcePushedEvent{createdAt}}}
     reviewThreads(first:100){nodes{isResolved comments(last:100){nodes{author{login} body createdAt}
@@ -131,6 +131,29 @@ def unresolved_since(pr: dict, boundary: dt.datetime | None) -> list[dict]:
     return found
 
 
+def change_request_reason(decision: str | None, reviews: list[dict], head: str) -> str | None:
+    if decision == 'CHANGES_REQUESTED':
+        return 'GitHub review decision: changes requested'
+    if decision in ('APPROVED', 'REVIEW_REQUIRED'):
+        return None
+
+    # The REST endpoint returns reviews in chronological order, including across pages.
+    latest = {}
+    reason = 'changes requested since the last push'
+    for review in reviews:
+        state = review.get('state')
+        if state not in ('APPROVED', 'CHANGES_REQUESTED'):
+            continue
+        reviewer = (review.get('user') or {}).get('login')
+        if review.get('commit_id') == head and reviewer:
+            latest[reviewer] = state
+        elif state == 'CHANGES_REQUESTED':
+            # Keep the push-boundary rule for other commits. Without a reviewer
+            # identity, there's also no way to match a request to an approval.
+            return reason
+    return reason if 'CHANGES_REQUESTED' in latest.values() else None
+
+
 def check(repo: str, number: int) -> dict:
     """One PR's live state, reviews since the last push and verdict. Never raises ReadError."""
     owner, name = repo.split('/', 1)
@@ -181,13 +204,12 @@ def check(repo: str, number: int) -> dict:
     elif pr['mergeable'] != 'MERGEABLE':
         reason = f"unknown: mergeable is {pr['mergeable']} (GitHub may still be computing; run again)"
     else:
-        if any(r['state'] == 'CHANGES_REQUESTED' for r in row['reviews']):
-            reason = 'changes requested since the last push'
-        elif thread_coverage != 'complete':
+        reason = change_request_reason(pr.get('reviewDecision'), since, head)
+        if reason is None:
+            if thread_coverage == 'complete':
+                row.update(verdict='ASK', reason=f"open, MERGEABLE, merge state {pr['mergeStateStatus']}")
+                return row
             reason = thread_coverage
-        else:
-            row.update(verdict='ASK', reason=f"open, MERGEABLE, merge state {pr['mergeStateStatus']}")
-            return row
     row.update(verdict="DON'T ASK", reason=reason)
     return row
 
