@@ -1,180 +1,106 @@
 # Review model routing
 
-Use one repository mode and one ordered preference list for every review that claims
-model-family independence. This document and every `skills/...` path are relative to the
-gambtho-skills package root: Pi locates it from `pi list`; Claude Code locates the installed
-gambtho-skills plugin root. Do not infer a provider from the current harness name.
+Every review that claims a different model family runs through one program in this
+package: `skills/lane-coordinator/scripts/review-model`. Paths here are relative to the
+gambtho-skills package root: Pi prints it in `pi list`; in Claude Code it is the
+installed plugin's root. The program picks the reviewer, runs it read-only, checks which
+model answered and writes a record. Do not pick a model, dispatch a subagent or call a
+reviewer CLI yourself for such a review.
+
+## Run a review
+
+```sh
+<package>/skills/lane-coordinator/scripts/review-model run \
+  --repo-root <root> --author-family <family> \
+  --prompt-file <private-prompt> --body-file <private-body>
+```
+
+`--prompt-file` is the input: put the full review request and the document or diff in it.
+`--body-file` is the output path where the program writes the review, not the material to review.
+
+- **Exit 0:** the review is complete. The last line of stdout is
+  `REVIEW_MODEL_RECORD=<json>`.
+- **Exit 70:** the review is incomplete. Stderr gives one line saying why. The body file
+  is not written.
+- **Exit 2:** the arguments, the repository policy or the route file are wrong.
+
+A nonzero result is final. Report incomplete review coverage; do not start another
+reviewer, a subagent or a same-family substitute in its place.
+
+Options:
+
+- `--model <model>` runs only that model: a route from the list, or any
+  `github-copilot/<model>`. It is still refused when it is in an excluded family or the
+  repository's mode does not allow it.
+- `--exclude-family <family>` removes one more family, and can be repeated. Use it for a
+  second reviewer that must differ from the first.
+- `--profile cold-read` runs the [cold-read](../skills/cold-read/SKILL.md) reader: Pi
+  with no tools, outside the repository. It needs no `--author-family`.
+- `resolve`, with the same selection options, prints the eligible routes in order without
+  running one.
+
+## Author
+
+The author is the model that wrote the substantive work under review. It is not the
+model running the session that asks for the review, unless that is the same one. Give
+its family (`claude`, `gpt`, `mai`, `gemini`, `grok` or `human`) or its model ID; a
+full ID resolves by its prefix. For mixed-model work the maintainer names the family
+responsible for the substantive changes. If the author is unknown, report `INCOMPLETE`;
+do not guess.
+
+MAI is its own family, distinct from GPT, Claude, Gemini and Grok. A shared provider or
+API transport does not make two models the same family, and Sol and Astra are both GPT.
 
 ## Repository mode
 
-Read `.review-model.json` at the repository root. The file must be a JSON object with exactly one property, `mode`, whose value is one
-of the following (whitespace is allowed):
+`.review-model.json` at the repository root holds exactly one property:
 
 ```json
 {"mode":"open-source"}
 ```
 
-```json
-{"mode":"microsoft"}
-```
+or `{"mode":"microsoft"}`. Without the file the mode is `microsoft`. Invalid JSON,
+another property or another value is an error.
 
-If the file is absent, use `microsoft`. Invalid JSON, extra properties, or another
-value are hard errors. When the helper is executable, let it validate and select policy; do not independently
-apply the working-tree file. It reads the policy from the trusted merge-base with the
-fetched default-branch ref when that base is available. If that ref or merge-base is
-unavailable, its safe default is the Copilot-only `microsoft` mode.
-Never inspect and override a Microsoft base declaration from the feature working tree.
-When the helper is absent or not executable, the fallback uses the same trusted
-merge-base/default-branch rule: if no trusted base is available, it fails closed to
-`microsoft`. It never trusts a feature-branch policy that enables personal CLIs.
+The program reads the file from the merge-base with the fetched default branch, not from
+the working tree, so a feature branch cannot switch on personal CLIs. With no default
+branch ref, no merge-base, or a directory outside Git, the mode is `microsoft`.
 
-## Author identity
+## Routes
 
-“Author” means the model primarily responsible for the substantive work being reviewed.
-Supply one canonical family: `gpt`, `claude`, `mai`, `gemini`, `grok`, or `human`.
-Accepted GPT aliases include Sol and Astra; `claude-opus-5-5` is Claude; `mai-code-2`
-is MAI. For mixed-model work, the maintainer must name the family responsible for the
-substantive changes. If authorship is unknown, return `INCOMPLETE`; do not guess.
+[review-models.json](../skills/lane-coordinator/scripts/review-models.json) is the one
+place the routes and model IDs are written. The program tries them in order, after
+removing every route in an excluded family:
 
-## Ordered candidates
+- `open-source`: Claude Opus through the `claude` CLI, GPT Sol through the `codex` CLI,
+  then the `microsoft` list.
+- `microsoft`: GPT Sol, GPT Astra, then MAI-Code through Pi and GitHub Copilot. The
+  `claude` and `codex` CLIs never run in this mode.
 
-`open-source`:
+In a Lanes gateway lane the only route is the one review model the lane was granted.
 
-1. Claude Opus 5.5 through `claude` (Claude family).
-2. GPT-6.1 Sol through `codex` (GPT family).
-3. GPT-6.1 Sol through Pi / GitHub Copilot (GPT family).
-4. GPT-6 Astra through Pi / GitHub Copilot (GPT family).
-5. MAI-Code-2 through Pi / GitHub Copilot (MAI family).
+It moves to the next route only when a CLI is not installed, or when the route's final
+structured result says the model is unavailable, capped, rate-limited or not signed in.
+Anything else stops the review: cancellation, a permission or sandbox denial, malformed
+output, a timeout, a signal, or an answer from another provider or family. Text in a
+review body or in stderr never causes a fallback.
 
-`microsoft`:
+## The record
 
-1. GPT-6.1 Sol through Pi / GitHub Copilot.
-2. GPT-6 Astra through Pi / GitHub Copilot.
-3. MAI-Code-2 through Pi / GitHub Copilot.
+The review counts only when the model that answered is in the route's family. Pi and
+Claude report the model; the record's `model` is that model and `model_observed` is
+true. Codex does not report one, so its record names the requested model with
+`model_observed` false.
 
-Personal `claude` and `codex` CLIs never run in `microsoft` mode. Remove every
-candidate in the author's family before trying the first remaining route. MAI is a
-separate family from GPT, Claude, Gemini and Grok. If the author family is unknown,
-return incomplete rather than guessing.
+Report the record's `mode`, `route`, `model` and `model_observed` wherever the review is
+cited. For an incomplete review, give the program's one-line reason. Keep the prompt, the
+review body and stderr private, and leave local paths out of anything published.
 
-## Installed helper
+## Lane scripts
 
-An explicit `--model` bypasses helper route selection. Run that exact provider/model
-only through a mode-eligible route, reject same-family/current-model conflicts and apply
-the same terminal and identity checks; never silently use the helper's default route. In
-helper-absent package scripts set `REVIEW_MODEL_SELECTED_MODEL` to the selected full provider/model (or exact personal-route
-ID) so the wrapper cannot chain to another model. Automatically selected routes may return
-classified exit `75` to their orchestrator after a permitted availability failure. When the
-user explicitly supplied `--model`, also set `REVIEW_MODEL_EXPLICIT_MODEL=1`; then that
-model's failure is terminal, including availability failures.
-
-The executable at `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` is mandatory for
-this route when it is present and executable. A nonzero helper run is a completed failure
-result, not a signal to bypass it with a personal CLI. Use fallback routing only when the
-helper file is absent or not executable. Resolve with `resolve --repo-root <root> --author-family <family>` before dispatch when the
-workflow needs candidates, or run the full review with:
-
-```sh
-"${DOTFILES:-$HOME/.dotfiles}/libexec/review-model" run \
-  --repo-root <root> --author-family <family> --prompt-file <private-prompt> \
-  --body-file <private-body>
-```
-
-`--prompt-file` is the input: put the full document or diff to review in it.
-`--body-file` is the output path where the helper writes the review, not the material to review.
-
-The helper falls forward only for a missing executable or a structured terminal result
-classified as unavailable, usage cap, quota, rate limit, or authentication absent.
-Cancellation, permission/sandbox denial, malformed or mismatched output, an unsupported
-flag, unknown failure, signal termination, and provider/model mismatch stop the review.
-Text in a review body, tool output or unrelated stderr never authorizes fallback. Keep review bodies and diagnostics private. Publish only the helper's final
-`REVIEW_MODEL_RECORD` metadata, including the `model_observed` field. For Codex this
-field is false because current JSON output does not expose an observed effective model;
-report the exact requested model without claiming an observation.
-
-For `cold-read`, pass `--profile cold-read`. It uses only the isolated Pi no-tools path;
-do not substitute Claude or Codex into that contract. If the helper is absent or not
-executable, run the exact isolated Pi CLI sequence in the installed package's
-`skills/cold-read/SKILL.md` (relative to that package root); do not use a normal coding
-subagent or named role as a substitute. If that file or its required options are
-unavailable, return `INCOMPLETE`.
-
-## Helper-absent fallback
-
-When the helper is absent or not executable, apply the same mode, author-family filter,
-route order, and stop/advance classification above explicitly.
-
-Use `skills/lane-coordinator/scripts/claude-review.sh <prompt-file> <out-prefix>` for
-Claude route 1 from any harness where the installed Claude CLI is the intended route.
-Use `skills/lane-coordinator/scripts/codex-review.sh <prompt-file> <out-prefix>` for
-Codex route 2 from any harness where the installed Codex CLI is the intended route.
-For a non-default author, pass `REVIEW_MODEL_AUTHOR_FAMILY=<family>` so helper-absent
-fallback preserves the real family through Claude → Codex → Copilot chaining. The scripts'
-defaults are the harness authors: `gpt` for `claude-review.sh`, `claude` for
-`codex-review.sh`.
-With the helper absent or not executable, an automatically selected exact CLI route
-may advance only on a missing executable (`127`) or wrapper-classified terminal
-unavailability (`75`), not a raw provider exit `75`. Reapply the mode and author-family
-filters before trying the next candidate. Explicit model failures, permission or sandbox
-denials, cancellation, model mismatch and other unclassified failures are terminal.
-When wrappers select routes internally rather than running an exact route, they handle
-fallback themselves. In Microsoft/default mode they skip personal CLIs and call
-`pi-review.sh` directly. Each script removes an earlier run's
-`<out-prefix>.md`, `.model` and `.exit` when it starts, then writes `.exit` with its status.
-`.model` exists only after a successful review; without it, `.md` is not a review
-(a failed Codex run leaves its raw output there).
-
-For manual Pi-role dispatch (rather than `pi-review.sh`), use the read-only named roles
-that resolve to the route model:
-
-| Route | Exact request / required receipt identity | Pi role / `model_observed` |
-|---|---|---|
-| Claude Opus 5.5 | request `claude-opus-5-5`; observed Claude model must match | n/a; `true` when observed |
-| Codex GPT-6.1 Sol | request `gpt-6.1-sol`; current JSON does not expose identity | n/a; `false` |
-| Copilot GPT-6.1 Sol | provider `github-copilot`, model `gpt-6.1-sol` | `inspector`; `true` |
-| Copilot GPT-6 Astra | provider `github-copilot`, model `gpt-6-astra` | `deep`; `true` |
-| Copilot MAI-Code-2 | provider `github-copilot`, model `mai-code-2` | `review`; `true` |
-
-Do not use `smart`: review workflows are read-only. A completed receipt that lacks the
-required provider/model is an incomplete review, not another family.
-
-Verify the actual provider/model in the completed tool receipt or process JSON. The
-fallback does not silently relax family independence. If no eligible route is
-available or the resolved model does not match the candidate, report incomplete review
-coverage rather than substituting another family.
-
-Report the model that actually ran. Codex does not currently expose an observed model
-identity, so a successful Codex route reports its exact requested model with
-`model_observed:false`; an unavailable Codex result is never represented as observed
-success. In helper-absent Codex execution, apply the same exception.
-
-A verified receipt contains `route`, exact requested/observed `model`, and
-`model_observed`; the helper additionally emits mode, profile, provider, family,
-author_family, fallback_count and completion evidence. A receipt is successful only after
-the route-specific terminal event and identity checks. Pi receipts require the exact
-provider/model table above; Claude requires an observed matching model; Codex permits an
-exact accepted request with `model_observed:false`.
-
-Public output is the rendered summary below, derived only from the helper's final record
-or equivalent verified fallback receipt. Do not publish the raw prompt/body. A successful
-public summary has this shape:
-
-```text
-Review route: open-source; route=claude; model=claude-opus-5-5; model_observed=true
-```
-
-For incomplete coverage, name the exact stop reason without quoting private output:
-
-```text
-Review route: microsoft; incomplete; reason=no-eligible-route; model not reported
-```
-
-Use one bounded reason: unknown family → `unknown-author`; filtering leaves none →
-`no-eligible-route`; missing auth → `authentication-absent`; cap/rate limit/quota →
-`usage-cap`; missing executable/provider unavailable → `unavailable`; wrong provider or
-model → `model-mismatch`; cancellation → `cancelled`; negative signal exit →
-`signal-terminated`; permission/sandbox/flag/malformed/other failure → `unknown-failure`.
-After multiple availability failures, publish the mapped reason from the last attempted
-eligible route. Do not quote private diagnostics.
-
-Do not publish the raw prompt, review body, stderr, local paths or credentials.
+`claude-review.sh <prompt-file> <out-prefix>`, `codex-review.sh <prompt-file> <out-prefix>`
+and `pi-review.sh <author-family> <prompt-file> <out-prefix>`, beside the program, run it
+for a lane and name the output files. The first two assume a GPT and a Claude author;
+`REVIEW_MODEL_AUTHOR_FAMILY` overrides that. Each writes `<out-prefix>.stderr` and
+`.exit` on every run, and `.md` (the review) and `.model` (the record) only after a
+completed review.

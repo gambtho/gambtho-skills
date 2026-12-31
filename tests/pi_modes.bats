@@ -55,7 +55,6 @@ PY
   for workflow in \
     "$REPO_ROOT/prompts/fix-pr.md" \
     "$REPO_ROOT/prompts/review-prs.md" \
-    "$REPO_ROOT/skills/polish-core/SKILL.md" \
     "$REPO_ROOT/skills/improve/references/platforms.md"; do
     run grep -F 'run_in_background: true' "$workflow"
     [ "$status" -eq 0 ]
@@ -77,13 +76,11 @@ PY
   [ "$status" -eq 1 ]
 }
 
-@test "second opinion dispatches one described named reviewer" {
+@test "second opinion runs one routed reviewer and dispatches no subagent" {
   local prompt="$REPO_ROOT/skills/second-opinion-core/SKILL.md"
-  run grep -F 'ordered' "$prompt"
+  run grep -F 'Run the contract'"'"'s program once' "$prompt"
   [ "$status" -eq 0 ]
-  run grep -F 'description' "$prompt"
-  [ "$status" -eq 0 ]
-  run grep -F 'one foreground `subagent` call' "$prompt"
+  run grep -F 'Do not choose a model or dispatch a subagent for this review.' "$prompt"
   [ "$status" -eq 0 ]
 }
 
@@ -111,8 +108,8 @@ for phrase in (
 ):
     assert phrase in opinion_words, phrase
 assert "pinned design plus its source repositories" in adversarial
-assert "one isolated subagent" in opinion
-assert "Review a design document or implementation plan against the actual repository using one isolated subagent" in opinion_words
+assert "one isolated reviewer" in opinion
+assert "Review a design document or implementation plan against the actual repository using one isolated reviewer" in opinion_words
 PY
   [ "$status" -eq 0 ]
 }
@@ -148,9 +145,6 @@ PY
     [ "$status" -eq 1 ]
   done
 
-  run grep -F 'Choose a read-only review role' \
-    "$REPO_ROOT/skills/pr-closeout/references/project-review-contract.md"
-  [ "$status" -eq 0 ]
   run rg -n 'subagent_type: deep' \
     "$REPO_ROOT/skills/improve/references/platforms.md"
   [ "$status" -eq 0 ]

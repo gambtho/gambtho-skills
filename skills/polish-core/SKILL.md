@@ -161,7 +161,7 @@ All maintainer-lens findings are `report`, never auto-fixed. Keep source `built-
 
 ### 3i: Dispatch Subagents
 
-For both standalone and closeout use, reuse valid evidence or run **one fresh whole-change reviewer** under the shared contract's [One independent review phase](../pr-closeout/references/project-review-contract.md#one-review-phase). Select that reviewer with the [review-model routing contract](../../references/review-model-routing.md): prefer the installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`, otherwise apply its ordered table and Pi-role fallback. A completed verified helper/CLI route satisfies this phase; do not dispatch a replacement subagent. A nonzero helper result is terminal incomplete/blocked coverage. With no executable helper, follow the contract's [exact-route fallback rule](../../references/review-model-routing.md#helper-absent-fallback). When the next eligible route is a Pi role, read the [shared collection budget](../../references/subagent-collection.md) before dispatching with `run_in_background: true`, a self-contained prompt and a 3–5 word description. Report the actually used model and `model_observed`. Its brief combines general correctness, silent-failure hunting, relevant comment/type/language checks and project review. All reviewer findings are report-only even in fix mode; parent cleanup is separate. Honor a repository-required review method first.
+For both standalone and closeout use, reuse valid evidence or run **one fresh whole-change reviewer** under the shared contract's [One independent review phase](../pr-closeout/references/project-review-contract.md#one-review-phase). Run that reviewer with the program in the [review-model routing contract](../../references/review-model-routing.md), giving it a self-contained request. A completed review satisfies this phase. A nonzero result is terminal incomplete coverage; do not dispatch a replacement subagent. Report the actually used model and `model_observed`. Its brief combines general correctness, silent-failure hunting, relevant comment/type/language checks and project review. All reviewer findings are report-only even in fix mode; parent cleanup is separate. Honor a repository-required review method first.
 
 **Project-review role in that same reviewer:** whenever any profile was loaded, including learnings-only or deletion-only changes, check every applicable profile item and the built-in maintainer lens. Findings are report-only even in fix mode. Do not edit, merge, run commands from profiles, or recursively delegate.
 
@@ -191,7 +191,7 @@ Carry each independent-review P1's priority, disposition and verification into t
 so closeout can prepare its pre-merge PR record. Preserve the repository's equivalent
 priority mapping; do not classify every warning as P1.
 
-Collect background results under that budget before proceeding to Phase 4. Mark unfinished results late/incomplete, including incomplete independent coverage when applicable. If a subagent returns an error, log it and proceed.
+Wait for the review before proceeding to Phase 4; the program stops a route after 10 minutes. If it did not complete, mark independent coverage incomplete, log the reason and proceed.
 
 ---
 
