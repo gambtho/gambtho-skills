@@ -10,13 +10,24 @@ Use the [shared review framing](../../references/review-framing.md) before draft
 steps. Inspect the repository to answer its fit questions. If the result is `RETHINK`,
 return the fit paragraph, not a plan. Do not start implementing unless the user asks.
 
-## Planning and handoff contract
+## Two outputs
 
-Use the shared [project-review contract](../pr-closeout/references/project-review-contract.md) to identify affected repositories, applicable project/maintainer guidance and verified profile/alias locations. Preserve the evidence and decisions below as the plan preface.
+Pick by what the user asked for. If it is unclear, write the brief and offer the conversion.
 
-Label a decision-only document **Decision brief — not execution-ready**. When execution is requested, produce one canonical executable plan, using the `writing-plans` task contract: `### Task N:` headings; exact Files; Interfaces with Consumes/Produces; concrete checkbox steps and commands with Expected results. Do not hand grouped prose steps to a `Task N` executor or rewrite the same decisions into a second competing plan. Run second-opinion before implementation as required.
+- **Decision brief**, for a design proposal or a decision: the output structure below, with
+  grouped steps. Label it **Decision brief — not execution-ready**.
+- **Executable plan**, when someone will execute it: convert the brief once into one canonical
+  plan in the `writing-plans` task format (from the superpowers skills): `### Task N:` headings;
+  exact Files; Interfaces with Consumes/Produces; concrete checkbox steps and commands with
+  Expected results. Keep the brief's evidence and decisions as the plan preface. Do not hand
+  grouped prose steps to a `Task N` executor or rewrite the same decisions into a second
+  competing plan. Run second-opinion before implementation as required.
 
-For lane coordination, name repo/worktree ownership, dependencies, plan task IDs and verified profile locations. The coordinator passes those into lane prompts and checks returned base/scope/profile/working-content review evidence and head provenance, rather than commissioning another automatic whole-change review. Handoffs retain pending decisions and unchecked coverage; a decision brief is converted once before execution.
+Find applicable project guidance and review profiles with the shared contract's
+[Profile provenance](../pr-closeout/references/project-review-contract.md#profile-provenance).
+For lane-coordinated work, also name repo/worktree ownership, dependencies and plan task IDs
+so the coordinator can pass them into lane prompts. Handoffs retain pending decisions and
+unchecked coverage.
 
 ## Steps
 
@@ -44,7 +55,7 @@ For lane coordination, name repo/worktree ownership, dependencies, plan task IDs
 - **Alternatives and tradeoffs** — for each significant decision, the option
   chosen and what was rejected and why.
 - **Ordered implementation steps** — the sequence of changes; keep mechanical
-  edits concise and grouped.
+  edits concise and grouped. In an executable plan these become the `Task N` blocks.
 - **Testing and verification strategy** — what will be run to prove correctness.
 - **Adaptation points** — assumptions that may change during implementation and
   what would trigger revisiting the plan.

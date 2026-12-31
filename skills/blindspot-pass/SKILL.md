@@ -39,13 +39,15 @@ files or implement the feature.
    architecture/ownership boundaries, data lifecycle and migration, backward
    compatibility, security and privacy, concurrency and failure behavior,
    deployment/operational effects, observability needs, test limitations, UX
-   edge cases, and accidental scope expansion.
+   edge cases, and accidental scope expansion. If an item does not apply, say why
+   in one line; silent skips are how data migration and compatibility get missed.
 
 ## Output
 
 Produce these sections:
 
 - **Current understanding** — the goal and intended outcome as you read it.
+- **Ground-truth ledger** — the table from step 3.
 - **Confirmed constraints** — facts established from repository evidence, each
   with a pointer to the file/test/doc it came from.
 - **Likely blind spots** — reasonable inferences and risks not yet confirmed.
@@ -56,8 +58,10 @@ Produce these sections:
   - the likely options,
   - the consequence of choosing incorrectly.
 - **Recommended next step** — ask a specific high-impact question only when the
-  risk-scaled pause rule applies; otherwise recommend proceeding into the normal
+  pause rule under Automatic workflow mode applies; otherwise recommend proceeding into the normal
   design workflow.
+
+Keep it evidence-based and concise. Separate confirmed facts from inferences.
 
 ## Ground-truth ledger
 
@@ -66,7 +70,3 @@ The reviewer sees the ledger with the design, and must distinguish checked facts
 from remaining unknowns before challenging the architecture. A reviewer finding
 does not rewrite the ledger silently: cite the correcting source and update the
 checked row or add the newly discovered assumption.
-
-Keep it evidence-based and concise. Separate confirmed facts from inferences.
-
-If a checklist item does not apply, say why in one line; silent skips are how data migration and compatibility get missed.
