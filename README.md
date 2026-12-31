@@ -100,7 +100,7 @@ incomplete coverage when it is missing; they don't substitute something weaker.
 
 | Skill | Needs |
 |---|---|
-| `polish-core`, `pr-closeout`, `second-opinion-core`, `adversarial-review` | A reviewer from a different model family than the author, chosen by [review-model-routing.md](references/review-model-routing.md). That is a `review-model` helper at `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` when one is installed, otherwise the bundled scripts: Pi with GitHub Copilot models, plus the `claude` and `codex` CLIs only in a repository whose `.review-model.json` says `{"mode":"open-source"}`. In Claude Code without Pi, the independent review is reported incomplete. |
+| `polish-core`, `pr-closeout`, `second-opinion-core`, `adversarial-review` | A reviewer from a different model family than the author, run by the bundled `review-model` program ([review-model-routing.md](references/review-model-routing.md)). It needs Python 3 and Pi with GitHub Copilot models. The `claude` and `codex` CLIs are used only in a repository whose `.review-model.json` says `{"mode":"open-source"}`. With no route available, the independent review is reported incomplete. |
 | `cold-read` | The `pi` CLI, for a reader with no tools or project context. |
 | `overnight-improve` | Pi only: the `pi-ralph-wiggum` extension (`ralph_start`, `ralph_done`), `/permission-system`, the worktree guard and a `using-git-worktrees` skill. |
 | `implementation-plan` | For an executable plan, the `writing-plans` task format from the superpowers skills. |
