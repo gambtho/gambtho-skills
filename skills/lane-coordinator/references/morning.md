@@ -24,7 +24,8 @@ line to stderr before each stage and keeps the final digest on stdout.
 
 `eod` also reports how many coordinator-folder commits are ahead of the current branch's
 local upstream ref, or `no upstream`. It does not fetch, commit or push. A missing local
-upstream ref or failed Git read is unknown and makes the exit code 1.
+upstream ref or failed Git read is unknown and makes the exit code 1. A coordinator
+folder without its own Git worktree has no STATE commit to report; that's not a failure.
 
 `audit` is the weekly drift check. Each row names `file:line`, the check and the owning
 coordinator (folder name with `-local` → `-coord`): `pointer` and `copy` (the overlay points
@@ -212,7 +213,9 @@ lowercase prefix, optionally followed by a suffix starting with `-`, `_` or `.`.
 For prefix `F`, both `f12` and `f12-output` match. It also checks local documents
 and closed-lane owners. Archive discovery uses `STATE-archive.md`, with
 shared-root fallback; old `CLOSED-*.md` files are read-only migration inputs so history is
-not lost, and are not new archive destinations. Archive reads are bounded and old-folder
+not lost, and are not new archive destinations. If no archive exists yet, the receipt
+says so and still checks closed lanes listed in STATE. An unreadable archive remains a
+failed query. Archive reads are bounded and old-folder
 walks at 10,000 entries; skipped coverage is unknown. This is not a disk scan. Budgets are word counts, the one
 unit (STATE 1,600, COORDINATION 1,500, AGENTS 900, PEOPLE 700, lane prompts 800;
 `!` above); archive closed lanes to `STATE-archive.md`.

@@ -134,6 +134,15 @@ class MorningTests(unittest.TestCase):
                         (self.root / name).write_text('| W12 | legacy owner |\n')
                 self.assertEqual(self.m.read_archive(self.root, self.root), expected)
 
+    def test_archive_permission_failures_are_not_absence(self):
+        with patch.object(pathlib.Path, 'iterdir', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                self.m.read_archive(self.root, self.root)
+        (self.root / 'STATE-archive.md').touch()
+        with patch.object(self.m, 'read_text', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                self.m.read_archive(self.root, self.root)
+
     def test_legacy_prefixes_observe_full_ids_but_not_allocate_them(self):
         self.save(base={**self.config, 'lane_prefix': 'current-w',
                         'legacy_lane_prefixes': ['old-w', 'W', 'current-w', 'old-w']})

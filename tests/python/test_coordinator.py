@@ -443,6 +443,73 @@ class RoutineTests(Base):
                'next_to_move': {'lane': 'example-3', 'who': 'owner', 'why': 'question'}, **extra}
         return {'out': json.dumps(doc), 'exit': exit_code}
 
+    def run_archive_routine(self, mode):
+        return self.run_script(mode, '--root', 'clean-local', '--project', 'example', '--today', TODAY,
+                               env_extra={'GIT_CEILING_DIRECTORIES': str(self.dir)})
+
+    def configure_archive_routine(self):
+        root = self.dir / 'clean-local'
+        (root / 'coordination.json').write_text('{"repos": ["example/project"], "me": "reader"}')
+        (root / 'PEOPLE.md').write_text('# People\n')
+        store = self.tmp / 'review-store'
+        self.commit_review_store(store, '2026-11-28T09:00:00Z')
+        self.configure_review_store(store)
+        self.respond({'lane brief example': self.brief(),
+                      'gh api -X': {'out': '{"total_count": 0, "items": [], "incomplete_results": false}'},
+                      'gh pr list': {'out': '[]'}})
+        return root
+
+    def test_routines_accept_an_absent_archive_with_or_without_git(self):
+        root = self.configure_archive_routine()
+        for git_root in (False, True):
+            if git_root:
+                subprocess.run(['git', 'init', '-q'], cwd=root, env=GIT_ENV, check=True)
+                subprocess.run(['git', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+                                'commit', '-q', '--allow-empty', '-m', 'fixture'], cwd=root, env=GIT_ENV, check=True)
+            for mode in ('eod', 'weekly'):
+                with self.subTest(git_root=git_root, mode=mode):
+                    result = self.run_archive_routine(mode)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn('Failed queries: none.', result.stdout)
+                    self.assertIn('not applicable: no closed-lane archive', result.stdout)
+                    if git_root:
+                        self.assertRegex(result.stdout, r'STATE commit: [0-9a-f]{40}\b')
+                    else:
+                        self.assertIn('STATE commit: not applicable (coordinator folder is not a Git worktree)',
+                                      result.stdout)
+        self.assertIn(['lane', 'brief', 'example', '--json'], self.calls())
+        self.assertTrue(any(call[:3] == ['gh', 'api', '-X'] for call in self.calls()))
+
+    def test_routines_keep_bad_archives_and_failed_git_reads_unknown(self):
+        root = self.configure_archive_routine()
+        archive = root / 'STATE-archive.md'
+        for problem in ('corrupt archive', 'archive directory', 'dangling archive link', 'unborn Git HEAD'):
+            if problem == 'corrupt archive':
+                archive.write_bytes(b'\xff')
+            elif problem == 'archive directory':
+                archive.mkdir()
+            elif problem == 'dangling archive link':
+                archive.symlink_to('missing.md')
+            else:
+                subprocess.run(['git', 'init', '-q'], cwd=root, env=GIT_ENV, check=True)
+                archive.write_text('# Closed lanes\n')
+            for mode in ('eod', 'weekly'):
+                with self.subTest(problem=problem, mode=mode):
+                    result = self.run_archive_routine(mode)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    if problem == 'unborn Git HEAD':
+                        self.assertIn('`local STATE commit`: git read failed', result.stdout)
+                        self.assertIn('STATE commit: unknown', result.stdout)
+                        self.assertNotIn('`closed archives`:', result.stdout)
+                    else:
+                        self.assertIn('`closed archives`: archive coverage unknown', result.stdout)
+                        self.assertNotIn('not applicable: no closed-lane archive', result.stdout)
+                        self.assertNotIn('`local STATE commit`:', result.stdout)
+            if archive.is_dir():
+                archive.rmdir()
+            else:
+                archive.unlink(missing_ok=True)
+
     def test_dot_and_named_roots_use_the_same_project_identity(self):
         root = self.dir / 'drifted-local'
         previous = self.tmp / 'previous.json'

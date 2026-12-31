@@ -43,7 +43,6 @@ class LocalObservationsTests(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.checkout = (self.root / 'checkout with spaces').resolve()
         self.checkout.mkdir()
-        self.tool(['git', '-C', str(self.root), 'rev-parse', 'HEAD'], SHA+'\n')
 
     def tool(self, args, out='', code=0, **extra):
         self.rows[json.dumps(args)] = {'out': out, 'exit': code, **extra}
@@ -385,6 +384,8 @@ class LocalObservationsTests(unittest.TestCase):
 
     def test_check_mapping_precedes_state_queries_and_keeps_stamp(self):
         self.settings(checkouts=[{'repo':'example/project','path':str(self.checkout)}])
+        (self.root / '.git').mkdir()
+        self.tool(['git', '-C', str(self.root), '--git-dir=.git', 'rev-parse', '--verify', 'HEAD'], SHA+'\n')
         self.git()
         self.case.reply(self.inventory([self.pr()]), {'body':{'total_count':0,'items':[],'incomplete_results':False}})
         stamp = self.root/'.morning-last-run'
@@ -392,6 +393,7 @@ class LocalObservationsTests(unittest.TestCase):
         code, out, _ = self.case.main('--check','--no-save')
         self.assertEqual(code,0)
         self.assertIn('OPEN',out)
+        self.assertIn(f'STATE commit: {SHA}', out)
         self.assertIn('pullRequests', str(self.case.calls()[0]))
         self.assertEqual(stamp.read_text(),'old boundary')
         self.assertIn('Checkout/worktrees',(self.root/'STATE-DRIFT.md').read_text())
