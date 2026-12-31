@@ -126,7 +126,7 @@ Decisions in force carry IDs (`D1`…) and point to their full record; keep abou
 **Replace, don't add**: one home per fact. Keep waits in STATE.
 Follow the bundled skill's task closure and archive procedure; do not treat closure as outcome acceptance.
 Keep STATE within its word budget and every decision still in force. Never bulk-delete old files; deleting history needs the human's exact approved list.
-Pick-up test: state the goal, each outcome's status and the human's next decision from STATE and the full view if opted in.
+Pick-up test: state the goal, each outcome's status and the human's next decision from STATE.
 Durable facts go to [COORDINATION.md](references/coordination-template.md) and [PEOPLE.md](references/people-template.md);
 update the [fleet file](references/fleet-template.md) the same turn a host or fleet fact changes.
 
