@@ -52,7 +52,7 @@ Scan for language markers in the project root to determine the tech stack:
 | `pyproject.toml`, `setup.py`, `requirements.txt` | Python |
 | `mix.exs` | Elixir |
 | `pom.xml`, `build.gradle` | Java |
-| `Makefile`, `CMakeLists.txt` | C/C++ (no language rules — general principles only) |
+| `CMakeLists.txt` | C/C++ (no language rules — general principles only) |
 
 Convention sources (in priority order):
 1. `AGENTS.md` or a `CLAUDE.md` fallback at project root (highest priority)
@@ -110,13 +110,13 @@ If behind and a loaded profile requests testing against the latest default branc
 
 Then gather the diff:
 
-1. Run `git diff --binary BASE_COMMIT` to include committed, staged and unstaged changes.
+1. Run `git diff BASE_COMMIT` to include committed, staged and unstaged changes.
 2. Run `git diff --name-status --no-renames BASE_COMMIT` and `git ls-files --others --exclude-standard` for the complete changed-file list; explicitly select/read reviewable untracked source too. Do not read credentials or ignored workflow scratch. Disclose excluded inputs; incomplete scope cannot become complete reusable evidence.
 3. If PATH_FILTER is set, filter the file list to only include files whose paths start with the given prefix.
 4. Exclude binary files from analysis (identified by `git diff --stat` showing `Bin` or `git diff` showing `Binary files differ`).
 5. If all remaining changes are deletions (all statuses are `D`), note: "All changes are deletions — no new code to analyze. Verify that deleted code is not referenced elsewhere." Search for remaining references to deleted exports/functions. Skip inapplicable code categories, but still perform the maintainer lens and profile review before Phase 5.
 6. For each added or modified file, read the full current file contents (not just the diff hunks) — context is essential for dead code analysis and pattern detection.
-7. Skip generated files: `*.lock`, `*.min.*`, `dist/`, `build/`, `vendor/`, `node_modules/`, `*.generated.*`, `*.pb.go`, `*_generated.ts`, `*.g.dart`, `migrations/`, `__snapshots__/`, `*.snap`.
+7. Skip generated files: `*.lock`, `*.min.*`, `dist/`, `build/`, `vendor/`, `node_modules/`, `*.generated.*`, `*.pb.go`, `*_generated.ts`, `*.g.dart`, `__snapshots__/`, `*.snap`. Review schema and data migrations unless the project marks them generated.
 8. Apply large diff tiers:
    - **Under 30 source files**: full analysis of all files.
    - **30-80 source files**: full diff for all, but only read full file contents for the top 20 files by lines changed. Note in the report which files had abbreviated analysis.
@@ -165,7 +165,7 @@ For both standalone and closeout use, reuse valid evidence or run **one fresh wh
 
 **Project-review role in that same reviewer:** whenever any profile was loaded, including learnings-only or deletion-only changes, check every applicable profile item and the built-in maintainer lens. Findings are report-only even in fix mode. Do not edit, merge, run commands from profiles, or recursively delegate.
 
-Each subagent receives:
+The reviewer receives:
 - The list of changed files and their paths
 - The full diff from Phase 2
 - The base commit, branch context and contract's linked Reviewer mandate
@@ -186,6 +186,8 @@ The same reviewer, acting as **project-reviewer**, additionally receives all loa
 **Additional specialists:** only for an explicit request or a named risk the whole-change reviewer did not cover. Record that gap and focus; a code area alone is not a trigger. There is no automatic minimum fan-out. For justified parallel agents, use sibling calls and preserve source/item associations.
 
 **Deduplication:** After collecting subagent findings, merge them into the main findings list. Two findings are duplicates if they refer to the same file, overlapping line ranges (within 5 lines), and describe the same underlying issue regardless of categorization. Keep the Phase 3 finding and append new context rather than creating a duplicate. Preserve every project source/item association and force the merged action to `report` if either finding came from project review or the maintainer lens. Display it once under Project review, cross-listing additional source/item associations without counting another finding. When in doubt, keep both findings.
+
+The mandate has the reviewer judge fit first. If it returns `RETHINK`, put its fit paragraph at the top of Project review as a report-only finding; it replaces that reviewer's detailed findings and does not block the parent's own findings or eligible auto-fixes.
 
 Carry each independent-review P1's priority, disposition and verification into the report
 so closeout can prepare its pre-merge PR record. Preserve the repository's equivalent
@@ -274,6 +276,7 @@ Include branch lag, freshness, and temporary-merge verification status (command/
 ```
 Project review:
   Independent review: author <model/family>; reviewer <resolved model/family>; attacks <ledger/evidence>
+  Fit: <holds, or RETHINK with the reviewer's paragraph>
   Profiles: ~/.pi/pr-reviews/OWNER/REPO/review.md (or none)
   Branch currency: N commits behind OWNER/REPO:main at <SHA>; verified
   Temporary merge: <test command> — passed / failed / not run (<reason>)

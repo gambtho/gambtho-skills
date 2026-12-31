@@ -1,6 +1,6 @@
 # `/polish` — analysis categories
 
-Phase 3 of `/polish` runs through these categories. Each finding carries a **confidence** (HIGH or MEDIUM) and an **action** (`auto-fix` if `--fix` is set; `report` otherwise). The auto-fix bar is deliberately conservative — when in doubt between `auto-fix` and `report`, choose `report`. False positives in auto-fix erode trust.
+Phase 3 of `/polish` runs through these categories. Each finding carries a **confidence** (HIGH or MEDIUM) and an **action**: `auto-fix` (applied only with `--fix`, listed as WOULD FIX without it) or `report`. The auto-fix bar is deliberately conservative — when in doubt between `auto-fix` and `report`, choose `report`. False positives in auto-fix erode trust.
 
 This file is read once at Phase 3 start. Skim the whole list, then keep findings grounded in actual repository-search evidence — never report a finding you can't point at a specific line for.
 
@@ -129,9 +129,8 @@ Perform call-chain analysis beyond simple reachability. For each category, searc
 Look for opportunities to reduce nesting via early returns and guard clauses.
 
 **Action**:
-- HIGH confidence + simple structure + unambiguous transformation: `auto-fix`
+- HIGH confidence, simple structure, an unambiguous transformation, and no side effects or cleanup logic after the if-block: `auto-fix`
 - Functions containing `defer`, `finally`, `ensure`, `with` (Python context manager), or any cleanup/teardown logic: `report` (the transformation can change cleanup ordering)
-- When no side effects or cleanup logic follows the if-block and the transformation is straightforward: `auto-fix`
 
 ---
 
