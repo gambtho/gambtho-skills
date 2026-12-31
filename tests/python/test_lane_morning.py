@@ -310,7 +310,7 @@ class MorningTests(unittest.TestCase):
         for value in ('0', '-1'):
             with self.subTest(value=value), self.assertRaises(SystemExit) as caught, \
                  contextlib.redirect_stderr(io.StringIO()) as err:
-                self.main('--check', '--state-words', value)
+                self.m.main(['--root', str(self.root), '--check', '--state-words', value])
             self.assertEqual(caught.exception.code, 2)
             self.assertIn('--state-words must be positive', err.getvalue())
         self.assertEqual(path.read_text(), 'previous')
