@@ -46,11 +46,10 @@ writing or starting it. Start with open critical-path or rehearsal steps, then o
 then backlog. Before recommending a cut, confirm the outcome and read what the result's consumer
 requires. Trivially fixable setup (such as a fork) is a task, not a risk.
 
-**Step back at set points.** (a) Before approving a design, ask whether what it builds on
-has been used for real, and cite that outcome's evidence row. Compare the design with the
-decisions in force, especially an explicit `no X`. (b) After **3 merges in one area** with
-no change to its outcome row, stop proposing work there and say so. (c) End of day gives
-one paragraph: outcomes moved today against merges today, and are we heading the right way.
+**Step back at set points.** (a) Before approving a design, check for real use of what it builds on and cite the outcome's evidence row.
+Check decisions in force, especially an explicit `no X`, and the [simplification review rule](references/base-rules.md#before-you-tell-the-human-anything).
+(b) After **3 merges in one area** with no change to its outcome row, stop proposing work there and say so.
+(c) End of day: one paragraph on outcomes moved, merges today and whether we're heading the right way.
 
 **Rehearsal first.** A critical-path step marked `rehearsal` comes before preparing new
 lanes. It is a default: the human overrides it in one word (`skip`, or `later` plus a

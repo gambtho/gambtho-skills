@@ -59,6 +59,8 @@ Fix or answer every thread at the final head. No pre-PR independent review or re
 unless the bot is unavailable at the head or the prompt names a special risk. If the designated
 bot is verified unavailable, follow [pr-closeout's independent review fallback](../../pr-closeout/SKILL.md#independent-review-fallback)
 with the reason recorded. Do not ask the human to retry the bot or enable paid credits.
+Before reporting ready, complete the bounded bot opportunity and final thread and review-body reads;
+report coverage and evidence.
 
 When an independent review is needed, lead with the [shared review framing](../../../references/review-framing.md).
 Ask the reviewer to use the whole change, not the author's claims. After fit, also consider
@@ -72,13 +74,13 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
 - **Setup burden:** a design lists each step a person must do on each machine (once, and after a reboot), and flags
   any that needs a desktop login, admin rights, a GUI, a browser, or repeating. Each flagged step needs a way to avoid
   it, or a reason it can't be avoided.
+- **What could be dropped:** before the design `/second-opinion`, write the smallest version
+  that meets the acceptance criteria. Name any requirement that drives most of the code and
+  estimate its cost in product lines.
 - Start both review rounds with the [shared review framing](../../../references/review-framing.md):
   give the context it calls for and ask about fit before the details. Run `/second-opinion` on the
   design alone, revise, and stop for the human's approval. Then write the plan and run
   `/second-opinion --with-spec` on the plan with its design. A plan reviewed without its design doesn't count.
-- Before reporting a PR ready, use the repo's PR review bot as `pr-closeout`'s one review phase;
-  add no specialist unless the prompt names a special risk. Complete the bounded bot opportunity
-  and final thread and review-body reads; report coverage and evidence.
 - Work the human already approved continues under its approved design; don't re-gate it. Audit-only work stops at
   its assigned approval gate.
 - Optional: for risky state transitions, consider the owning lane's bounded, human-approved check in
