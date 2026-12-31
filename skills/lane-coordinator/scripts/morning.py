@@ -388,7 +388,7 @@ def lane_pattern(legacy=True, *, lowercase=False):
 def parse_pr_refs(text, *, include_bare=False):
     """Qualified shorthand and GitHub PR URLs, plus bare asks when requested."""
     # Consume other URLs too, so their paths and fragments cannot become shorthand refs.
-    pattern = re.compile(r"(?<![\w./@:+-])(\*{1,3}|_{1,3})?([a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>\"'`()\[\]|]+)"
+    pattern = re.compile(r"(?<![\w./@+-])(\*{1,3}|_{1,3})?([a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>\"'`()\[\]|]+)"
                          r"|\b([\w.-]+(?:/[\w.-]+)?)#(\d+)((?:/#\d+)*)"
                          r"|(?<![\w/#])#(\d+)\b")
     default_repo = REPOS[0] if len(REPOS) == 1 else None

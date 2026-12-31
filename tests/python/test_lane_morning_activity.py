@@ -53,10 +53,10 @@ class StateParsingTests(unittest.TestCase):
     def test_emphasized_pr_urls_keep_the_full_url_span(self):
         bare_url = 'https://github.com/example/project/pull/12'
         suffixed_url = bare_url + '/files?filter=core#discussion_r1_'
-        for marker in ('**', '_'):
+        for marker in ('**', '_', ''):
             for url in (bare_url, suffixed_url):
                 with self.subTest(marker=marker, url=url):
-                    text = f'Review {marker}{url}{marker}.'
+                    text = f'Review:{marker}{url}{marker}.'
                     [ref] = morning.parse_pr_refs(text)
                     self.assertEqual((ref['repo'], ref['number']), ('example/project', 12))
                     self.assertEqual(text[ref['start']:ref['end']], url)
