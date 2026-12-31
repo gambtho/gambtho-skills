@@ -3,9 +3,9 @@ name: second-opinion-core
 description: Get an independent review of a spec or implementation plan from a model in a different family, verified against the actual repository. Run proactively after writing or substantially revising a non-trivial spec or implementation plan, before implementation begins. Also use for explicit second-opinion, design-review, or plan-review requests.
 ---
 
-# Second Opinion — Independent Pi Review
+# Second Opinion — Independent Review
 
-Review a design document or implementation plan against the actual repository using one isolated subagent running a different model.
+Review a design document or implementation plan against the actual repository using one isolated reviewer from a different model family than the author.
 
 **Invocation input:** Interpret text supplied with the skill invocation or the user's surrounding request: `[path] [--with-spec | --with-plan] [--model provider/model] [--design-red-team]`. Use the `/second-opinion` prompt wrapper for normal invocation, or `/skill:second-opinion-core` to load the skill directly. The red-team flag is off by default and is only for a design the prompt or human explicitly opts into.
 
@@ -28,46 +28,32 @@ Review one document by default. Pair a spec and plan only when two paths, `--wit
 
 ## Select an independent model
 
-Use the shared [review-model routing contract](../../references/review-model-routing.md).
-Prefer `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` when it is executable: write
-the review request privately, pass the author/current family, and run the first eligible
-route with fallback handled by the helper. If it is unavailable, apply the contract's
-identical ordered table and Pi-role fallback. A Microsoft repository never reaches
-personal Claude or Codex CLIs. `--prompt-file` is the input: include the full material
-being reviewed. `--body-file` is the output path for the review, not the material.
+The reviewer must come from a different model family than the author: the model that
+wrote the document, which is usually the current one. The shared
+[review-model routing contract](../../references/review-model-routing.md) says how; its
+program picks the first eligible route for the repository and handles fallback itself.
+Do not choose a model or dispatch a subagent for this review.
 
-MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the current model's family is unknown, report the conflict rather than guessing.
+MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the author's family is unknown, report the conflict rather than guessing.
 
-Use the model supplied by `--model` when present, but do not ask the helper to select a
-default route: set `REVIEW_MODEL_SELECTED_MODEL` and `REVIEW_MODEL_EXPLICIT_MODEL=1`, then
-run that exact mode-eligible provider/model with the same family and identity checks. If it is same-family or cannot resolve, report the
-conflict rather than silently falling back. Without an override, let the installed helper
-run the first eligible route from the shared ordered list and return its
-`REVIEW_MODEL_RECORD`.
-
-When the helper is absent or not executable, use the shared contract's ordered
-candidates and Pi-role table. Filter by effective repository mode and author family.
-
-State the target document, repository root, current model, selected route or
-`subagent_type`, and reviewer model before dispatching. Verify the actual resolved model
-in the helper record, process JSON, or tool receipt before accepting the review: its family
-must differ from the current model's. If resolution is unavailable or mismatched, report
-incomplete independence; do not silently substitute a same-family reviewer.
+Pass `--model` through only when the invocation supplied one. If that model is
+same-family or cannot resolve, report the conflict rather than silently falling back.
 
 ## Dispatch
 
-If an explicit `--model` was supplied, run only that exact mode-eligible route and apply
-the identity checks; do not invoke helper default selection. Otherwise, if the helper is
-executable, run it and treat its result as terminal: a complete verified record is the
-review; any nonzero result is incomplete or blocked, not permission to start a replacement
-subagent. If the helper is absent, consume a successful helper-absent CLI route
-and verify its model record. Follow the shared contract's [exact-route fallback rule](../../references/review-model-routing.md#helper-absent-fallback).
-When the next eligible route is a Pi role, issue one foreground `subagent` call with a
-self-contained `prompt`, a 3–5 word `description` such as `Review implementation plan`, and
-the selected `subagent_type`; pass an explicit `model` only when `--model` was supplied.
-For every route, give the reviewer the repository root, selected document paths and repository
-instructions. Read the shared [review framing](../../references/review-framing.md) and include
-its text in the dispatched prompt so the reviewer needn't locate the installed package.
+State the target document, repository root and author family before running. Write the
+review request to a private file outside the repository: the shared
+[review framing](../../references/review-framing.md) text, the instructions and output
+format below, the repository instructions that apply, and the full text of each selected
+document. `--prompt-file` is the input: the reviewer reads the repository but nothing
+outside it, so a document kept elsewhere must be in this file. `--body-file` is the output
+path for the review, not the material.
+
+Run the contract's program once with that file, the repository root and the author's
+family. On exit 0 the body file is the review; check the actual resolved model in the
+record and state it. Any nonzero result is incomplete or blocked: report incomplete
+independence, and do not start a replacement reviewer or a same-family substitute.
+
 Provide the context it calls for and ask its open fit questions before the checks below.
 
 - Act only as a reviewer; do not modify files.
@@ -98,7 +84,7 @@ SUMMARY:
 3–5 sentences
 ```
 
-If the subagent cannot read the repository or document, report the failure and draw no design conclusion.
+If the reviewer could not read the repository or a document, report the failure and draw no design conclusion.
 
 ## Opt-in design red-team
 

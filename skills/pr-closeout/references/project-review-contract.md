@@ -39,14 +39,12 @@ Use the [independent fallback](../SKILL.md#independent-review-fallback) when the
 unavailable at that head. The lane prompt may name a separate review for a special risk.
 
 For other work, use one fresh whole-change reviewer: correctness, silent failures, relevant
-language/type checks, plan rulings, the built-in maintainer lens and profiles. Resolve that
-reviewer with the [review-model routing contract](../../../references/review-model-routing.md):
-prefer the installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`, otherwise apply its
-ordered route table and helper-absent Pi fallback. Choose a read-only review role whose configured
-model is in a different family from the author's, verify the resolved model, and record
-route/model/`model_observed` plus both identities/families. A configured route that resolves
-to the wrong model is a terminal
-integrity failure. Report incomplete independence if an eligible reviewer or author is unknown.
+language/type checks, plan rulings, the built-in maintainer lens and profiles. Run that
+reviewer with the program in the [review-model routing contract](../../../references/review-model-routing.md),
+which picks a read-only reviewer in a different family from the author's. Verify the
+resolved model in its record, and record route, model and `model_observed` plus both
+identities/families. A nonzero result is final: report incomplete independence, as when
+the author is unknown.
 Follow the [Reviewer mandate](../../adversarial-review/SKILL.md#reviewer-mandate): report-only,
 falsify claims, challenge unneeded code, supply reproductions or complete file:line arguments,
 log attempted/disproved attacks. Import the mandate, not its two-reviewer dispatch. Parent cleanup
