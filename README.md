@@ -93,6 +93,20 @@ To uninstall without updating, run the Claude Code `uninstall` and marketplace
 Some prompts dispatch Pi subagents by name (`inspector`, `deep`, `review`, `rush`).
 Your Pi setup must define those agents.
 
+## What the skills expect
+
+Most skills need only Git and, for PR work, `gh`. These need more, and stop or report
+incomplete coverage when it is missing; they don't substitute something weaker.
+
+| Skill | Needs |
+|---|---|
+| `polish-core`, `pr-closeout`, `second-opinion-core`, `adversarial-review` | A reviewer from a different model family than the author, chosen by [review-model-routing.md](references/review-model-routing.md). That is a `review-model` helper at `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` when one is installed, otherwise the bundled scripts: Pi with GitHub Copilot models, plus the `claude` and `codex` CLIs only in a repository whose `.review-model.json` says `{"mode":"open-source"}`. In Claude Code without Pi, the independent review is reported incomplete. |
+| `cold-read` | The `pi` CLI, for a reader with no tools or project context. |
+| `overnight-improve` | Pi only: the `pi-ralph-wiggum` extension (`ralph_start`, `ralph_done`), `/permission-system`, the worktree guard and a `using-git-worktrees` skill. |
+| `implementation-plan` | For an executable plan, the `writing-plans` task format from the superpowers skills. |
+| `lane-coordinator` | The developerlanes `lane` CLI, `gh` and Python 3.10 or later. |
+| `pr-closeout` | `gh`, `jq` and Python 3.11 or later for the content-identity helper. |
+
 ## Project-aware polish
 
 Every `/polish` review includes a small maintainer checklist: one change per PR,
