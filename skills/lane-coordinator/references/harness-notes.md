@@ -16,8 +16,7 @@ report a capability blocker rather than silently skipping or replacing them.
 | Worktree writes | Normal git worktrees | The worktree guard blocks writes in primary checkouts; use linked worktrees |
 
 On other harnesses, read pending attention at the start of coordinator work. If the
-harness wakes on background command exit, see the ledger's
-[one-shot watch](open-items.md#one-shot-watch).
+harness wakes on background command exit, see the [watch guidance](base-rules.md#writing-prompts-and-starting-lanes).
 
 A lane host starts its tasks through developerlanes; the worker enrollment pins the
 harness, so add no client-side agent flag. There is no manual launch path.

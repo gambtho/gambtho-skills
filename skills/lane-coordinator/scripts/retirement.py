@@ -13,7 +13,6 @@ from collections import Counter, defaultdict
 from contextlib import contextmanager
 
 import morning
-import open_items
 
 MAX_ENTRIES = 10_000
 MAX_DOCUMENT = 1024 * 1024
@@ -148,32 +147,18 @@ def reports(root, prefix):
     return groups, unknown_entries
 
 
-def ledger_references(raw, prefix):
-    def subject_refs(value):
-        if isinstance(value, open_items.Task):
-            return f'{prefix}{value.number} {value.project}-{value.number}'
-        if isinstance(value, open_items.PR):
-            return f'{value.repo}#{value.number} #{value.number} https://github.com/{value.repo}/pull/{value.number}'
-        if isinstance(value, open_items.Gate):
-            return f'{subject_refs(value.task)} {value.card_hash}'
-        if isinstance(value, open_items.Evidence):
-            return value.criterion
-        return open_items.label(value)
+def unique_keys(pairs: list[tuple[str, object]]) -> dict:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError('duplicate JSON object key')
+    return values
 
-    for item in open_items.parse(raw):
-        subject = item.subject
-        if isinstance(subject, open_items.PullRequest):
-            refs = [subject.pr]
-            if follow := subject.after_merge:
-                refs.extend([follow.task, follow.actor, follow.action])
-        elif isinstance(subject, open_items.Owner):
-            refs = [subject.key, subject.evidence]
-        elif isinstance(subject, open_items.Gate):
-            refs = [subject]
-        else:
-            refs = [subject.waiting, *subject.requires]
-        yield f'OPEN-ITEMS.json:{item.id}', ' '.join([
-            item.id, item.topic or '', item.actor, item.action, *(subject_refs(ref) for ref in refs)])
+
+def text(value: object, name: str, pattern: str | None = None) -> str:
+    if (not isinstance(value, str) or not value.strip() or not value.isprintable()
+            or (pattern is not None and not re.fullmatch(pattern, value))):
+        raise ValueError(f'invalid {name}')
+    return value
 
 
 def state_rows(state, prefix):
@@ -197,13 +182,14 @@ def state_rows(state, prefix):
     return closed, references
 
 
-REPO_NAME = open_items.REPO
-PROJECT_NAME = rf'(?:{REPO_NAME}|{open_items.SLUG})'
+SLUG = r'[A-Za-z0-9][A-Za-z0-9_.-]*'
+REPO_NAME = r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+'
+PROJECT_NAME = rf'(?:{REPO_NAME}|{SLUG})'
 REPO_ENTRY = re.compile(r'^(?P<repo>.+?)(?:\s*\((?P<alias>[^()]*)\))?$')
 REPO_REF = re.compile(rf'(?<![\w./-])({REPO_NAME})(?=#\d+)', re.I)
 GITHUB_REPO = re.compile(rf'https://github\.com/({REPO_NAME})(?![\w.-])', re.I)
 PROJECT_FIELD = re.compile(r'(?:^|[;|])[ \t]*(?:\*\*)?(?:Project|Repo(?:sitory)?):(?:\*\*)?[ \t]*([^;|]+)', re.I)
-TASK_ID = rf'({open_items.SLUG})-([1-9][0-9]*)'
+TASK_ID = rf'({SLUG})-([1-9][0-9]*)'
 TASK_IN_CELL = re.compile(rf'(?<![\w./-]){TASK_ID}(?![\w./-])', re.I)
 FILE_SUFFIX = re.compile(r'\.(?:md|markdown|json|ya?ml|txt|log|html)$', re.I)
 TASK_NAME = re.compile(TASK_ID, re.ASCII)
@@ -377,7 +363,7 @@ def artifact_hints(path, data, prefix, activity=None):
             if evidence_file:
                 record, duplicates = decode_evidence_json(data)
             else:
-                record = json.loads(data, object_pairs_hook=open_items.unique_keys,
+                record = json.loads(data, object_pairs_hook=unique_keys,
                                     parse_constant=reject_json_constant if require_decodable else None)
                 duplicates = False
         except (ValueError, RecursionError):
@@ -695,8 +681,6 @@ def manual_topic_report_keys(root, groups, unknown, prefix, topics):
 
 
 def repository_lanes(root, path, groups, state, prefix, repos, aliases, activity):
-    # Ledger task numbers are not coordinator lane IDs. The ledger is still
-    # checked independently for reference protections on manual topics/files.
     with historical_lane_hints(path, prefix, activity) as (history_state, artifacts):
         for lane, hints in state_lane_hints(state, prefix).items():
             history_state[lane].update(hints)
@@ -975,33 +959,28 @@ def audit(args, today, lane_prefix):
             before = stamp(os.fstat(root))
             def snapshot(fd):
                 return [document(fd, name, optional) for name, optional in (
-                    ('STATE.md', False), ('COORDINATION.md', False),
-                    ('OPEN-ITEMS.json', True), ('coordination.json', True))]
+                    ('STATE.md', False), ('COORDINATION.md', False), ('coordination.json', True))]
 
             inputs = snapshot(root)
             state, config = (raw.decode('utf-8') for raw in inputs[:2])
             if not state.strip() or not config.strip():
                 raise ValueError('empty STATE.md or COORDINATION.md')
             try:
-                settings = {} if inputs[3] is None else json.loads(inputs[3], object_pairs_hook=open_items.unique_keys)
+                settings = {} if inputs[2] is None else json.loads(inputs[2], object_pairs_hook=unique_keys)
                 if not isinstance(settings, dict) or not isinstance(settings.get('lane_prefix', ''), (str, type(None))):
                     raise ValueError('expected an object with a string lane prefix when set')
             except ValueError as exc:
                 raise ValueError(f'coordination.json: {exc}') from exc
             prefix = args.lane_prefix if args.lane_prefix is not None else lane_prefix(settings, config) or 'W'
-            open_items.text(prefix, 'lane prefix', r'[A-Za-z][A-Za-z-]*')
+            text(prefix, 'lane prefix', r'[A-Za-z][A-Za-z-]*')
             closed, refs = state_rows(state, prefix)
             if any(count > 1 for count in Counter(key.casefold() for key, _, _ in closed).values()):
                 raise ValueError('STATE.md: duplicate closed lane rows')
-            if inputs[2] is not None:
-                refs.extend(ledger_references(inputs[2], prefix))
-            elif re.search(r'\bOpen items:[ \t]*ledger\b', config, re.I):
-                raise ValueError('required OPEN-ITEMS.json is missing')
-            topics = [(open_items.text(key, 'topic', open_items.SLUG), dt.date.fromisoformat(date),
-                       open_items.text(source, 'topic source')) for key, date, source in args.topic]
+            topics = [(text(key, 'topic', SLUG), dt.date.fromisoformat(date),
+                       text(source, 'topic source')) for key, date, source in args.topic]
             if len({key.casefold() for key, _, _ in topics}) != len(topics):
                 raise ValueError('duplicate topic')
-            refs.extend((open_items.text(source, 'pin source'), open_items.text(key, 'pin key'))
+            refs.extend((text(source, 'pin source'), text(key, 'pin key'))
                         for key, source in args.pin)
             groups, unknown_entries = reports(root, prefix)
             old_topics = [(key, (today - last).days, source) for key, last, source in topics

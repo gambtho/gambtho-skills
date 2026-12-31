@@ -20,18 +20,35 @@ in [lane-rules.md](lane-rules.md).
 
 ## One writer, one home
 
-- Only the coordinator writes STATE. Lanes write their numbered reports; other sessions
-  leave notes in the project's report folder.
-- Only the coordinator writes `OPEN-ITEMS.json`. STATE owns waits unless private
-  `COORDINATION.md` says `Open items: ledger`. In ledger mode a missing file is broken
-  coverage; don't fall back to STATE or chat. Use the [reload and pilot guide](open-items.md)
-  for validation, cutover and rollback.
+- Only the coordinator writes STATE, the one home for waits. Lanes write their numbered
+  reports; other sessions leave notes in the project's report folder.
 - Stage named files only in the coordination folder; never `git add -A` or `commit -a`
   where lanes write reports.
 - Run `coordinator.py now` (or `date -u`) immediately before quoting any time to the
   human or a lane, and use that observed value for STATE stamps, notes and replies; never estimate.
 - Keep decisions in an append-only ledger (`DECISIONS.md`, one dated row each; for a
   changed decision add a row, the last row wins). STATE lists only those in force.
+
+## Reload before acting
+
+On the first turn, after restart or compaction, and whenever you're unsure a reload
+finished, rebuild the active set before the next coordination action. Use a
+post-compaction callback only if the harness supports it. Otherwise do this on the first
+summarized turn, even if the summary says nothing changed.
+
+1. Read project identity, `AGENTS.md`, `COORDINATION.md`, and `STATE.md`. Refresh live
+   lane state using the bundled coordinator skill. Recover waits, goals, outcomes
+   (including pending tries), plans and in-force decisions from STATE.
+2. Read pending attention from scratch, without `--cursor`:
+   `lane wait --attention --by <coordinator-id> --timeout 0 --json`. Use the coordinator
+   name from the `--by` value in the project's lane launch records. If the controller
+   can't be read, mark attention coverage unknown. Look up exact cards, reports and uncertain starts.
+   Pickup doesn't resolve a wait, and a missing card doesn't either. A replacement card
+   hash is a different decision target. Read `STATE-archive.md` or legacy history only
+   for a lookup or closure reconciliation.
+3. Recheck exact evidence before acting. Don't restore approvals from a summary.
+   A changed PR head needs new checks. Queued and merged describe lifecycle, not
+   readiness. For PR asks, follow [the live checks below](#before-you-tell-the-human-anything).
 
 ## Audit retirement candidates and declared repositories
 
@@ -40,7 +57,7 @@ in [lane-rules.md](lane-rules.md).
   Limits or incomplete evidence are reasons to stop rather than guess about affected entries.
   Never clean up from an advisory list.
 - Before adding `--references-reviewed`, reconcile live lanes, pending attention, open and parked
-  ledger rows (or legacy waits), plans, pending outcome tries, in-force decisions and active
+  waits in STATE, plans, pending outcome tries, in-force decisions and active
   memory/lookup pointers. The first pass exits 1 and tells you to reconcile those references
   and rerun with `--references-reviewed`. A scan error must be fixed first. Add
   `--pin <topic-slug|lane-id|group|path> <source-pointer>` for
@@ -108,15 +125,12 @@ in [lane-rules.md](lane-rules.md).
   Launch through the installed bundled coordinator's start, recovery and input contract.
   Attach the overlay, [lane-rules.md](lane-rules.md) and any needed effort file, review profile or issue text.
   Save the receipt and use its lookup for uncertainty; never invent a second launch recipe.
-- Whenever a lane is open, the ledger has PR rows, or you need one-shot wakes on
-  saved ledger edits (including a ledger with only non-PR rows), keep one
-  `scripts/coordinator.py watch --by <coordinator-id>` running as a **background** command
-  (Claude Code: `run_in_background`). Without a background-command tool, use a
-  separate persistent terminal, not an untracked shell job. Check that the watch is
-  running after a lane start, session restart or compaction. Restart the normal watch
-  after it exits; for exit-based harnesses follow the ledger's
-  [one-shot restart rules](open-items.md#one-shot-watch). In ledger mode add
-  `--open-items-root <folder>` to the same command. The only saved state is the
+- Whenever a lane is open, keep one `scripts/coordinator.py watch --by <coordinator-id>`
+  running as a **background** command (Claude Code: `run_in_background`). Without a
+  background-command tool, use a separate persistent terminal, not an untracked shell job.
+  Check that the watch is running after a lane start, session restart or compaction.
+  It exits on an actionable lane change, failure or timeout. Read its output and re-arm
+  it after each exit while lanes are open. The only saved state is the
   per-name lane cursor at `$XDG_CACHE_HOME/gambtho-skills/coordinator-watch/`
   (under `~/.cache` if `XDG_CACHE_HOME` is unset). It isn't a substitute for the full
   reload and fresh pending-attention read.

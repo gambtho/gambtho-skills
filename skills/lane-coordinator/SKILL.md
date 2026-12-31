@@ -28,7 +28,7 @@ to start or publish a lane never lets you take over by editing or using a shadow
 ## Every turn
 
 Reply to **every user message** before running anything; acknowledge it first if the answer needs checks.
-Then [reload before acting](references/open-items.md#reload-before-acting) as needed and check STATE and live lane
+Then [reload before acting](references/base-rules.md#reload-before-acting) as needed and check STATE and live lane
 state as the bundled skill describes. Unknown status isn't a clean sweep.
 Run anything expected to take more than about 30 seconds in the background. Run one action per command.
 Instructions and human gates travel through `lane`; the owner can also answer in the lane's pane. No separate notes or messaging channel satisfies a gate.
@@ -106,7 +106,7 @@ unless a PR is open or commits are unpublished. Respect closure gates.
    who owns it and where to take it. Otherwise lead with the outcome or the coordinator's next step, with no owner ask.
    Give evidence re-observed now, not copied from an earlier message. For a gate, keep any choice keys,
    one recommendation and one batched instruction. Push a new human action once per lane state change
-   through the [harness tool](references/harness-notes.md) and record it in STATE (don't duplicate ledger waits).
+   through the [harness tool](references/harness-notes.md) and record it in STATE.
 4. Use [covered answers](references/covered-answers.md) to cite existing authority, not grant
    new approval. Anything unclear goes to the human. Read report `Candidate learnings`, record
    accepted ones, commit and push the private store, and note the update in STATE under the
@@ -123,10 +123,10 @@ Update its next piece as pieces start and merge. After the last piece merges, tr
 or record the pending try, owner and date against it before removing the plan row.
 
 Decisions in force carry IDs (`D1`…) and point to their full record; keep about 10.
-**Replace, don't add**: one home per fact. Keep waits in STATE unless [opted in](references/open-items.md#pilot-before-switching).
+**Replace, don't add**: one home per fact. Keep waits in STATE.
 Follow the bundled skill's task closure and archive procedure; do not treat closure as outcome acceptance.
 Keep STATE within its word budget and every decision still in force. Never bulk-delete old files; deleting history needs the human's exact approved list.
-Pick-up test: state the goal, each outcome's status and the human's next decision from STATE and the full view if opted in.
+Pick-up test: state the goal, each outcome's status and the human's next decision from STATE.
 Durable facts go to [COORDINATION.md](references/coordination-template.md) and [PEOPLE.md](references/people-template.md);
 update the [fleet file](references/fleet-template.md) the same turn a host or fleet fact changes.
 

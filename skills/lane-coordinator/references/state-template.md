@@ -26,9 +26,7 @@ before deletion. Unknown safety or
 size is not deletion-ready. The bundled skill owns cleanup order; applying a cleanup plan can
 remove a worktree, so the project's deletion authority still applies. Pick-up test: a fresh
 session can state the goal, each outcome's status and the human's next
-decision from this file (and the full live view in ledger mode). With `Open items: ledger`
-in COORDINATION.md, replace migrated waits with pointers; preserve the lane row and launch
-identity. See open-items.md for reload, cutover and rollback. -->
+decision from this file. -->
 
 **Goal (required):** <one line in the human's words> (<date>).
 
@@ -58,7 +56,6 @@ Keep this table even when empty; never trim or archive it at end of day. No row 
 or for a Maintenance lane. Keep one row per approved multi-PR plan until its last piece merges or the owner drops it.
 Cite the outcome IDs in the Plan cell; if there are none, stop and ask. Keep pieces named and ordered in the
 approved plan, including folded-in issues. On the last merge, try each outcome next or record its pending try, owner and date.
-In ledger mode, keep the outcome and date here and link to the owner-try item for the action.
 Change a row's Goal, Not doing or hold status only by quoting the owner's words with the date in the Plan cell.
 Never say the owner is holding a plan without those words.
 
@@ -81,18 +78,13 @@ Parked: <links to paused lane rows, without repeating their facts>.
 
 ## Needs the human
 
-Legacy: priority-ordered one-liners; link to a lane row rather than repeating its facts.
-In ledger mode, point to `OPEN-ITEMS.json` or its item IDs instead of copying waits.
-Use owner rows for no-card decisions, tries, commands and replies. Put a published
-lane's close-after-merge action on its PR row. Point the lane's next-action cell to
-the ledger ID; keep all five cells and the launch identity.
+Priority-ordered one-liners; link to a lane row rather than repeating its facts.
 
 1. <decision or action and link, or none>
 
 ## Waiting on others
 
-Legacy: only waits not already a lane row's next actor. In ledger mode, point to
-ledger IDs instead of repeating prerequisites, people or actions.
+Only waits not already a lane row's next actor.
 
 - **<person>:** <question or action and link>
 
