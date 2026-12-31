@@ -47,7 +47,7 @@ then backlog. Before recommending a cut, confirm the outcome and read what the r
 requires. Trivially fixable setup (such as a fork) is a task, not a risk.
 
 **Step back at set points.** (a) Before approving a design, check for real use of what it builds on and cite the outcome's evidence row.
-Check decisions in force, especially `no X`, and the [simplification review rule](references/base-rules.md#before-you-tell-the-human-anything).
+Check decisions in force, especially an explicit `no X`, and the [simplification review rule](references/base-rules.md#before-you-tell-the-human-anything).
 (b) After **3 merges in one area** with no change to its outcome row, stop proposing work there and say so.
 (c) End of day: one paragraph on outcomes moved, merges today and whether we're heading the right way.
 
