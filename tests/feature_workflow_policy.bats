@@ -110,12 +110,16 @@ PY
 @test "overnight uses the remote base and cleans untracked files on rollback" {
   local skill="$REPO_ROOT/skills/overnight-improve/SKILL.md"
   local preflight="$REPO_ROOT/skills/overnight-improve/references/preflight-checklist.md"
-  run grep -F 'git worktree add -b "$BRANCH" <worktree-path> origin/main' "$preflight"
+  run grep -F 'git worktree add -b "$BRANCH" <worktree-path> "origin/$BASE_BRANCH"' "$preflight"
   [ "$status" -eq 0 ]
-  run grep -F 'git log --oneline main..HEAD' "$skill"
+  run grep -F 'BASE_BRANCH=${BASE_BRANCH:-main}' "$preflight"
+  [ "$status" -eq 0 ]
+  run grep -E 'git log --oneline (main|origin/main)\.\.HEAD|--base main' "$skill"
   [ "$status" -eq 1 ]
-  run grep -Fc 'git log --oneline origin/main..HEAD' "$skill"
-  [ "$output" -eq 3 ]
+  run grep -Fc 'git log --oneline origin/{{base_branch}}..HEAD' "$skill"
+  [ "$output" -eq 2 ]
+  run grep -F 'gh pr create --base {{base_branch}} ' "$skill"
+  [ "$status" -eq 0 ]
   local rollback
   rollback=$(awk -F '`' '/^- For rollback only/ {print $2}' "$skill")
   [ -n "$rollback" ]

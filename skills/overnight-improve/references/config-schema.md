@@ -9,6 +9,7 @@ improve_skill: improve             # required — available Pi skill name to loa
 max_iterations: 15                 # required — total iterations before PHASE 2 wrap-up fires
 max_wrap_iterations: 3             # required — max PR review follow-up rounds in PHASE 2
 branch_prefix: overnight-improvements  # required — the loop creates branch `<prefix>-YYYY-MM-DD`
+base_branch: main                  # optional — branch the run starts from and the PR targets; default `main`
 
 gates:                             # required — ordered list of gates that must exit 0 to commit
   - name: <human-readable label>   # required — used in state file logs
