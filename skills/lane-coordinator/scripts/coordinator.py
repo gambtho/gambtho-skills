@@ -105,6 +105,26 @@ def read(path: pathlib.Path) -> str | None:
         return None
 
 
+def optional_file(path: pathlib.Path) -> bool:
+    """Only an absent entry is optional; broken links and non-files fail the read."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    if not path.is_file():
+        raise OSError(f'not a readable file: {path.name}')
+    return True
+
+
+def optional_json_object(path: pathlib.Path) -> dict:
+    if not optional_file(path):
+        return {}
+    document = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(document, dict):
+        raise ValueError(f'{path.name} is not a JSON object')
+    return document
+
+
 def section(text: str, heading: str) -> list[tuple[int, str]]:
     """Lines (1-based number, text) under the first heading containing `heading`."""
     lines, inside, level = [], False, 0
@@ -220,15 +240,6 @@ def sentences(text: str) -> list[tuple[int, str]]:
     return out
 
 
-def base_sentences() -> list[tuple[str, str, set]]:
-    rows = []
-    for name in ('base-rules.md', 'lane-rules.md'):
-        text = read(REFS / name) or ''
-        text = text.split('\n## Effort file', 1)[0]
-        rows += [(name, sentence, set(sentence.split())) for _, sentence in sentences(text)]
-    return rows
-
-
 def copied(text: str, base: list[tuple[str, str, set]]) -> list[tuple[int, str]]:
     hits = []
     for offset, sentence in sentences(text):
@@ -328,14 +339,6 @@ def lane_prefix(config: dict, markdown: str) -> str | None:
     return value if isinstance(value, str) and not value.startswith('<') else None
 
 
-def load_lane_prefix(root: pathlib.Path) -> str | None:
-    try:
-        config = json.loads(read(root / 'coordination.json') or '{}')
-    except json.JSONDecodeError:
-        config = {}
-    return lane_prefix(config if isinstance(config, dict) else {}, read(root / 'COORDINATION.md') or '')
-
-
 def state_budget(root: pathlib.Path, default: int, override: int | None) -> int:
     if override is not None:
         return override
@@ -348,10 +351,17 @@ class Audit:
                  prompt_days: int):
         self.today, self.fleet, self.state_words, self.prompt_days = today, fleet, state_words, prompt_days
         self.stale = sorted(set([*fleet['retired'], *stale]))
-        self.base = base_sentences()
         self.default_state_words = load_morning().WORD_BUDGETS['STATE']
         self.rows: list[dict] = []
         self.incomplete = False
+        self.base: list[tuple[str, str, set]] = []
+        for name in ('base-rules.md', 'lane-rules.md'):
+            text = read(REFS / name)
+            if text is None:
+                self.add(name, 1, 'read', 'skill package', f'unreadable bundled {name}', incomplete=True)
+                continue
+            text = text.split('\n## Effort file', 1)[0]
+            self.base.extend((name, sentence, set(sentence.split())) for _, sentence in sentences(text))
 
     @property
     def outcome(self) -> Outcome:
@@ -370,18 +380,21 @@ class Audit:
         label = root.name
         rel = lambda path: f'{label}/{path.relative_to(root).as_posix()}'
         project = owner[:-len('-coord')] if owner.endswith('-coord') else owner
-        overlay = {name: read(root / name) for name in OVERLAY_FILES if (root / name).is_file()}
+        overlay = {}
+        for name in (*OVERLAY_FILES, 'PEOPLE.md'):
+            path = root / name
+            try:
+                if optional_file(path):
+                    overlay[name] = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeError):
+                overlay[name] = None
+                self.add(rel(path), 1, 'read', owner, f'unreadable {name}', incomplete=True)
+        people = overlay.pop('PEOPLE.md', None)
         state_path = root / 'STATE.md'
         state = read(state_path)
         # Pointers, not copies.
-        agents = overlay.get('AGENTS.md')
-        if agents is None:
-            unreadable = 'AGENTS.md' in overlay
-            detail = 'unreadable AGENTS.md' if unreadable else 'missing AGENTS.md (the project overlay)'
-            self.add(f'{label}/AGENTS.md', 1, 'pointer', owner, detail, incomplete=unreadable)
-        for name, text in overlay.items():
-            if text is None and name != 'AGENTS.md':
-                self.add(f'{label}/{name}', 1, 'read', owner, f'unreadable {name}', incomplete=True)
+        if 'AGENTS.md' not in overlay:
+            self.add(f'{label}/AGENTS.md', 1, 'pointer', owner, 'missing AGENTS.md (the project overlay)')
         pointer_text = ' '.join(text or '' for text in overlay.values())
         for name in ('base-rules.md', 'lane-rules.md'):
             if name not in pointer_text:
@@ -398,10 +411,8 @@ class Audit:
         scanned = dict(overlay)
         if state is not None:
             scanned['STATE.md'] = state
-        if (root / 'PEOPLE.md').is_file():
-            scanned['PEOPLE.md'] = read(root / 'PEOPLE.md')
-            if scanned['PEOPLE.md'] is None:
-                self.add(f'{label}/PEOPLE.md', 1, 'read', owner, 'unreadable PEOPLE.md', incomplete=True)
+        if people is not None:
+            scanned['PEOPLE.md'] = people
         for name, text in scanned.items():
             for number, line in enumerate((text or '').splitlines(), 1):
                 if HISTORY.search(line):
@@ -427,18 +438,25 @@ class Audit:
 
         # Never direct new writes to monthly CLOSED files; legacy history stays read-only.
         archive_sources = dict(scanned)
-        prompt_paths = []
-        prefix = load_lane_prefix(root)
+        prompt_sources = {}
+        config_path = root / 'coordination.json'
+        try:
+            config = optional_json_object(config_path)
+        except (OSError, ValueError):
+            self.add(rel(config_path), 1, 'read', owner, 'unreadable or invalid coordination.json', incomplete=True)
+            config = {}
+        prefix = lane_prefix(config, overlay.get('COORDINATION.md') or '')
         input_prefix = f'{prefix or "W"}-input-'.lower()
         prompts = root / 'lanes'
         for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
             if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
-                text = read(path)
-                archive_sources[path.relative_to(root).as_posix()] = text
+                text = read(path) if path.is_file() else None
                 if text is None:
                     self.add(rel(path), 1, 'prompt-shape', owner, 'unreadable prompt', incomplete=True)
-                elif not path.name.lower().startswith(input_prefix):
-                    prompt_paths.append(path)
+                    continue
+                archive_sources[path.relative_to(root).as_posix()] = text
+                if not path.name.lower().startswith(input_prefix):
+                    prompt_sources[path] = text
         for name, text in archive_sources.items():
             for number, line in enumerate((text or '').splitlines(), 1):
                 archive_write = LEGACY_ARCHIVE_WRITE.search(line)
@@ -472,10 +490,10 @@ class Audit:
             if words > budget:
                 self.add(rel(state_path), 1, 'state-budget', owner, f'{words}/{budget} words', key='budget')
         cutoff = self.today - dt.timedelta(days=self.prompt_days)
-        for path, date in prompt_dates(root, prompt_paths, self.today).items():
+        for path, date in prompt_dates(root, list(prompt_sources), self.today).items():
             if date < cutoff:
                 continue
-            lines = archive_sources[path.relative_to(root).as_posix()].splitlines()
+            lines = prompt_sources[path].splitlines()
             found = [next((n for n, line in enumerate(lines, 1) if line.strip() == heading), None)
                      for heading in PROMPT_HEADINGS]
             absent = [heading for heading, number in zip(PROMPT_HEADINGS, found) if number is None]
@@ -508,9 +526,11 @@ class Audit:
                              key=normalize(line))
         # Loop health.
         friction_path = root / 'reports' / 'SKILL-FRICTION.md'
-        friction = read(friction_path)
-        if friction is None and friction_path.exists():
+        try:
+            friction = friction_path.read_text(encoding='utf-8') if optional_file(friction_path) else None
+        except (OSError, UnicodeError):
             self.add(rel(friction_path), 1, 'read', owner, 'unreadable friction file', incomplete=True)
+            friction = None
         if friction is not None:
             bad, retired_section = [], False
             for number, line in enumerate(friction.splitlines(), 1):
@@ -923,7 +943,11 @@ def lane_brief(project: str) -> tuple[str, bool]:
 
 
 def run_checker(root: pathlib.Path, mode: str, state_words: int | None = None) -> tuple[str, bool]:
-    if not (root / 'coordination.json').is_file():
+    try:
+        configured = optional_file(root / 'coordination.json')
+    except OSError:
+        return 'unknown: cannot read coordination.json', False
+    if not configured:
         return 'not checked: no coordination.json in this folder (see references/morning.md)', True
     command = [sys.executable, str(HERE / 'morning.py'), '--root', str(root)]
     if mode != 'morning':
@@ -1005,11 +1029,9 @@ def coordination_repos(root: pathlib.Path) -> tuple[
 
 def aliased_review_repo(repo: str, store_root: pathlib.Path) -> tuple[str, str | None]:
     try:
-        aliases = json.loads(read(store_root / 'aliases.json') or '{}')
-    except json.JSONDecodeError:
-        return repo, 'aliases.json is not valid JSON'
-    if not isinstance(aliases, dict):
-        return repo, 'aliases.json is not an object'
+        aliases = optional_json_object(store_root / 'aliases.json')
+    except (OSError, ValueError):
+        return repo, 'aliases.json is unreadable or invalid'
     seen = []
     current = repo
     while current in aliases:

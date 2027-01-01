@@ -446,6 +446,30 @@ class AuditTests(Base):
         self.assertTrue(any(row['check'] == 'lane-review' and row['detail'].startswith('unknown:')
                             for row in doc['rows']))
 
+    def test_audit_malformed_project_config_is_unknown(self):
+        (self.dir / 'clean-local/coordination.json').write_text('{bad json')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 2)
+        self.assertEqual([row['detail'] for row in doc['rows']], ['unreadable or invalid coordination.json'])
+
+    def test_audit_unreadable_bundled_rule_is_unknown(self):
+        module = load_script(SCRIPT)
+        read = module.read
+        with mock.patch.object(module, 'read', side_effect=lambda path: None if path == module.REFS / 'base-rules.md'
+                               else read(path)), mock.patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertEqual(module.main(['audit', '--root', str(self.dir / 'clean-local'), '--today', TODAY]), 2)
+        self.assertIn('unreadable bundled base-rules.md', output.getvalue())
+
+    def test_audit_distinguishes_missing_overlay_from_broken_link(self):
+        (self.dir / 'clean-local/AGENTS.md').unlink()
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        self.assertTrue(any('missing AGENTS.md' in row['detail'] for row in doc['rows']))
+        (self.dir / 'clean-local/AGENTS.md').symlink_to('missing.md')
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 2)
+        self.assertTrue(any('unreadable AGENTS.md' in row['detail'] for row in doc['rows']))
+
     def test_audit_unreadable_previous_is_unknown_even_without_rows(self):
         code, doc = self.audit('clean-local', extra=('--previous', 'missing.json'))
         self.assertEqual((code, doc['rows']), (2, []))
@@ -655,6 +679,12 @@ class RoutineTests(Base):
         repos, notes = module.coordination_repos(root)
         self.assertNotIn('example/project', repos)
         self.assertIn('repos must be a nonempty owner/name list', notes[0][2])
+
+    def test_dangling_checker_config_is_not_a_skip(self):
+        (self.dir / 'clean-local/coordination.json').symlink_to('missing.json')
+        result = self.run_script('morning', '--root', 'clean-local')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('unknown: cannot read coordination.json', result.stdout)
 
     def test_invalid_utf8_config_is_reported_as_unknown(self):
         root = self.dir / 'clean-local'
@@ -981,6 +1011,19 @@ class RoutineTests(Base):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('0 PRs merged since 2026-11-21', result.stdout)
         self.assertNotIn('review-store-stale', result.stdout)
+
+    def test_weekly_unreadable_alias_file_is_unknown(self):
+        home = self.tmp / 'home'
+        review_stores = home / '.pi/pr-reviews'
+        store = review_stores / 'example/project'
+        store.parent.mkdir(parents=True)
+        self.commit_review_store(store, '2026-11-28T09:00:00Z')
+        self.configure_review_store('')  # Blank cell uses the default store and aliases.
+        (review_stores / 'aliases.json').write_bytes(b'\xff')
+        self.respond(self.merged_prs())
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY, env_extra={'HOME': str(home)})
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('aliases.json is unreadable or invalid', result.stdout)
 
     def test_weekly_treats_unreadable_review_store_as_unknown(self):
         self.configure_review_store(self.tmp / 'missing-store')
