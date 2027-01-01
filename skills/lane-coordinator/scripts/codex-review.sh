@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cross-family review for Claude-family lanes: Sol through Codex when the repository is open source.
 # Usage: codex-review.sh <prompt-file> <out-prefix>
-# Writes <out-prefix>.md, .model, .stderr and .exit. The installed dotfiles helper is preferred.
+# See the review-model routing contract for output files. The installed dotfiles helper is preferred.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -9,24 +9,9 @@ if [[ $# -ne 2 ]]; then
   exit 2
 fi
 prompt=$1 out=$2 repo_root=''
-if [[ ! -f "$prompt" || ! -r "$prompt" ]]; then
-  echo "codex-review.sh: prompt file not readable: $prompt" >&2
-  exit 2
-fi
-for suffix in md model stderr exit; do
-  if [[ "$prompt" -ef "$out.$suffix" ]]; then
-    echo "codex-review.sh: output $out.$suffix would overwrite the prompt" >&2
-    exit 2
-  fi
-done
-if [[ ! -d "$(dirname -- "$out")" ]]; then
-  echo "codex-review.sh: output directory missing: $(dirname -- "$out")" >&2
-  exit 2
-fi
-
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/review-mode.sh"
-review_resolve_paths
+review_prepare
 helper=${REVIEW_MODEL_HELPER:-${DOTFILES:-$HOME/.dotfiles}/libexec/review-model}
 selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
 explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
@@ -38,14 +23,18 @@ case "$author_family_input" in
   gemini) author_family=gemini ;;
   grok) author_family=grok ;;
   human) author_family=human ;;
-  *) echo "codex-review.sh: unknown author family: $author_family_input" >&2; exit 2 ;;
+  *) echo "codex-review.sh: unknown author family: $author_family_input" >&2; echo 2 >"$out.exit"; exit 2 ;;
 esac
 status=0
 if [[ -x "$helper" && -z "$selected_model" ]]; then
   "$helper" run --repo-root "$repo_root" --author-family "$author_family" \
     --prompt-file "$prompt" --body-file "$out.md" >"$out.model" 2>"$out.stderr" || status=$?
   echo "$status" >"$out.exit"
-  cat -- "$out.model" 2>/dev/null || true
+  if ((status == 0)); then
+    cat -- "$out.model" 2>/dev/null || true
+  else
+    rm -f -- "$out.model" "$out.md"
+  fi
   echo "$status"
   exit "$status"
 fi
@@ -142,7 +131,6 @@ fi
 if ((status == 127)) && [[ -s "$raw" ]]; then status=70; fi
 if ((status == 127)); then
   if [[ -n "$selected_model" && "$explicit_model" == 1 ]]; then
-    ((status == 75)) && status=70
     echo "$status" >"$out.exit"
     exit "$status"
   fi

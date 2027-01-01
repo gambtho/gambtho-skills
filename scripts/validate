@@ -100,7 +100,8 @@ manifest_inventory() {
     [ -n "$path" ] && error "package.json: Pi manifest omits ${kind%?}: $path"
   done < <(comm -23 <(printf '%s\n' "${actual[@]}") <(printf '%s\n' "${declared[@]}"))
 
-  if [ "${#declared[@]}" -ne "$(printf '%s\n' "${declared[@]}" | sort -u | wc -l)" ]; then
+  if [ "${#declared[@]}" -gt 0 ] &&
+    [ "${#declared[@]}" -ne "$(printf '%s\n' "${declared[@]}" | sort -u | wc -l)" ]; then
     error "package.json: Pi $kind inventory contains duplicates"
   elif [ "$(printf '%s\n' "${declared[@]}")" = "$(printf '%s\n' "${actual[@]}")" ]; then
     info "package.json: exhaustive Pi $kind inventory"
@@ -213,27 +214,38 @@ fi
 
 echo
 echo "Tracked symlinks:"
-while IFS= read -r -d '' entry; do
-  metadata=${entry%%$'\t'*}
-  path=${entry#*$'\t'}
-  mode=${metadata%% *}
-  [ "$mode" = 120000 ] || continue
-  link="$ROOT/$path"
-  [ -L "$link" ] || continue
-  target=$(readlink "$link")
-  if [[ "$target" = /* ]]; then
-    error "$path: tracked symlink target must be relative: $target"
-    continue
+if ! worktree=$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null) || [[ "$worktree" != "$ROOT" ]]; then
+  error "not a Git work tree root: tracked symlinks cannot be checked"
+else
+  # Check Git's status before consuming the NUL-delimited index listing.
+  index_entries=$(mktemp "${TMPDIR:-/tmp}/gambtho-validate.XXXXXXXX")
+  trap 'rm -f -- "$index_entries"' EXIT
+  if ! git -C "$ROOT" ls-files -s -z >"$index_entries"; then
+    error "cannot read Git index: tracked symlinks cannot be checked"
+  else
+    while IFS= read -r -d '' entry; do
+      metadata=${entry%%$'\t'*}
+      path=${entry#*$'\t'}
+      mode=${metadata%% *}
+      [ "$mode" = 120000 ] || continue
+      link="$ROOT/$path"
+      [ -L "$link" ] || continue
+      target=$(readlink "$link")
+      if [[ "$target" = /* ]]; then
+        error "$path: tracked symlink target must be relative: $target"
+        continue
+      fi
+      resolved_target=$(resolve_existing_path "$(dirname "$link")/$target") || {
+        error "$path: tracked symlink does not resolve: $target"
+        continue
+      }
+      case "$resolved_target" in
+        "$ROOT"/*) info "$path -> $target" ;;
+        *) error "$path: tracked symlink resolves outside repository: $target" ;;
+      esac
+    done <"$index_entries"
   fi
-  resolved_target=$(resolve_existing_path "$(dirname "$link")/$target") || {
-    error "$path: tracked symlink does not resolve: $target"
-    continue
-  }
-  case "$resolved_target" in
-    "$ROOT"/*) info "$path -> $target" ;;
-    *) error "$path: tracked symlink resolves outside repository: $target" ;;
-  esac
-done < <(git -C "$ROOT" ls-files -s -z)
+fi
 
 echo
 echo "=== Summary ==="

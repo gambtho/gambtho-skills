@@ -2,15 +2,43 @@
 # Resolve helper-absent review policy from the trusted base; default to Microsoft.
 set -euo pipefail
 
-# Paths are relative to the caller; policy and provider execution share one root.
-review_resolve_paths() {
-  local caller
-  caller=$(pwd -P) || return 2
-  [[ "$prompt" == /* ]] || prompt="$caller/$prompt"
-  [[ "$out" == /* ]] || out="$caller/$out"
+# Once the prefix is safe, even a failed preflight must replace prior evidence.
+review_prepare() {
+  local directory prompt_directory suffix
+  [[ "$out" == /* ]] || out="${PWD%/}/$out"
+  [[ "$prompt" == /* ]] || prompt="${PWD%/}/$prompt"
+  directory=${out%/*}/
+  prompt_directory=${prompt%/*}/
+  if [[ -z "${out##*/}" ]]; then
+    echo "${0##*/}: invalid output prefix: $out" >&2
+    return 2
+  fi
+  if [[ ! -d "$directory" ]]; then
+    echo "${0##*/}: output directory missing: $directory" >&2
+    return 2
+  fi
+  for suffix in md model stderr exit; do
+    if [[ "$prompt" -ef "$out.$suffix" ]] ||
+      [[ "${prompt##*/}" == "${out##*/}.$suffix" && "$prompt_directory" -ef "$directory" ]]; then
+      echo "${0##*/}: output $out.$suffix would overwrite the prompt" >&2
+      return 2
+    fi
+  done
+  rm -f -- "$out.model" "$out.exit" "$out.md" "$out.stderr" || return 2
+  if [[ ! -f "$prompt" || ! -r "$prompt" ]]; then
+    echo "${0##*/}: prompt file not readable: $prompt" >&2
+  elif review_resolve_root; then
+    return 0
+  fi
+  echo 2 >"$out.exit"
+  return 2
+}
+
+# Policy and provider execution share one root.
+review_resolve_root() {
   repo_root=${REVIEW_MODEL_REPO_ROOT:-}
   if [[ -z "$repo_root" ]]; then
-    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || printf '%s\n' "$caller")
+    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
   fi
   repo_root=$(CDPATH='' cd -- "$repo_root" && pwd -P) || {
     echo "${0##*/}: repository root is not a directory" >&2
