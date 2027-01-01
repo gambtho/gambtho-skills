@@ -245,6 +245,18 @@ class AuditTests(Base):
         self.assertEqual(self.audit('clean-local'), (0, {'version': 1, 'date': TODAY,
                                                           'notes': [], 'rows': []}))
 
+    def test_prompt_shape_ignores_lane_inputs_but_checks_prompts(self):
+        lanes = self.dir / 'clean-local/lanes'
+        stamp = dt.datetime(2026, 11, 28, 12, tzinfo=dt.timezone.utc).timestamp()
+        for name in ('W-input-brief.md', 'W-input-12-brief.md', 'W12-input-validation.md'):
+            path = lanes / name
+            path.write_text('# Brief\n')
+            os.utime(path, (stamp, stamp))
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
+                         [('clean-local/lanes/W12-input-validation.md', 'prompt-shape')])
+
     def test_prompt_age_uses_git_history_for_clean_files_and_can_widen(self):
         root = self.dir / 'clean-local'
         prompt = root / 'lanes/W12-fix.md'
@@ -885,6 +897,29 @@ class RoutineTests(Base):
         return {'gh pr list': {'out': json.dumps([
             {'number': 17, 'title': 'Recently merged', 'mergedAt': '2026-11-27T10:00:00Z',
              'url': 'https://github.com/example/project/pull/17'}])}}
+
+    def test_review_store_opt_out_overrides_configured_repo_list(self):
+        root = self.dir / 'clean-local'
+        self.configure_review_store('none')
+        coordination = root / 'COORDINATION.md'
+        with coordination.open('a') as table:
+            table.write('| `example/blank` | checkout | owner | merge | 1 | |\n')
+        (root / 'coordination.json').write_text(json.dumps({
+            'repos': ['Example/Project', 'example/config-only'],
+        }))
+        module = load_script(SCRIPT)
+        today = dt.date.fromisoformat(TODAY)
+        with mock.patch.object(module, 'review_store_path', return_value=(root, None)) as store_path, \
+             mock.patch.object(module, 'store_commit_date', return_value=(dt.datetime.combine(today, dt.time()), None)), \
+             mock.patch.object(module, 'merged_pull_requests', return_value=([], None)) as merged:
+            lines, rows = module.private_review_store_check(root, today)
+        self.assertEqual(rows, [])
+        self.assertIn('- `example/project`: skipped (Review profile: none)', lines)
+        self.assertEqual(store_path.call_args_list, [mock.call('example/blank', None),
+                                                     mock.call('example/config-only', None)])
+        cutoff = today - dt.timedelta(days=7)
+        self.assertEqual(merged.call_args_list, [mock.call('example/blank', cutoff),
+                                                mock.call('example/config-only', cutoff)])
 
     def test_weekly_flags_stale_review_store_after_recent_merge(self):
         store = self.tmp / 'stale-store'

@@ -19,6 +19,7 @@ Last reviewed: <date>.
 
 Keep executable plan/task IDs and current review evidence in lane prompts/reports,
 not the stable repo table. Verify repository identity before assigning a profile.
+Set **Review profile** to `none` to skip the weekly private review-store check for that repo, even if it is listed in `coordination.json`. Leave the cell blank to use the default store.
 Simplification reviewer: <strongest available model that didn't write the design>.
 
 ## Hosts
