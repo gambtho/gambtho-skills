@@ -13,7 +13,7 @@ setup() {
   git -C "$TEST_ROOT/repo" config user.name Test
   printf 'find bugs\n' >"$TEST_ROOT/prompt.md"
   set_review_mode microsoft
-  for tool in basename bash cat dirname git grep mktemp python3 rm; do
+  for tool in basename bash cat dirname git grep mkdir mktemp python3 rm; do
     ln -sf "$(command -v "$tool")" "$REVIEW_BIN/$tool"
   done
 }
@@ -37,6 +37,7 @@ stub_pi_review() {
       if [ "$1" = --model ]; then model=$2; break; fi
       shift
     done
+    if [ -n "${BLOCK_REVIEW_OUTPUT:-}" ]; then mkdir "$TEST_ROOT/out.$BLOCK_REVIEW_OUTPUT"; fi
     bare=${model#github-copilot/}
     printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"pi review body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
   '
@@ -78,6 +79,111 @@ SH
     run bash "$SKILL_DIR/scripts/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out2"
   [ "$status" -eq 0 ]
   grep -Fxq -- gpt "$TEST_ROOT/helper-args"
+}
+
+@test "failed preflight replaces an earlier success in all review wrappers" {
+  for script in claude codex pi; do
+    args=()
+    if [ "$script" = pi ]; then args=(claude); fi
+    for failure in missing-prompt invalid-root; do
+      prompt="$TEST_ROOT/prompt.md"
+      root="$TEST_ROOT/repo"
+      case "$failure" in
+        missing-prompt) prompt="$TEST_ROOT/missing" ;;
+        invalid-root) root="$TEST_ROOT/missing" ;;
+      esac
+      for suffix in md model stderr; do printf 'old\n' >"$TEST_ROOT/out.$suffix"; done
+      printf '0\n' >"$TEST_ROOT/out.exit"
+      REVIEW_MODEL_REPO_ROOT="$root" PATH="$STUB_BIN:$REVIEW_BIN" \
+        run bash "$SKILL_DIR/scripts/$script-review.sh" "${args[@]}" "$prompt" "$TEST_ROOT/out"
+      [ "$status" -eq 2 ]
+      [ "$(<"$TEST_ROOT/out.exit")" = 2 ]
+      for suffix in md model stderr; do [ ! -e "$TEST_ROOT/out.$suffix" ] || return 1; done
+    done
+  done
+}
+
+@test "failed output cleanup records status without touching a blocked sidecar" {
+  for script in claude codex pi; do
+    args=()
+    if [ "$script" = pi ]; then args=(claude); fi
+    mkdir "$TEST_ROOT/out.md"
+    printf '0\n' >"$TEST_ROOT/out.exit"
+    printf 'old model\n' >"$TEST_ROOT/out.model"
+    run bash "$SKILL_DIR/scripts/$script-review.sh" "${args[@]}" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+    [ "$status" -eq 2 ]
+    [ "$(<"$TEST_ROOT/out.exit")" = 2 ]
+    [ ! -e "$TEST_ROOT/out.model" ]
+    [ -d "$TEST_ROOT/out.md" ]
+    rmdir "$TEST_ROOT/out.md"
+  done
+  rm "$TEST_ROOT/out.exit"
+  mkdir "$TEST_ROOT/out.exit"
+  printf 'leave alone\n' >"$TEST_ROOT/out.exit/marker"
+  run bash "$SKILL_DIR/scripts/pi-review.sh" claude "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 2 ]
+  [ "$(<"$TEST_ROOT/out.exit/marker")" = 'leave alone' ]
+}
+
+@test "Pi reports failure when old output files cannot be removed" {
+  stub_command rm 'if [[ ${3:-} == "$TEST_ROOT/out.model" ]]; then exit 1; fi; exec /bin/rm "$@"'
+  stub_command pi 'echo ran >"$TEST_ROOT/pi-called"; exit 1'
+  printf 'old review\n' >"$TEST_ROOT/out.md"
+  printf 'old model\n' >"$TEST_ROOT/out.model"
+  printf '0\n' >"$TEST_ROOT/out.exit"
+  run bash "$SKILL_DIR/scripts/pi-review.sh" claude "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 2 ]
+  [[ "$output" != *REVIEW_MODEL_RECORD=* ]]
+  [ "$(<"$TEST_ROOT/out.exit")" = 0 ]
+  [ "$(<"$TEST_ROOT/out.model")" = 'old model' ]
+  [ "$(<"$TEST_ROOT/out.md")" = 'old review' ]
+  assert_file_absent "$TEST_ROOT/pi-called"
+}
+
+@test "a prompt that aliases an output is left alone" {
+  ln "$TEST_ROOT/prompt.md" "$TEST_ROOT/out.md"
+  printf '0\n' >"$TEST_ROOT/out.exit"
+  run bash "$SKILL_DIR/scripts/pi-review.sh" claude "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"would overwrite the prompt"* ]]
+  [ "$(<"$TEST_ROOT/out.md")" = 'find bugs' ]
+  [ "$(<"$TEST_ROOT/out.exit")" = 0 ]
+}
+
+@test "a late Codex failure retains raw diagnostics but not earlier success" {
+  set_review_mode open-source
+  stub_command codex 'cat >/dev/null
+    if [ -e "$TEST_ROOT/codex-fails" ]; then
+      echo '\''{"type":"turn.failed","error":{"message":"internal error"}}'\''
+      exit 1
+    fi
+    printf '\''%s\n'\'' '\''{"type":"item.completed","item":{"type":"agent_message","text":"first review"}}'\'' '\''{"type":"turn.completed","usage":{}}'\'''
+  export DOTFILES="$TEST_ROOT/no-dotfiles" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo"
+  PATH="$STUB_BIN:$REVIEW_BIN" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 0 ]
+  [ "$(<"$TEST_ROOT/out.md")" = 'first review' ]
+  [ -s "$TEST_ROOT/out.model" ]
+
+  touch "$TEST_ROOT/codex-fails"
+  PATH="$STUB_BIN:$REVIEW_BIN" run bash "$SKILL_DIR/scripts/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 1 ]
+  [ "$(<"$TEST_ROOT/out.exit")" = 1 ]
+  [[ "$(<"$TEST_ROOT/out.md")" == *'internal error'* ]]
+  [ ! -e "$TEST_ROOT/out.model" ]
+}
+
+@test "Pi records a rejected model and clears the old result" {
+  stub_pi_review
+  printf '0\n' >"$TEST_ROOT/out.exit"
+  printf 'old review\n' >"$TEST_ROOT/out.md"
+  printf 'old model\n' >"$TEST_ROOT/out.model"
+  REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" REVIEW_MODEL_SELECTED_MODEL=other/model \
+    PATH="$STUB_BIN:$REVIEW_BIN" \
+    run bash "$SKILL_DIR/scripts/pi-review.sh" claude "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 70 ]
+  [ "$(<"$TEST_ROOT/out.exit")" = 70 ]
+  [ ! -e "$TEST_ROOT/out.md" ]
+  [ ! -e "$TEST_ROOT/out.model" ]
 }
 
 @test "feature-branch open-source declaration cannot enable personal CLIs over Microsoft base" {
@@ -328,13 +434,20 @@ SH
   done
 }
 
-@test "Pi fallback removes raw output when body publication fails" {
-  mkdir -p "$TEST_ROOT/tmp" "$TEST_ROOT/out.md"
+@test "Pi fallback records failure and removes raw output when writing the body or model fails" {
+  mkdir -p "$TEST_ROOT/tmp"
   stub_pi_review
-  TMPDIR="$TEST_ROOT/tmp" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
-    run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -ne 0 ]
-  [ -z "$(find "$TEST_ROOT/tmp" -mindepth 1 -maxdepth 1 -print -quit)" ]
+  for suffix in md model; do
+    BLOCK_REVIEW_OUTPUT="$suffix" TMPDIR="$TEST_ROOT/tmp" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+      run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+    [ "$status" -eq 70 ]
+    [ "$(cat "$TEST_ROOT/out.exit")" = 70 ]
+    [ ! -f "$TEST_ROOT/out.model" ]
+    [[ "$output" != *REVIEW_MODEL_RECORD=* ]]
+    [ -d "$TEST_ROOT/out.$suffix" ]
+    [ -z "$(find "$TEST_ROOT/tmp" -mindepth 1 -maxdepth 1 -print -quit)" ]
+    rmdir "$TEST_ROOT/out.$suffix"
+  done
 }
 
 @test "Pi fallback can execute one explicitly selected model" {

@@ -48,10 +48,18 @@ mandatory PR review still blocks.
 
 ## Size
 
-Split additions by kind:
+Count added lines once per path, in this order: generated, docs, tests, then product.
+The patterns are a first pass; check any path they misfile.
 
 ```sh
-gh pr view <n> -R <repo> --json files --jq '[.files[]|{p:.path,a:.additions}]|{tests:(map(select(.p|test("_test\\.|\\.(test|spec)\\.|(^|/)tests?/|test_")))|map(.a)|add // 0),docs:(map(select(.p|test("\\.md$")))|map(.a)|add // 0),product:(map(select(.p|test("_test\\.|\\.(test|spec)\\.|(^|/)tests?/|test_|\\.md$")|not))|map(.a)|add // 0)}'
+gh pr view <n> -R <repo> --json files --jq '
+  def kind:
+    if test("(^|/)(package-lock\\.json|yarn\\.lock|pnpm-lock\\.yaml|go\\.sum|[^/]*\\.lock)$|(^|/)(dist|build|vendor)/|\\.pb\\.go$|\\.min\\.") then "generated"
+    elif test("\\.md$") then "docs"
+    elif test("_test\\.|\\.(test|spec)\\.|(^|/)tests?/|(^|/)test_") then "tests"
+    else "product" end;
+  reduce .files[] as $file ({generated: 0, docs: 0, tests: 0, product: 0};
+    .[$file.path | kind] += $file.additions)'
 ```
 
 Flag tests above ~1.5× product unless each test is a distinct safety invariant, and flag

@@ -82,10 +82,9 @@ does not replace an enrolled lane. Configure a supported lane harness in the wor
 enrollment instead of documenting or running a direct Codex task command here.
 
 **Unavailable-bot review fallback.** Resolve the script paths to this skill's `scripts/` before
-delivery. Run one only under the prompt's bot-unavailable rule. Each script writes
-`<out-prefix>.md`, `.model`, `.stderr` and `.exit`, exits with the review
-status, and follows the shared [review-model routing contract](../../../references/review-model-routing.md).
-The `.model` file contains the public-safe route/model/model_observed record.
+delivery. Run one only under the prompt's bot-unavailable rule. Each script exits with
+its status. For the output files and how to recognize a completed review, see the shared
+[review-model routing contract](../../../references/review-model-routing.md).
 
 - Claude Code lanes: `bash <skill>/scripts/codex-review.sh <prompt-file> <out-prefix>`.
 - Codex lanes: `bash <skill>/scripts/claude-review.sh <prompt-file> <out-prefix>`.

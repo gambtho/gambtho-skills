@@ -8,26 +8,12 @@ if [[ $# -ne 3 ]]; then
   exit 2
 fi
 author=$1 prompt=$2 out=$3 repo_root=''
-if [[ ! -f "$prompt" || ! -r "$prompt" ]]; then
-  echo "pi-review.sh: prompt file not readable: $prompt" >&2
-  exit 2
-fi
-for suffix in md model stderr exit; do
-  if [[ "$prompt" -ef "$out.$suffix" ]]; then
-    echo "pi-review.sh: output $out.$suffix would overwrite the prompt" >&2
-    exit 2
-  fi
-done
-if [[ ! -d "$(dirname -- "$out")" ]]; then
-  echo "pi-review.sh: output directory missing: $(dirname -- "$out")" >&2
-  exit 2
-fi
-
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/review-mode.sh"
-review_resolve_paths
+review_prepare
 if ! mode=$(review_mode "$repo_root"); then
   echo "pi-review.sh: invalid trusted repository review mode" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 
@@ -38,7 +24,7 @@ case "$author" in
   gemini) family=gemini ;;
   grok) family=grok ;;
   human) family=human ;;
-  *) echo "pi-review.sh: unknown author family: $author" >&2; exit 2 ;;
+  *) echo "pi-review.sh: unknown author family: $author" >&2; echo 2 >"$out.exit"; exit 2 ;;
 esac
 
 if ! command -v pi >/dev/null; then
@@ -65,6 +51,7 @@ selected_model=${REVIEW_MODEL_SELECTED_MODEL:-}
 explicit_model=${REVIEW_MODEL_EXPLICIT_MODEL:-0}
 if [[ -n "$selected_model" && "$selected_model" != github-copilot/* ]]; then
   echo "pi-review.sh: selected model must be a GitHub Copilot model" >&2
+  echo 70 >"$out.exit"
   exit 70
 fi
 for candidate in "${models[@]}"; do
@@ -103,6 +90,7 @@ for candidate in "${models[@]}"; do
     --provider github-copilot --model "$model" --tools read,grep,find,ls \
     <"$prompt" >"$raw" 2>"$out.stderr" || status=$?
 
+  parse_status=0
   result=$(review_with_error_classifier "$raw" "$model" <<'PY'
 import json, sys
 from pathlib import Path
@@ -149,7 +137,6 @@ if not body:
 print(json.dumps({"class":"success","body":body}))
 PY
   ) || parse_status=$?
-  parse_status=${parse_status:-0}
   if ((parse_status != 0)); then
     echo "pi-review.sh: malformed Pi output for $model" >>"$out.stderr"
     rm -f -- "$raw"
@@ -164,11 +151,14 @@ PY
     exit 70
   fi
   if [[ "$outcome" == success ]] && ((status == 0)); then
-    printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' >"$out.md"
-    printf 'REVIEW_MODEL_RECORD={"mode":"%s","route":"pi","model":"%s","model_observed":true,"fallback_count":%d}\n' "$mode" "$model" "$fallbacks" >"$out.model"
-    cat -- "$out.model"
+    if ! { printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' >"$out.md"; } ||
+        ! printf 'REVIEW_MODEL_RECORD={"mode":"%s","route":"pi","model":"%s","model_observed":true,"fallback_count":%d}\n' "$mode" "$model" "$fallbacks" >"$out.model"; then
+      echo "pi-review.sh: could not write review body or model record" >&2
+      echo 70 >"$out.exit"
+      exit 70
+    fi
     echo 0 >"$out.exit"
-    rm -f -- "$raw"
+    cat -- "$out.model"
     echo 0
     exit 0
   fi

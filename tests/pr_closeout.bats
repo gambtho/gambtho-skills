@@ -56,7 +56,7 @@ from pathlib import Path
 import sys
 text = Path(sys.argv[1]).read_text()
 assert "[independent fallback](#independent-review-fallback)" in text
-fallback = " ".join(text.split("### Independent review fallback\n", 1)[1].split("## Readiness record", 1)[0].split())
+fallback = " ".join(text.split("### Independent review fallback\n", 1)[1].split("## Final report", 1)[0].split())
 for clause in ("one independent review", "verified unavailable at the current head",
                "exhausted quota", "rate limit may block an authorized re-trigger",
                "evidence URL or response and its head",
