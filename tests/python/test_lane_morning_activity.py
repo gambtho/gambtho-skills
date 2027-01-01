@@ -175,10 +175,18 @@ class StateParsingTests(unittest.TestCase):
         self.assertTrue(morning.since_stamp("2026-10-23T00:00:00Z", "2026-10-23"))
 
     def test_row_date_is_compared_with_header(self):
-        self.assertEqual(morning.state_dates("Last updated: 2026-10-23\n| W9 | next 10-26 |"),
-                         ("2026-10-23", "2026-10-26"))
-        self.assertEqual(morning.state_dates("Last updated: 2026-10-23\n| W9 | 2026-10-22 |"),
-                         ("2026-10-23", "2026-10-22"))
+        for header, row, expected in (
+            ('2027-01-02', '12-30', '2026-12-30'),
+            ('2027-01-02', '01-02', '2027-01-02'),
+            ('2100-03-02', '02-29', '2096-02-29'),
+            ('2027-01-02', 'next 2027-12-30', '2027-12-30'),
+            ('2026-10-23', '2026-10-22', '2026-10-22'),
+            ('2026-10-23', '02-30', 'unknown'),
+            ('2026-02-30', '02-28', 'unknown'),
+        ):
+            with self.subTest(header=header, row=row):
+                self.assertEqual(morning.state_dates(f'Last updated: {header}\n| W9 | {row} |'),
+                                 (header, expected))
 
     def test_sha_after_status_does_not_belong_to_next_pr(self):
         for text, expected in [("squad#2275 open @e8034ae7", "e8034ae7"),

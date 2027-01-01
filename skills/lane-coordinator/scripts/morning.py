@@ -13,6 +13,7 @@ import pathlib
 import re
 import selectors
 import signal
+import stat
 import subprocess
 import tempfile
 import time
@@ -81,16 +82,26 @@ def read_archive(root, shared_root):
     paths = []
     for current in roots:
         canonical = current / 'STATE-archive.md'
-        if canonical.is_file() and canonical not in paths:
+        try:
+            canonical.lstat()
+        except FileNotFoundError:
+            pass
+        else:
             paths.append(canonical)
-        legacy = list(itertools.islice(current.glob('CLOSED-*.md'), 101))
+        # Unlike glob(), iterdir() reports a directory read failure instead of an empty match.
+        legacy = list(itertools.islice((path for path in current.iterdir() if path.match('CLOSED-*.md')), 101))
         if len(legacy) > 100:
             raise ObservationError('archive coverage truncated')
-        paths.extend(path for path in sorted(legacy) if path not in paths)
+        paths.extend(sorted(legacy))
     if not paths:
-        raise ObservationError('archive coverage unavailable')
-    return ''.join(text if text.endswith('\n') else text + '\n'
-                   for text in (read_text(path) for path in paths))
+        return None
+    chunks = []
+    for path in paths:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise ObservationError('archive is not a regular file')
+        text = read_text(path)
+        chunks.append(text if text.endswith('\n') else text + '\n')
+    return ''.join(chunks)
 
 
 def safe_text(value):
@@ -567,20 +578,37 @@ def budget_counts(documents, prompts, *, state_words=None):
             for name, text in {**documents, **prompts}.items()]
 
 
+def historical_date(month_day, as_of):
+    annual = dt.date.fromisoformat(f'2000-{month_day}')
+    for year in range(as_of.year, 0, -1):
+        try:
+            candidate = annual.replace(year=year)
+        except ValueError:  # February 29 in a non-leap year
+            continue
+        if candidate <= as_of:
+            return candidate
+    return None
+
+
 def state_dates(state):
     header = re.search(r"Last updated:\s*(\d{4}-\d{2}-\d{2})", state)
+    try:
+        as_of = dt.date.fromisoformat(header[1]) if header else None
+    except ValueError:
+        as_of = None
     dates = []
     for line in state.splitlines():
         if not line.startswith("|"):
             continue
-        for match in re.finditer(r"(?<![\d-])(?:(20\d{2})-)?(\d{2}-\d{2})(?![\d-])", line):
-            year = match[1] or (header[1][:4] if header else None)
-            if year:
-                try:
-                    dates.append(dt.date.fromisoformat(f"{year}-{match[2]}").isoformat())
-                except ValueError:
-                    continue
-    return header[1] if header else "unknown", max(dates) if dates else "unknown"
+        for match in re.finditer(r"(?<![\d-])(?:(\d{4})-)?(\d{2}-\d{2})(?![\d-])", line):
+            try:
+                date = (dt.date.fromisoformat(match[0]) if match[1]
+                        else historical_date(match[2], as_of) if as_of else None)
+            except ValueError:
+                continue
+            if date is not None:
+                dates.append(date)
+    return header[1] if header else "unknown", max(dates).isoformat() if dates else "unknown"
 
 
 def utc_boundary(value):
@@ -1169,15 +1197,24 @@ def old_folders(state, now, budget):
     return folders
 
 
+def state_commit(client):
+    try:
+        try:
+            (ROOT / '.git').lstat()
+        except FileNotFoundError:
+            return 'not applicable (coordinator folder is not a Git worktree)'
+        # Match eod's Git check: don't inherit a repository from a parent folder.
+        return run_read(['git', '-C', str(ROOT), '--git-dir=.git', 'rev-parse', '--verify', 'HEAD'],
+                        timeout=10, budget=client.budget).strip()
+    except (OSError, ValueError):
+        client.fail('local STATE commit', 'git read failed; identity unknown', activity=False)
+        return 'unknown'
+
+
 def drift(client, state, now, me, *, state_words=None):
     """Compact receipt: every qualified reference remains visible, even offline."""
     checkout_text = checkout_observations(client)
-    try:
-        sha = run_read(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'],
-                       timeout=10, budget=client.budget).strip()
-    except (OSError, ValueError):
-        sha = 'unknown'
-        client.fail('local STATE commit', 'git read failed; identity unknown', activity=False)
+    sha = state_commit(client)
     refs = parse_pr_refs(state)
     claims, flags, seen, kinds = [], [], set(), {}
     issue_count = 0
@@ -1229,12 +1266,16 @@ def drift(client, state, now, me, *, state_words=None):
             client.fail(str(path), error, activity=False)
             return ""
 
-    archive = None
     try:
         archive = read_archive(ROOT, SHARED_ROOT)
-    except (OSError, ValueError, UnicodeError):
+    except (OSError, ValueError):
         client.fail('closed archives', 'archive coverage unknown', activity=False)
-    owners = [f"L{line}:{owner}" for line, owner, _ in closed_lane_owners(state, archive)] if archive is not None else None
+        owners_text = 'unknown: archive coverage unavailable.'
+    else:
+        owners = [f'L{line}:{owner}' for line, owner, _ in closed_lane_owners(state, archive or '')]
+        owners_text = ' '.join(owners) or 'None found outside closed sections.'
+        if archive is None:
+            owners_text = 'not applicable: no closed-lane archive.\n' + owners_text
     header, newest = state_dates(state)
     documents = {name: read_local(f"{name}.md", shared=name in {"AGENTS", "PEOPLE"})
                  for name in ("AGENTS", "COORDINATION", "PEOPLE")}
@@ -1266,7 +1307,7 @@ def drift(client, state, now, me, *, state_words=None):
               "## Drift flags", " ".join(dict.fromkeys(flags)) or "None.",
               "## Red PRs by lane", " ".join(red) if mine is not None else "unknown: authored-PR search failed.",
               "List only; no forwarding. Ages measure hours since failing-check completion (status-context creation if unavailable).",
-              "## Closed-lane owners", (" ".join(owners) or "None found outside closed sections.") if owners is not None else "unknown: archive coverage unavailable.",
+              "## Closed-lane owners", owners_text,
               "## Dates", f"Header={header}; newest-row-date={newest}." +
               (" Flag: row date is newer (possibly planned work)." if header != "unknown" and newest != "unknown" and newest > header else ""),
               "## Budgets", " ".join(budget_text),

@@ -119,6 +119,25 @@ def year_date(year: str | None, month: str, day: str, today: dt.date) -> dt.date
     return date
 
 
+def deadline_date(year: str | None, month: str, day: str, today: dt.date) -> dt.date | None:
+    if year is not None:
+        return year_date(year, month, day, today)
+    try:
+        # A leap year validates every possible month/day pair.
+        annual = dt.date(2000, int(month), int(day))
+    except ValueError:
+        return None
+    cutoff = dt.date.fromordinal(max(1, today.toordinal() - 30))
+    for candidate_year in range(cutoff.year, dt.MAXYEAR + 1):
+        try:
+            candidate = annual.replace(year=candidate_year)
+        except ValueError:  # February 29 in a non-leap year
+            continue
+        if candidate >= cutoff:
+            return candidate
+    return None
+
+
 # ---------------------------------------------------------------- fleet file
 
 def fleet_info(path: pathlib.Path | None) -> dict:
@@ -482,7 +501,7 @@ class Audit:
         for name, text in files.items():
             for number, line in enumerate((text or '').splitlines(), 1):
                 for match in UNTIL.finditer(line):
-                    date = year_date(match[1], match[2], match[3], self.today)
+                    date = deadline_date(match[1], match[2], match[3], self.today)
                     if date and date < self.today:
                         self.add(f'{label}/{name}', number, 'temp-rule', owner,
                                  f'temporary rule "{match[0]}" has passed ({date.isoformat()})', key=line.strip())
