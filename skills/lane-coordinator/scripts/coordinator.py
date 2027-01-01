@@ -283,7 +283,7 @@ def prompt_dates(root: pathlib.Path, paths: list[pathlib.Path], today: dt.date) 
     """Index the last change on the checked-out line of history in one Git walk."""
     if not paths:
         return {}
-    env = {**git_environment(), 'GIT_NO_LAZY_FETCH': '1'}
+    env = {**git_environment(), 'GIT_NO_LAZY_FETCH': '1', 'LC_ALL': 'C'}
 
     def git(*args):
         return subprocess.run(['git', '-C', str(root), *args], capture_output=True, timeout=TIMEOUT,
@@ -291,37 +291,38 @@ def prompt_dates(root: pathlib.Path, paths: list[pathlib.Path], today: dt.date) 
 
     try:
         repository = git('rev-parse', '--is-inside-work-tree')
-        in_worktree = repository.returncode == 0 and repository.stdout.strip() == b'true'
-    except (OSError, subprocess.TimeoutExpired):
-        in_worktree = False
-    if not in_worktree:
+    except FileNotFoundError:
+        if os.path.lexists(root / '.git'):
+            raise
+        return {path: filesystem_date(path) for path in paths}
+    if repository.returncode != 0 and (os.path.lexists(root / '.git') or not repository.stderr.startswith(
+            b'fatal: not a git repository (or any of the parent directories)')):
+        raise OSError('could not determine whether the coordinator folder is in a Git worktree')
+    if repository.stdout.strip() != b'true':
         return {path: filesystem_date(path) for path in paths}
 
     dates = dict.fromkeys(paths, today)
     pending = {os.fsencode(path.relative_to(root)): path for path in paths}
-    try:
-        history = git('log', '--first-parent', '--diff-merges=first-parent', '--relative',
-                      '--no-renames', '--no-show-signature', '--no-notes', '--format=%x00%ct',
-                      '--name-only', '-z', '--', 'lanes/')
-        if history.returncode != 0:
-            return dates
-        # Empty field starts a commit header; Git prefixes its first filename with a newline.
-        fields = iter(history.stdout.split(b'\0'))
-        date = today
-        for field in fields:
-            if not field:
-                timestamp = next(fields, b'')
-                if not timestamp:
-                    break
-                date = dt.datetime.fromtimestamp(int(timestamp), dt.timezone.utc).date()
-                field = next(fields, b'').removeprefix(b'\n')
-            path = pending.pop(field, None)
-            if path is not None:
-                dates[path] = date
-                if not pending:
-                    break
-    except (OSError, subprocess.TimeoutExpired, ValueError, OverflowError):
-        return dict.fromkeys(paths, today)
+    history = git('log', '--first-parent', '--diff-merges=first-parent', '--relative',
+                  '--no-renames', '--no-show-signature', '--no-notes', '--format=%x00%ct',
+                  '--name-only', '-z', '--', 'lanes/')
+    if history.returncode != 0:
+        raise OSError('could not read prompt Git history')
+    # Empty field starts a commit header; Git prefixes its first filename with a newline.
+    fields = iter(history.stdout.split(b'\0'))
+    date = today
+    for field in fields:
+        if not field:
+            timestamp = next(fields, b'')
+            if not timestamp:
+                break
+            date = dt.datetime.fromtimestamp(int(timestamp), dt.timezone.utc).date()
+            field = next(fields, b'').removeprefix(b'\n')
+        path = pending.pop(field, None)
+        if path is not None:
+            dates[path] = date
+            if not pending:
+                break
     return dates
 
 
@@ -504,7 +505,12 @@ class Audit:
             if words > budget:
                 self.add(rel(state_path), 1, 'state-budget', owner, f'{words}/{budget} words', key='budget')
         cutoff = self.today - dt.timedelta(days=self.prompt_days)
-        for path, date in prompt_dates(root, list(prompt_sources), self.today).items():
+        try:
+            dates = prompt_dates(root, list(prompt_sources), self.today)
+        except (OSError, subprocess.TimeoutExpired, ValueError, OverflowError):
+            self.add(rel(prompts), 1, 'read', owner, 'could not determine prompt change dates', incomplete=True)
+            dates = {}
+        for path, date in dates.items():
             if date < cutoff:
                 continue
             lines = prompt_sources[path].splitlines()
@@ -591,7 +597,7 @@ class Audit:
                                      '--limit', str(REVIEW_PR_LIMIT), '--json', 'number,title,createdAt,url'], capture_output=True, text=True,
                                     timeout=TIMEOUT, stdin=subprocess.DEVNULL, check=False)
             prs = json.loads(result.stdout) if result.returncode == 0 else None
-        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        except (OSError, UnicodeError, subprocess.TimeoutExpired, json.JSONDecodeError):
             prs = None
         if not isinstance(prs, list):
             self.add(repo, '-', 'lane-review', owner, 'unknown: could not list open PRs', incomplete=True)
@@ -930,7 +936,7 @@ def lane_brief(project: str) -> tuple[str, bool]:
     try:
         result = subprocess.run(['lane', 'brief', project, '--json'], capture_output=True, text=True,
                                 timeout=TIMEOUT * 2, stdin=subprocess.DEVNULL, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
         return f'- {project}: unknown (lane brief failed: {error.__class__.__name__})', False
     try:
         data = json.loads(result.stdout)
@@ -971,7 +977,7 @@ def run_checker(root: pathlib.Path, mode: str, state_words: int | None = None) -
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=330,
                                 stdin=subprocess.DEVNULL, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
         return f'unknown: morning.py did not finish ({error.__class__.__name__})', False
     output = result.stdout.strip() or '(no output)'
     if result.returncode != 0:
@@ -1079,7 +1085,7 @@ def store_commit_date(path: pathlib.Path) -> tuple[dt.datetime | None, str | Non
         result = subprocess.run(['git', '-C', str(target), 'log', '-1', '--format=%cI', '--', spec],
                                 capture_output=True, text=True, timeout=TIMEOUT,
                                 stdin=subprocess.DEVNULL, env=git_environment(), check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
         return None, f'cannot read review store Git history ({error.__class__.__name__})'
     if result.returncode != 0:
         detail = result.stderr.strip().splitlines()
@@ -1099,7 +1105,7 @@ def merged_pull_requests(repo: str, cutoff: dt.date) -> tuple[list[dict], str | 
                                  f'merged:>={cutoff.isoformat()}', '--limit', str(REVIEW_PR_LIMIT),
                                  '--json', 'number,title,mergedAt,url'], capture_output=True,
                                 text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
         return [], f'could not list merged PRs ({error.__class__.__name__})'
     if result.returncode != 0:
         detail = result.stderr.strip().splitlines()

@@ -276,6 +276,23 @@ class AuditTests(Base):
         self.assertEqual(code, 1)
         self.assertEqual([row['check'] for row in doc['rows']], ['prompt-shape'])
 
+    def test_failed_prompt_git_history_is_unknown(self):
+        module = load_script(SCRIPT)
+        root = self.dir / 'clean-local'
+        run = subprocess.run
+
+        def git(*args, **kwargs):
+            command = args[0]
+            if command[:3] == ['git', '-C', str(root)]:
+                return subprocess.CompletedProcess(command, 0, b'true\n', b'') if command[3] == 'rev-parse' else \
+                    subprocess.CompletedProcess(command, 1, b'', b'cannot read history')
+            return run(*args, **kwargs)
+
+        with mock.patch.object(module.subprocess, 'run', side_effect=git), \
+             mock.patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertEqual(module.main(['audit', '--root', str(root), '--today', TODAY]), 2)
+        self.assertIn('could not determine prompt change dates', output.getvalue())
+
     def test_prompt_history_is_one_git_walk_for_all_paths(self):
         root = self.dir / 'clean-local'
         paths = [root / 'lanes' / name for name in ('W17-old.md', 'W18-new\nline.md', 'W19-untracked.md')]
@@ -493,7 +510,7 @@ class AuditTests(Base):
         lanes.touch()
         code, doc = self.audit('clean-local')
         self.assertEqual(code, 2)
-        self.assertEqual([row['detail'] for row in doc['rows']], ['could not list *.md'])
+        self.assertIn('could not list *.md', [row['detail'] for row in doc['rows']])
 
     def test_audit_unreadable_previous_is_unknown_even_without_rows(self):
         code, doc = self.audit('clean-local', extra=('--previous', 'missing.json'))
@@ -710,6 +727,12 @@ class RoutineTests(Base):
         result = self.run_script('morning', '--root', 'clean-local')
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('unknown: cannot read coordination.json', result.stdout)
+
+    def test_undecodable_lane_brief_is_unknown(self):
+        (self.bin / 'lane').write_text("#!/usr/bin/env python3\nimport sys\nsys.stdout.buffer.write(b'\\xff')\n")
+        result = self.run_script('morning', '--root', 'clean-local', '--project', 'clean')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('lane brief failed: UnicodeDecodeError', result.stdout)
 
     def test_invalid_utf8_config_is_reported_as_unknown(self):
         root = self.dir / 'clean-local'
