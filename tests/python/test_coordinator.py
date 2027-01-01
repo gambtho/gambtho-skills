@@ -1008,6 +1008,10 @@ class RoutineTests(Base):
 | stranger/ignore | none |
 
 ## Repositories <!-- actual inventory -->
+```text
+```sh
+| stranger/example | none |
+```
 | Repository | Review profile |
 |:---|---:|
 | example/first (First/Team), `example/second` | `{store}` |
@@ -1017,12 +1021,13 @@ class RoutineTests(Base):
         self.respond(self.merged_prs())
         result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn('COORDINATION.md:10: expected comma-separated owner/repo', result.stdout)
+        self.assertIn('COORDINATION.md:14: expected comma-separated owner/repo', result.stdout)
         self.assertIn('review-store-unknown', result.stdout)
         self.assertIn('`example/third`: skipped (Review profile: none)', result.stdout)
         for repo in ('example/first', 'example/second'):
             self.assertIn(f'`{repo}`: last commit 2026-11-27', result.stdout)
         self.assertNotIn('stranger/ignore', result.stdout)
+        self.assertNotIn('COORDINATION.md:9:', result.stdout)  # Fenced example, not a table row.
         self.assertEqual([call[4] for call in self.calls() if call[:3] == ['gh', 'pr', 'list']],
                          ['example/first', 'example/second'])
 

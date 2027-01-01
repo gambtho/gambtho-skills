@@ -169,8 +169,10 @@ def uncommented_lines(text):
             if not line.strip():
                 continue
         if marker := re.match(r'^ {0,3}(`{3,}|~{3,})', line):
-            if fence is None or marker[1].startswith(fence):
-                fence = marker[1] if fence is None else None
+            if fence is None:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not line[marker.end():].strip(' \t'):
+                fence = None
             continue
         if not fence:
             yield number, line
