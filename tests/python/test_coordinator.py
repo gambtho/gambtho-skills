@@ -1,5 +1,6 @@
 """coordinator.py: the drift audit on two sample folders, the routines and `now`."""
 import datetime as dt
+import io
 import json
 import os
 import pathlib
@@ -81,7 +82,6 @@ class Base(unittest.TestCase):
         for root in roots:
             args += ['--root', root]
         result = self.run_script(*args, *extra, env_extra=env_extra)
-        self.assertIn(result.returncode, (0, 1), result.stderr)
         return result.returncode, json.loads(result.stdout)
 
 
@@ -131,7 +131,7 @@ class AuditTests(Base):
                     path.unlink()
                 (self.dir / 'clean-local' / name).write_bytes(b'\xff')
                 code, doc = self.audit('clean-local')
-                self.assertEqual(code, 1)
+                self.assertEqual(code, 2)
                 self.assertTrue(any(row['check'] == 'archive' for row in doc['rows']), doc['rows'])
 
     def test_audit_rejects_new_writes_to_legacy_monthly_archives(self):
@@ -370,9 +370,9 @@ class AuditTests(Base):
         link = self.dir / 'clean-local/lanes/W15-dangling.md'
         link.symlink_to(self.tmp / 'missing-prompt.md')
         code, doc = self.audit('clean-local')
-        self.assertEqual(code, 1)
-        self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
-                         [('clean-local/lanes/W15-dangling.md', 'prompt-shape')])
+        self.assertEqual(code, 2)
+        self.assertEqual([(row['file'], row['check'], row['detail']) for row in doc['rows']],
+                         [('clean-local/lanes/W15-dangling.md', 'prompt-shape', 'unreadable prompt')])
 
     def test_large_prompt_window_is_a_usage_error(self):
         result = self.run_script('audit', '--root', 'clean-local', '--today', TODAY,
@@ -436,11 +436,20 @@ class AuditTests(Base):
             {'number': 5, 'title': 'Unrelated', 'createdAt': '2026-10-01T13:00:00Z',
              'url': 'https://github.com/example/knowledge/pull/5'}])}})
         code, doc = self.audit('clean-local', extra=('--lane-review-repo', 'example/knowledge'))
+        self.assertEqual(code, 1)
         [row] = doc['rows']
         self.assertEqual((row['check'], row['file']), ('lane-review', 'https://github.com/example/knowledge/pull/4'))
         self.respond({'gh pr list': {'out': '', 'exit': 1}})
-        code, doc = self.audit('clean-local', extra=('--lane-review-repo', 'example/knowledge'))
-        self.assertIn('unknown', doc['rows'][0]['detail'])
+        code, doc = self.audit('drifted-local', extra=('--lane-review-repo', 'example/knowledge'))
+        self.assertEqual(code, 2)
+        self.assertTrue(any(row['check'] == 'stale-fact' for row in doc['rows']))
+        self.assertTrue(any(row['check'] == 'lane-review' and row['detail'].startswith('unknown:')
+                            for row in doc['rows']))
+
+    def test_audit_unreadable_previous_is_unknown_even_without_rows(self):
+        code, doc = self.audit('clean-local', extra=('--previous', 'missing.json'))
+        self.assertEqual((code, doc['rows']), (2, []))
+        self.assertIn('repeats unknown', doc['notes'][0])
 
     def test_usage_errors(self):
         self.assertEqual(self.run_script('audit', '--root', 'missing-local').returncode, 2)
@@ -508,7 +517,7 @@ class RoutineTests(Base):
             for mode in ('eod', 'weekly'):
                 with self.subTest(problem=problem, mode=mode):
                     result = self.run_archive_routine(mode)
-                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                     if problem == 'unborn Git HEAD':
                         self.assertIn('`local STATE commit`: git read failed', result.stdout)
                         self.assertIn('STATE commit: unknown', result.stdout)
@@ -536,6 +545,17 @@ class RoutineTests(Base):
                         self.assertTrue(result.stdout.startswith(f'# {mode} for {root.name}\n'), result.stdout)
                     if mode in ('weekly', 'audit'):
                         self.assertRegex(result.stdout, r'drifted-local/STATE\.md:\d+.*drifted-coord.*second week')
+
+    def test_unwritable_audit_json_is_not_a_finding(self):
+        for mode in ('weekly', 'audit'):
+            with self.subTest(mode=mode):
+                result = self.run_script(mode, '--root', 'clean-local', '--today', TODAY,
+                                         '--json-out', str(self.tmp))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('could not write audit JSON', result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertNotIn('Saved audit JSON', result.stdout)
+                self.assertIn('No audit rows.', result.stdout)
 
     def test_nonpositive_state_budget_is_a_usage_error(self):
         for mode in ('weekly', 'audit'):
@@ -640,7 +660,7 @@ class RoutineTests(Base):
         root = self.dir / 'clean-local'
         (root / 'coordination.json').write_bytes(b'\xff')
         result = self.run_script('weekly', '--root', 'clean-local')
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('unknown: cannot load project configuration:', result.stdout)
         self.assertNotIn('Traceback', result.stderr)
 
@@ -658,7 +678,7 @@ class RoutineTests(Base):
         state.write_text(state.read_text().replace('1. none', '1. Merge example/project#7.'))
         self.respond({'gh api graphql': {'out': '', 'exit': 1}})
         result = self.run_script('morning', '--root', 'clean-local')
-        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.returncode, 2)
         self.assertIn("DON'T ASK example/project#7: unknown: gh exited 1", result.stdout)
 
     def test_brief_failure_shows_exit_and_command_diagnostic(self):
@@ -667,7 +687,7 @@ class RoutineTests(Base):
                 response = {'out': '', 'exit': 2, stream: 'project not registered\nmore details'}
                 self.respond({'lane brief example': response})
                 result = self.run_script('weekly', '--root', 'clean-local', '--project', 'example')
-                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.returncode, 2)
                 self.assertIn('- example: unknown (lane brief exited 2: project not registered)', result.stdout)
                 self.assertNotIn('JSONDecodeError', result.stdout)
                 self.assertIn('no floor', result.stdout)
@@ -726,7 +746,7 @@ class RoutineTests(Base):
         (root / 'coordination.json').write_text('{"repos": ["example/project"], "lane_prefix": "FF"}')
         self.respond({'gh pr list': {'out': '[]'}})
         result = self.run_script('weekly', '--root', 'clean-local')
-        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.returncode, 2)
         self.assertIn('unknown: morning.py exited 2 morning.py: error: Cannot load project configuration:', result.stdout)
         self.assertEqual(result.stdout.count('lane_prefix must be one uppercase letter or lowercase letters followed by -w'), 2)
         self.assertNotIn('usage:', result.stdout)
@@ -744,13 +764,14 @@ class RoutineTests(Base):
             with self.subTest(syntax=syntax):
                 fleet_file.write_text(syntax + '\n')
                 with mock.patch.object(module.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=10 * 2**30)) as usage:
-                    line, confirmed = module.disk_line(root, module.fleet_info(fleet_file))
-                self.assertFalse(confirmed)
+                    line, outcome = module.disk_line(root, module.fleet_info(fleet_file))
                 if target is None:
+                    self.assertEqual(outcome, module.Outcome.UNKNOWN)
                     usage.assert_not_called()
                     self.assertIn('unknown: unsupported disk floor', line)
                     self.assertNotIn('below the floor', line)
                 else:
+                    self.assertEqual(outcome, module.Outcome.FINDINGS)
                     usage.assert_called_once_with(target)
                     self.assertIn('floor 50 GiB (fleet file)', line)
                     self.assertIn('below the floor', line)
@@ -763,17 +784,23 @@ class RoutineTests(Base):
                 fleet_file.write_text(syntax + '\n')
                 result = self.run_script('morning', '--root', 'clean-local', '--fleet', 'fleet.md')
                 self.assertIn('unknown: unsupported disk floor', result.stdout)
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
-    def test_disk_below_floor_is_a_known_failure(self):
+    def test_disk_findings_do_not_hide_unknown_reads(self):
         fleet_file = self.dir / 'fleet.md'
         fleet_file.write_text('Disk floor: 50 GiB\n')
         module = load_script(SCRIPT)
-        with mock.patch.object(module.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=10 * 2**30)):
-            line, ok = module.disk_line(self.dir / 'clean-local', module.fleet_info(fleet_file))
-        self.assertIn('below the floor', line)
-        self.assertNotIn('unknown', line)
-        self.assertFalse(ok)
+        args = ['morning', '--root', str(self.dir / 'clean-local'), '--fleet', str(fleet_file)]
+        with mock.patch.object(module.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=10 * 2**30)), \
+             mock.patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertEqual(module.main(args), 1)
+            self.assertIn('below the floor', output.getvalue())
+            with mock.patch.object(module, 'lane_brief', return_value=('unknown: lane brief failed', False)):
+                output.truncate(0)
+                output.seek(0)
+                self.assertEqual(module.main(args + ['--project', 'example']), 2)
+                self.assertIn('below the floor', output.getvalue())
+                self.assertIn('unknown: lane brief failed', output.getvalue())
 
     def test_fleet_template_names_supported_disk_floor_syntax(self):
         template = (SCRIPT.parent.parent / 'references/fleet-template.md').read_text()
@@ -810,13 +837,13 @@ class RoutineTests(Base):
 
         git('update-ref', '-d', upstream)
         result = self.run_script(*args)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('unknown: could not count commits against the local upstream', result.stdout)
 
     def test_unreachable_machine_is_reported(self):
         self.respond({'lane brief example': self.brief(exit_code=1, uncertain=True, unreachable=['worker-b'])})
         result = self.run_script('morning', '--root', 'clean-local', '--project', 'example')
-        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.returncode, 2)
         self.assertIn('unreachable (tasks there unknown): worker-b; partly unconfirmed', result.stdout)
 
     def test_checker_mode_per_routine(self):
@@ -849,7 +876,7 @@ class RoutineTests(Base):
         result = subprocess.run([sys.executable, str(fake / 'coordinator.py'), 'eod', '--root', str(root)],
                                 capture_output=True, text=True, timeout=60, check=False,
                                 env={**os.environ, 'FAKE_LOG': str(self.log)})
-        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.returncode, 2)
         self.assertIn('unknown: some reads failed', result.stdout)
 
     def test_weekly_digest_and_json_out(self):
@@ -859,6 +886,7 @@ class RoutineTests(Base):
                            '\n## Retired\n\n- 2026-10-02: section row | mechanics | issue #1 | follow up\n')
         result = self.run_script('weekly', '--root', 'drifted-local', '--fleet', 'fleet.md', '--today', TODAY,
                                  '--json-out', str(out))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('## Audit', result.stdout)
         self.assertIn('| `drifted-local/STATE.md:15` | stale-fact |', result.stdout)
         self.assertIn('- line 3 (39d, generic ?): 2026-10-20: told the human', result.stdout)
@@ -958,7 +986,7 @@ class RoutineTests(Base):
         self.configure_review_store(self.tmp / 'missing-store')
         self.respond(self.merged_prs())
         result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('## Private review store', result.stdout)
         self.assertIn('review-store-unknown', result.stdout)
         self.assertIn('unknown', result.stdout.lower())
@@ -970,7 +998,7 @@ class RoutineTests(Base):
         (self.dir / 'clean-local/coordination.json').write_text('{bad json')
         self.respond(self.merged_prs())
         result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('review-store-unknown', result.stdout)
         self.assertIn('coordination.json is unreadable', result.stdout)
 

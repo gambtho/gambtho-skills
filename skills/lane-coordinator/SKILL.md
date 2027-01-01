@@ -134,7 +134,7 @@ update the [fleet file](references/fleet-template.md) the same turn a host or fl
 
 `coordinate <project>`, `end of day <project>`, `weekly <project>`, `review round <project>` ([process and prepare command](references/review-round.md)).
 With only one project folder (`~/<project>-local/`) the name is optional; with several, ask.
-Commands and budgets come from COORDINATION.md's `Routines` (`scripts/coordinator.py`; [shared checker](references/morning.md)), grant no authority, and failed checks are **unknown**.
+Use COORDINATION.md's `Routines` for commands and budgets; they grant no authority. For `scripts/coordinator.py` morning, eod, weekly and audit: 0 = no findings, 1 = needs attention, 2 = **unknown** or usage error (see [morning.md](references/morning.md)).
 
 **Coordinate:** keep the watch running and [catch stalls early](references/base-rules.md#writing-prompts-and-starting-lanes).
 Read STATE, AGENTS.md, COORDINATION.md and each repo's AGENTS/CONTRIBUTING.

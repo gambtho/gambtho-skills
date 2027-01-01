@@ -15,16 +15,29 @@ python3 /path/to/lane-coordinator/scripts/coordinator.py now
 python3 /path/to/lane-coordinator/scripts/asks.py example/project#12
 ```
 
+Exit codes for `morning`, `eod`, `weekly` and `audit`:
+
+- **0**: required reads succeeded and the routine flagged nothing in its exit status.
+- **1**: required reads succeeded, but the fleet disk floor was breached, the review store
+  is stale, or the audit found drift.
+- **2**: a required read failed or coverage is incomplete. This takes precedence over any
+  findings; read the report for both. Invalid CLI usage or failure to write a requested
+  `--json-out` also exits 2.
+
+Optional checks that aren't configured do not count as failed reads. The exit code
+is not a health verdict on everything printed by `lane brief`, the shared checker or
+`asks.py`; read their details before acting. These commands have their own exit codes.
+
 What each writes: the wrapper writes nothing but an explicit `--json-out`. `morning` runs
 this checker's sweep, which advances `.morning-last-run`; `eod` and `weekly` run
 `--check --no-save`, which writes the STATE-DRIFT receipts and never the sweep stamp. A
 folder without `coordination.json` shows the checker as not checked. A failed `lane brief`
-or incomplete checker run is unknown and makes the exit code 1. `weekly` prints a progress
+or incomplete checker run is unknown and makes the exit code 2. `weekly` prints a progress
 line to stderr before each stage and keeps the final digest on stdout.
 
 `eod` also reports how many coordinator-folder commits are ahead of the current branch's
 local upstream ref, or `no upstream`. It does not fetch, commit or push. A missing local
-upstream ref or failed Git read is unknown and makes the exit code 1. A coordinator
+upstream ref or failed Git read is unknown and makes the exit code 2. A coordinator
 folder without its own Git worktree has no STATE commit to report; that's not a failure.
 
 `audit` is the weekly drift check. Each row names `file:line`, the check and the owning
@@ -41,8 +54,8 @@ location` in order; `--prompt-days` widens this window), `launch-line`
 are templates and do not count as real values),
 `friction-age` (open line older than 14 days), `friction-format`, `temp-rule` (an `until
 <date>` that has passed, also in the fleet file) and `lane-review` (with
-`--lane-review-repo`: a "lane review" PR open more than 7 days). Exit 1 means rows were
-found. `--previous` marks rows that were also in last week's JSON; those go to the human.
+`--lane-review-repo`: a "lane review" PR open more than 7 days). `--previous` marks rows
+that were also in last week's JSON; those go to the human.
 
 Yearless dates use two rules:
 - An `until MM-DD` deadline uses the next occurrence, unless it fell within the past

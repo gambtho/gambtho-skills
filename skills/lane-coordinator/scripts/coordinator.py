@@ -8,8 +8,10 @@ morning.py writes what references/morning.md says: `morning` runs its sweep (adv
 `.morning-last-run`); `eod` and `weekly` run `--check --no-save` (writes STATE-DRIFT
 receipts, never the sweep stamp).
 
-Exit codes: audit 0 = no rows, 1 = rows found; routines 0 = rendered (not healthy),
-1 = a required read failed; 2 = usage error or unreadable folder.
+Exit codes for morning, eod, weekly and audit: 0 = required reads worked and no
+routine findings; 1 = reads worked with findings; 2 = a required read failed
+(result unknown, even if there are findings), --json-out could not be written,
+or a usage error.
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+from enum import IntEnum
 from typing import Literal
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -67,6 +70,14 @@ LEGACY_ARCHIVE_WRITE = re.compile(
 ARCHIVE_READ_ONLY = re.compile(
     rf'\b(?:read[- ]only|legacy history|migration input|never (?:{ARCHIVE_VERBS})|'
     rf'do not (?:{ARCHIVE_VERBS}))\b', re.I)
+
+
+class Outcome(IntEnum):
+    """Worst result wins when a routine combines observations."""
+
+    CLEAN = 0
+    FINDINGS = 1
+    UNKNOWN = 2
 
 
 def load_morning():
@@ -340,8 +351,17 @@ class Audit:
         self.base = base_sentences()
         self.default_state_words = load_morning().WORD_BUDGETS['STATE']
         self.rows: list[dict] = []
+        self.incomplete = False
 
-    def add(self, where: str, line: int | str, check: str, owner: str, detail: str, key: str = ''):
+    @property
+    def outcome(self) -> Outcome:
+        if self.incomplete:
+            return Outcome.UNKNOWN
+        return Outcome.FINDINGS if self.rows else Outcome.CLEAN
+
+    def add(self, where: str, line: int | str, check: str, owner: str, detail: str, key: str = '', *,
+            incomplete: bool = False):
+        self.incomplete |= incomplete
         digest = hashlib.sha256(f'{check}|{where}|{key or detail}'.encode()).hexdigest()[:12]
         self.rows.append({'id': digest, 'file': where, 'line': line, 'check': check, 'owner': owner,
                           'detail': detail, 'repeat': False})
@@ -356,7 +376,12 @@ class Audit:
         # Pointers, not copies.
         agents = overlay.get('AGENTS.md')
         if agents is None:
-            self.add(f'{label}/AGENTS.md', 1, 'pointer', owner, 'missing AGENTS.md (the project overlay)')
+            unreadable = 'AGENTS.md' in overlay
+            detail = 'unreadable AGENTS.md' if unreadable else 'missing AGENTS.md (the project overlay)'
+            self.add(f'{label}/AGENTS.md', 1, 'pointer', owner, detail, incomplete=unreadable)
+        for name, text in overlay.items():
+            if text is None and name != 'AGENTS.md':
+                self.add(f'{label}/{name}', 1, 'read', owner, f'unreadable {name}', incomplete=True)
         pointer_text = ' '.join(text or '' for text in overlay.values())
         for name in ('base-rules.md', 'lane-rules.md'):
             if name not in pointer_text:
@@ -375,6 +400,8 @@ class Audit:
             scanned['STATE.md'] = state
         if (root / 'PEOPLE.md').is_file():
             scanned['PEOPLE.md'] = read(root / 'PEOPLE.md')
+            if scanned['PEOPLE.md'] is None:
+                self.add(f'{label}/PEOPLE.md', 1, 'read', owner, 'unreadable PEOPLE.md', incomplete=True)
         for name, text in scanned.items():
             for number, line in enumerate((text or '').splitlines(), 1):
                 if HISTORY.search(line):
@@ -386,16 +413,17 @@ class Audit:
         # Read all current and legacy archive history. A missing archive is valid.
         archive_paths = []
         canonical = root / 'STATE-archive.md'
-        if canonical.is_file():
+        if canonical.exists() or canonical.is_symlink():
             archive_paths.append(canonical)
         legacy = sorted(root.glob('CLOSED-*.md'))
         if len(legacy) > 100:
-            self.add(rel(root), 1, 'archive', owner, 'archive coverage truncated: more than 100 CLOSED-*.md files')
+            self.add(rel(root), 1, 'archive', owner, 'archive coverage truncated: more than 100 CLOSED-*.md files',
+                     incomplete=True)
             legacy = legacy[:100]
         archive_paths.extend(legacy)
         for path in archive_paths:
-            if read(path) is None:
-                self.add(rel(path), 1, 'archive', owner, f'unreadable archive history: {path.name}')
+            if not path.is_file() or read(path) is None:
+                self.add(rel(path), 1, 'archive', owner, f'unreadable archive history: {path.name}', incomplete=True)
 
         # Never direct new writes to monthly CLOSED files; legacy history stays read-only.
         archive_sources = dict(scanned)
@@ -405,8 +433,11 @@ class Audit:
         prompts = root / 'lanes'
         for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
             if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
-                archive_sources[path.relative_to(root).as_posix()] = read(path)
-                if not path.name.lower().startswith(input_prefix):
+                text = read(path)
+                archive_sources[path.relative_to(root).as_posix()] = text
+                if text is None:
+                    self.add(rel(path), 1, 'prompt-shape', owner, 'unreadable prompt', incomplete=True)
+                elif not path.name.lower().startswith(input_prefix):
                     prompt_paths.append(path)
         for name, text in archive_sources.items():
             for number, line in enumerate((text or '').splitlines(), 1):
@@ -426,7 +457,7 @@ class Audit:
 
         # Shape: STATE, prompts, launch lines.
         if state is None:
-            self.add(rel(state_path), 1, 'state-shape', owner, 'missing or unreadable STATE.md')
+            self.add(rel(state_path), 1, 'state-shape', owner, 'missing or unreadable STATE.md', incomplete=True)
         else:
             headings = [line for line in state.splitlines() if re.match(r'^#{1,3}\s', line) or line.startswith('**Goal')]
             missing = [name for name in STATE_SECTIONS
@@ -444,7 +475,7 @@ class Audit:
         for path, date in prompt_dates(root, prompt_paths, self.today).items():
             if date < cutoff:
                 continue
-            lines = (read(path) or '').splitlines()
+            lines = archive_sources[path.relative_to(root).as_posix()].splitlines()
             found = [next((n for n, line in enumerate(lines, 1) if line.strip() == heading), None)
                      for heading in PROMPT_HEADINGS]
             absent = [heading for heading, number in zip(PROMPT_HEADINGS, found) if number is None]
@@ -478,6 +509,8 @@ class Audit:
         # Loop health.
         friction_path = root / 'reports' / 'SKILL-FRICTION.md'
         friction = read(friction_path)
+        if friction is None and friction_path.exists():
+            self.add(rel(friction_path), 1, 'read', owner, 'unreadable friction file', incomplete=True)
         if friction is not None:
             bad, retired_section = [], False
             for number, line in enumerate(friction.splitlines(), 1):
@@ -512,7 +545,8 @@ class Audit:
 
     def run_fleet(self):
         if self.fleet['error']:
-            self.add(self.fleet['path'], 1, 'fleet', self.fleet['writer'] or 'fleet writer', self.fleet['error'])
+            self.add(self.fleet['path'], 1, 'fleet', self.fleet['writer'] or 'fleet writer', self.fleet['error'],
+                     incomplete=True)
         elif self.fleet['text'] is not None:
             self.temp_rules({pathlib.Path(self.fleet['path']).name: self.fleet['text']}, 'fleet',
                             self.fleet['writer'] or 'fleet writer')
@@ -525,19 +559,27 @@ class Audit:
             prs = json.loads(result.stdout) if result.returncode == 0 else None
         except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
             prs = None
-        if prs is None:
-            self.add(repo, '-', 'lane-review', owner, 'unknown: could not list open PRs')
-            return []
+        if not isinstance(prs, list):
+            self.add(repo, '-', 'lane-review', owner, 'unknown: could not list open PRs', incomplete=True)
+            return
         if len(prs) >= REVIEW_PR_LIMIT:
-            self.add(repo, '-', 'lane-review', owner, f'unknown: {REVIEW_PR_LIMIT}+ matching open PRs; coverage incomplete')
-        found = [pr for pr in prs if re.search(r'lane review', pr.get('title', ''), re.I)]
-        for pr in found:
-            opened = dt.datetime.fromisoformat(pr['createdAt'].replace('Z', '+00:00')).date()
+            self.add(repo, '-', 'lane-review', owner,
+                     f'unknown: {REVIEW_PR_LIMIT}+ matching open PRs; coverage incomplete', incomplete=True)
+        for pr in prs:
+            try:
+                if not re.search(r'lane review', pr['title'], re.I):
+                    continue
+                opened = dt.datetime.fromisoformat(pr['createdAt'].replace('Z', '+00:00')).date()
+                url, number = pr['url'], pr['number']
+                if not isinstance(url, str) or type(number) is not int:
+                    raise ValueError
+            except (AttributeError, KeyError, TypeError, ValueError):
+                self.add(repo, '-', 'lane-review', owner, 'unknown: invalid PR data', incomplete=True)
+                break
             age = (self.today - opened).days
             if age > LANE_REVIEW_DAYS:
-                self.add(pr['url'], '-', 'lane-review', owner, f'open {age} days; read it, then merge or close it',
-                         key=str(pr['number']))
-        return found
+                self.add(url, '-', 'lane-review', owner, f'open {age} days; read it, then merge or close it',
+                         key=str(number))
 
 
 def owner_for(root: pathlib.Path) -> str:
@@ -584,13 +626,19 @@ def run_audit(roots: list[pathlib.Path], args, today: dt.date) -> tuple[Audit, l
     note = mark_repeats(audit.rows, args.previous)
     if note:
         notes.append(note)
+        audit.incomplete = True
     if not fleet['path']:
         notes.append('no --fleet given: retired names limited to --stale')
     return audit, notes
 
 
-def write_json(path: pathlib.Path, document: dict):
-    path.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
+def write_json(path: pathlib.Path, document: dict) -> bool:
+    try:
+        path.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
+    except OSError as error:
+        print(f'error: could not write audit JSON: {error}', file=sys.stderr)
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- watch
@@ -898,19 +946,22 @@ def run_checker(root: pathlib.Path, mode: str, state_words: int | None = None) -
     return output, True
 
 
-def disk_line(root: pathlib.Path, fleet: dict) -> tuple[str, bool]:
+def disk_line(root: pathlib.Path, fleet: dict) -> tuple[str, Outcome]:
     if fleet['error'] or fleet['floor_error']:
-        return fleet['error'] or f'unknown: {fleet["floor_error"]}', False
+        return fleet['error'] or f'unknown: {fleet["floor_error"]}', Outcome.UNKNOWN
     target = pathlib.Path(fleet['filesystem']) if fleet['filesystem'] else root
     try:
         target = target.expanduser()
         free = shutil.disk_usage(target).free / 2**30
     except (OSError, RuntimeError) as error:
-        return f'unknown: cannot read free space on {target} ({error.__class__.__name__})', False
+        return f'unknown: cannot read free space on {target} ({error.__class__.__name__})', Outcome.UNKNOWN
     if fleet['floor_gib'] is None:
-        return f'{free:.0f} GiB free on {target}; no floor (no fleet file or no `Disk floor:` line), so not called healthy', True
-    flag = ' — below the floor: **Needs the human**' if free < fleet['floor_gib'] else ''
-    return f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}', not flag
+        return (f'{free:.0f} GiB free on {target}; no floor (no fleet file or no `Disk floor:` line), so not called healthy',
+                Outcome.CLEAN)
+    below = free < fleet['floor_gib']
+    flag = ' — below the floor: **Needs the human**' if below else ''
+    return (f'{free:.0f} GiB free on {target}; floor {fleet["floor_gib"]:.0f} GiB (fleet file){flag}',
+            Outcome.FINDINGS if below else Outcome.CLEAN)
 
 
 def table_value(value: str) -> str | None:
@@ -1150,11 +1201,11 @@ def routine(args, mode: str) -> int:
     root = args.root.expanduser()
     if not root.is_dir():
         print(f'error: {root} is not a folder', file=sys.stderr)
-        return 2
+        return Outcome.UNKNOWN
     root = root.resolve()
     today = args.today or utc_now().date()
     fleet = fleet_info(args.fleet)
-    ok = True
+    outcome = Outcome.CLEAN
     out = [f'# {mode} for {root.name}', f'Observed: {utc_now().isoformat().replace("+00:00", "Z")}']
     def progress(stage):
         if mode == 'weekly':
@@ -1167,36 +1218,41 @@ def routine(args, mode: str) -> int:
     for project in args.project or []:
         line, confirmed = lane_brief(project)
         out.append(line)
-        ok = ok and confirmed
+        if not confirmed:
+            outcome = Outcome.UNKNOWN
     out.append('\n## Shared checker (morning.py ' + ('sweep' if mode == 'morning' else '--check --no-save') + ')')
     progress('shared checker')
     text, confirmed = run_checker(root, mode, getattr(args, 'state_words', None))
     out.append(text)
-    ok = ok and confirmed
+    if not confirmed:
+        outcome = Outcome.UNKNOWN
     if mode == 'eod':
         out.append('\n## Coordinator Git')
         line, confirmed = coordinator_git_line(root)
         out.append(line)
-        ok = ok and confirmed
+        if not confirmed:
+            outcome = Outcome.UNKNOWN
     out.append('\n## Disk')
     progress('disk')
-    line, disk_ok = disk_line(root, fleet)
+    line, disk_outcome = disk_line(root, fleet)
     out.append(line)
-    ok = ok and disk_ok
+    outcome = max(outcome, disk_outcome)
     out.append('\n## Open asks in STATE (re-checked live)')
     progress('open asks')
     rows, note = open_asks(root)
     if note:
         out.append(note)
-        ok = False
+        outcome = Outcome.UNKNOWN
     elif not rows:
         out.append('none found in "Needs the human"')
     else:
         out.extend(load_asks().render(row) for row in rows)
-        ok = ok and not any(row['reason'].startswith('unknown') for row in rows)
+        if any(row['reason'].startswith('unknown') for row in rows):
+            outcome = Outcome.UNKNOWN
     if mode == 'weekly':
         progress('coordination audit')
         audit, notes = run_audit([root], args, today)
+        outcome = max(outcome, audit.outcome)
         progress('private review store')
         store_lines, store_rows = private_review_store_check(root, today)
         store_repeat_note = mark_repeats(store_rows, args.previous)
@@ -1206,19 +1262,24 @@ def routine(args, mode: str) -> int:
         out.append('\n## Private review store')
         if store_repeat_note:
             out.append(store_repeat_note)
+            outcome = Outcome.UNKNOWN
         out.extend(store_lines)
         if store_rows:
-            ok = False
+            store_outcome = (Outcome.UNKNOWN if any(row['check'] == 'review-store-unknown' for row in store_rows)
+                             else Outcome.FINDINGS)
+            outcome = max(outcome, store_outcome)
             out.append(render_rows(store_rows))
         if args.json_out:
             all_rows = [*audit.rows, *store_rows]
-            write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows})
-            out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
+            if write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows}):
+                out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
+            else:
+                outcome = Outcome.UNKNOWN
         out.append('\n## Friction lines (use the weekly disposition check before retiring)')
         progress('friction lines')
         out.extend(friction_lines(root, today))
     print('\n'.join(out))
-    return 0 if ok else 1
+    return outcome
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1312,13 +1373,14 @@ def main(argv: list[str] | None = None) -> int:
     today = args.today or utc_now().date()
     result, notes = run_audit([root.resolve() for root in roots], args, today)
     document = {'version': 1, 'date': today.isoformat(), 'notes': notes, 'rows': result.rows}
-    if args.json_out:
-        write_json(args.json_out, document)
+    outcome = result.outcome
+    if args.json_out and not write_json(args.json_out, document):
+        outcome = Outcome.UNKNOWN
     if args.json:
         print(json.dumps(document, indent=2))
     else:
         print('\n'.join([*notes, render_rows(result.rows)]))
-    return 1 if result.rows else 0
+    return outcome
 
 
 if __name__ == '__main__':
