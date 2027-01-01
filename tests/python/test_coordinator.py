@@ -1017,12 +1017,15 @@ class RoutineTests(Base):
 | example/first (First/Team), `example/second` | `{store}` |
 | ../outside, example/third | none |
 ''')
-        (root / 'coordination.json').write_text(json.dumps({'repos': ['example/third']}))
-        self.respond(self.merged_prs())
+        (root / 'coordination.json').write_text(json.dumps({'repos': ['example/third'], 'me': 'reader'}))
+        (root / 'PEOPLE.md').write_text('# People\n')
+        self.respond({**self.merged_prs(),
+                      'gh api -X': {'out': '{"total_count": 0, "items": [], "incomplete_results": false}'}})
         result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Failed queries: none.', result.stdout)
         self.assertIn('COORDINATION.md:14: expected comma-separated owner/repo', result.stdout)
-        self.assertIn('review-store-unknown', result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('review-store-unknown', result.stdout)
         self.assertIn('`example/third`: skipped (Review profile: none)', result.stdout)
         for repo in ('example/first', 'example/second'):
             self.assertIn(f'`{repo}`: last commit 2026-11-27', result.stdout)

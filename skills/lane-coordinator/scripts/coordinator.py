@@ -1027,9 +1027,9 @@ def merged_pull_requests(repo: str, cutoff: dt.date) -> tuple[list[dict], str | 
 
 
 def review_store_row(owner: str, check: str, key: str, detail: str,
-                     where: str = 'COORDINATION.md', line: int = 1) -> dict:
+                     where: str = 'COORDINATION.md') -> dict:
     digest = hashlib.sha256(f'{check}|{where}|{key}'.encode()).hexdigest()[:12]
-    return {'id': digest, 'file': where, 'line': line, 'check': check,
+    return {'id': digest, 'file': where, 'line': 1, 'check': check,
             'owner': owner, 'detail': detail, 'repeat': False}
 
 
@@ -1037,8 +1037,9 @@ def private_review_store_check(root: pathlib.Path, today: dt.date) -> tuple[list
     repos, notes = coordination_repos(root)
     owner = owner_for(root)
     lines = [f'- {file}:{number}: {note}' for file, number, note in notes]
-    rows = [review_store_row(owner, 'review-store-unknown', f'{number}: {note}', note, file, number)
-            for file, number, note in notes]
+    # Table diagnostics are advisory; unreadable JSON still makes the check unknown.
+    rows = [review_store_row(owner, 'review-store-unknown', note, note, file)
+            for file, _, note in notes if file == 'coordination.json']
     if not repos:
         return ['not checked: no repositories in COORDINATION.md or coordination.json', *lines], rows
     cutoff = today - dt.timedelta(days=STORE_DAYS)
