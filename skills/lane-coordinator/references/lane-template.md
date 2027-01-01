@@ -38,12 +38,13 @@ LOCAL or publication-held: local checks pass; report status and blockers, not a 
 For easy-to-misread work, add `Owner's deciding words: <verbatim sentence> (source: <source>)` here, privately. Never copy owner quotes to a PR or add requirements the owner didn't ask for; label coordinator additions as such.
 
 # Report location
-One report at `<local report path>`, or ONE batched real blocker. A summary of at most ten
-lines opens it: first the try result (`works` / `doesn't` / `not tried (why)`, or
-`maintenance`), then PR, head, CI at that head, ready or blocked, next action and owner,
-and unverified risk. Below: base, worktree, changed paths, exact checks, what the change gives the human and why existing
-mechanisms do not already cover it (or infrastructure-only), unverified outcomes, and
-closeout's bot-opportunity evidence. Mark each claim about another lane, host, person or
+One report at `<local report path>`, or ONE batched real blocker. Open with these three lines:
+`Result: <2–4 words> — <one sentence>`, `Next: <one sentence, or "Nothing">`, and
+`Not verified: <short list>`. Keep private text out of the lead. Under `# Details`, give the PR,
+head, CI result at that head, readiness, launch base, worktree, changed paths, exact checks,
+and closeout's bot-opportunity evidence. Give the product try result (`works`, `doesn't` or `not tried (why)`),
+unverified outcomes, what the change gives the human and why existing mechanisms do not already cover it
+(or say infrastructure-only). Mark each claim about another lane, host, person or
 project **observed** (command or source) or **inferred**. A task started by `lane` with a PR
 writes the evidence file the shared workflow describes, so `lane status` shows its readiness checks.
 Then add **Notes for later**, one line each, marking any that block the current try
@@ -63,7 +64,7 @@ if automatic), first action, report.
 - Goal cites an outcome or says Maintenance. Keep one Plan line: quote the design goal, or the owner's request and its date for Maintenance. Read the source first and name any relevant exclusions.
 - Prompt agrees with the overlay, shared and repo rules on worktree, publication and stops; contradictions fixed first.
 - Workers have no forge sign-in and receive only the base branch. Put assignments and issue text in the prompt or an input; never ask workers to fetch another branch.
-- Where the project uses publishing, grant it in the prompt: commit everything and write the report's top lines before each publish request, then end the turn.
+- Where the project uses publishing, grant it in the prompt: commit everything and write the report before each publish request, then end the turn.
 - Include only limits the owner approved; don't add stricter rules yourself.
 - When test-merging two PRs before queueing, run the repo's check on the combined tree.
 - Each limit says what it protects; sizes and times are estimates unless the human made them

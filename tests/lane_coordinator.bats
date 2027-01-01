@@ -291,6 +291,12 @@ for phrase in ("human's current workflow", "what the change gives the human",
                "why existing mechanisms do not already cover it"):
     assert phrase in lane, phrase
 common = " ".join((skill / "references/lane-rules.md").read_text().split())
+for text in (lane, common, check):
+    lead = [text.index(f'`{field}:') for field in ('Result', 'Next', 'Not verified')]
+    assert lead == sorted(lead)
+    assert '`# Details`' in text
+assert 'summary of at most ten' not in lane
+assert 'Try result first' not in coordinator
 for text in (coordinator, lane, closeout, common):
     for phrase in ("COORDINATION.md", "repo rules", "ask on conflict", "method", "authority"):
         assert phrase in text, phrase

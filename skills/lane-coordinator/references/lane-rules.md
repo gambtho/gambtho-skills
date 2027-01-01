@@ -88,7 +88,7 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
 
 ### Worktrees and pull requests
 
-- Never edit another lane's worktree. Report `base.ref`, `base.commit` and `base.source` up top from `lane launch-base <lane> --json`, including `cached` or `missing`.
+- Never edit another lane's worktree. Record `base.ref`, `base.commit` and `base.source` under `# Details` from `lane launch-base <lane> --json`, including `cached` or `missing`.
   This reads the launch record, not upstream. Don't claim it's current or fetch or merge to refresh it.
   The coordinator delivers new bases to open lanes through `lane`.
 - Lanes detect or record merge-queue status from policy; do not assume it. With a merge queue, stay queue-ready
@@ -127,8 +127,9 @@ and upgrades. A fix round is reviewed against the whole change, not only the del
   tool-generated temporary changes. Save the pre-run bytes/hash; confirm no unrelated edits, restore only generated
   changes and verify the original hash. No arbitrary resource/config changes or test bypasses.
 - Never delete a token or credential file the human saved; remove only credentials your lane created.
-- Return one consolidated report or ONE batched real blocker. For non-PR lanes with multiple plausible outputs, put
-  `Use: <result or section>; checked against: <evidence>` in the report's top lines.
+- Return one consolidated report or ONE batched real blocker. Open the report with `Result: <2–4 words> — <one sentence>`,
+  then `Next: <one sentence, or "Nothing">`, then `Not verified: <short list>`. Keep private text out of those lines.
+  Put evidence under `# Details`, including `Use: <result or section>; checked against: <evidence>` for non-PR lanes with multiple plausible outputs.
 - A red required check is `blocked`; ready requires green PR-head CI. List passes separately; name the failed check and observation.
   Say `cause unknown` unless verified. Name the next diagnostic check and who will run it.
 - A report has a **Security concerns** line (or `none`) for anything you noticed outside your scope.
