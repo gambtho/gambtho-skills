@@ -463,6 +463,18 @@ class AuditTests(Base):
         self.assertTrue(any(row['check'] == 'lane-review' and row['detail'].startswith('unknown:')
                             for row in doc['rows']))
 
+    def test_malformed_lane_review_item_does_not_hide_later_finding(self):
+        self.respond({'gh pr list': {'out': json.dumps([
+            {'title': 'lane review', 'number': 1},
+            {'title': 'lane review', 'number': 2, 'createdAt': '2020-01-01T00:00:00Z',
+             'url': 'https://github.com/example/project/pull/2'},
+        ])}})
+        code, doc = self.audit('clean-local', extra=('--lane-review-repo', 'example/project'))
+        self.assertEqual(code, 2)
+        details = [row['detail'] for row in doc['rows']]
+        self.assertIn('unknown: invalid PR data', details)
+        self.assertTrue(any('read it, then merge or close it' in detail for detail in details))
+
     def test_audit_malformed_project_config_is_unknown(self):
         (self.dir / 'clean-local/coordination.json').write_text('{bad json')
         code, doc = self.audit('clean-local')

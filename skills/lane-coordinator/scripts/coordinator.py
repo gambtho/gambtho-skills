@@ -605,6 +605,7 @@ class Audit:
         if len(prs) >= REVIEW_PR_LIMIT:
             self.add(repo, '-', 'lane-review', owner,
                      f'unknown: {REVIEW_PR_LIMIT}+ matching open PRs; coverage incomplete', incomplete=True)
+        malformed = False
         for pr in prs:
             try:
                 if not re.search(r'lane review', pr['title'], re.I):
@@ -614,12 +615,14 @@ class Audit:
                 if not isinstance(url, str) or type(number) is not int:
                     raise ValueError
             except (AttributeError, KeyError, TypeError, ValueError):
-                self.add(repo, '-', 'lane-review', owner, 'unknown: invalid PR data', incomplete=True)
-                break
+                malformed = True
+                continue
             age = (self.today - opened).days
             if age > LANE_REVIEW_DAYS:
                 self.add(url, '-', 'lane-review', owner, f'open {age} days; read it, then merge or close it',
                          key=str(number))
+        if malformed:
+            self.add(repo, '-', 'lane-review', owner, 'unknown: invalid PR data', incomplete=True)
 
 
 def owner_for(root: pathlib.Path) -> str:
