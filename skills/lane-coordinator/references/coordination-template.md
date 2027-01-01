@@ -66,7 +66,10 @@ An unfilled command uses the skill's manual fallback; entries do not expand auth
 
 For the shared checker command/config, see [morning.md](morning.md); adopting it is project-owned.
 
-Record failed checks or exhausted budgets as unknown, not clean results.
+For `coordinator.py` morning, eod, weekly and audit: 0 means reads worked and nothing in
+the routine's attention list applies, 1 means needs attention, and 2 means unknown or
+invalid usage. Read the output even when findings and
+unknowns occur together. Record failed checks or exhausted budgets as unknown, not clean.
 
 ## Recorded environment limits
 
