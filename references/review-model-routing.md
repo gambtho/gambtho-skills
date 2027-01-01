@@ -119,12 +119,13 @@ filters before trying the next candidate. Explicit model failures, permission or
 denials, cancellation, model mismatch and other unclassified failures are terminal.
 When wrappers select routes internally rather than running an exact route, they handle
 fallback themselves. In Microsoft/default mode they skip personal CLIs and call
-`pi-review.sh` directly. Use one output prefix per concurrent run in a private directory.
-Once an invocation accepts the prefix, it clears the old `.md`, `.model`, `.stderr` and
-`.exit` before checking the prompt and repository root. Read `.exit` for the recorded
-status, including preflight failures when the receipt can be written safely. A missing
-receipt (for example after an interruption or an output write failure) is not success. Treat `.md` as a review only with exit status 0
-and a `.model` record from that run; Codex can leave raw diagnostics in `.md` on failure.
+`pi-review.sh` directly. Use a fresh output prefix in a private, writable directory
+when possible. Never share a prefix between concurrent runs. Before dispatch the wrapper
+clears the old `.md`, `.model`, `.stderr` and `.exit`; if cleanup fails, it exits nonzero
+and old files may remain. Check the current wrapper process's exit code first: if it is
+nonzero or unknown, do not use its output files as review evidence, even if `.exit`
+contains `0`. On process exit 0, require a `.exit` containing `0` and the current `.model`
+record before using `.md`. Codex can leave raw diagnostics in `.md` on failure.
 `.stderr` is optional and is not review evidence.
 
 For manual Pi-role dispatch (rather than `pi-review.sh`), use the read-only named roles

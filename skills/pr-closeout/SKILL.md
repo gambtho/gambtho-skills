@@ -160,7 +160,7 @@ Unknown required CI or thread state, stale or missing required evidence, or bloc
 mean not ready. This report is an observation, not merge authority; refresh it on head change.
 
 - PR URL, branch, head SHA, commits pushed.
-- Size (product / test / docs), and any split recommendation.
+- Size (product, tests, docs, generated), and any split recommendation.
 - Conflicts resolved; CI checks inspected and final status (including external/pending blockers and flake evidence).
 - Threads: bots replied/resolved; human threads with **drafted replies** (verbatim, one line each where possible) or posted ones if authorized; anything left open and why.
 - Bot opportunity: head, ready-for-review/new-head observation time, bot identity and completed/no-round-observed/skipped/rate-limited status, final thread-read time, bot review-body findings with dispositions, and mandatory blockers. Record any [independent fallback](#independent-review-fallback) separately from PR bot coverage.

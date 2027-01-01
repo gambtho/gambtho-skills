@@ -125,6 +125,21 @@ SH
   [ "$(<"$TEST_ROOT/out.exit/marker")" = 'leave alone' ]
 }
 
+@test "Pi reports failure when old output files cannot be removed" {
+  stub_command rm 'if [[ ${3:-} == "$TEST_ROOT/out.model" ]]; then exit 1; fi; exec /bin/rm "$@"'
+  stub_command pi 'echo ran >"$TEST_ROOT/pi-called"; exit 1'
+  printf 'old review\n' >"$TEST_ROOT/out.md"
+  printf 'old model\n' >"$TEST_ROOT/out.model"
+  printf '0\n' >"$TEST_ROOT/out.exit"
+  run bash "$SKILL_DIR/scripts/pi-review.sh" claude "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 2 ]
+  [[ "$output" != *REVIEW_MODEL_RECORD=* ]]
+  [ "$(<"$TEST_ROOT/out.exit")" = 0 ]
+  [ "$(<"$TEST_ROOT/out.model")" = 'old model' ]
+  [ "$(<"$TEST_ROOT/out.md")" = 'old review' ]
+  assert_file_absent "$TEST_ROOT/pi-called"
+}
+
 @test "a prompt that aliases an output is left alone" {
   ln "$TEST_ROOT/prompt.md" "$TEST_ROOT/out.md"
   printf '0\n' >"$TEST_ROOT/out.exit"
