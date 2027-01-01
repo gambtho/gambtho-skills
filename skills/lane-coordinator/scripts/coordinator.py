@@ -920,38 +920,15 @@ def table_value(value: str) -> str | None:
     return text
 
 
-def valid_github_repo(value: str) -> bool:
-    parts = value.split('/')
-    return len(parts) == 2 and all(
-        part not in ('.', '..') and SAFE_COMPONENT.fullmatch(part) for part in parts)
-
-
-def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Literal['none'] | None], list[str]]:
+def coordination_repos(root: pathlib.Path) -> tuple[
+    dict[str, pathlib.Path | Literal['none'] | None], list[tuple[str, int, str]]
+]:
     """Resolve explicit paths, opt-outs and default stores from the project config."""
     repos: dict[str, pathlib.Path | Literal['none'] | None] = {}
-    coordination = read(root / 'COORDINATION.md') or ''
-    headers = []
-    inside = False
-    level = 0
-    for line in coordination.splitlines():
-        heading = re.match(r'^(#{1,6})\s+(.*)', line)
-        if heading and not inside and 'repositor' in heading[2].lower():
-            inside, level, headers = True, len(heading[1]), []
-            continue
-        if inside and heading and len(heading[1]) <= level:
-            break
-        if not inside or not line.lstrip().startswith('|'):
-            continue
-        cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
-        if not headers:
-            headers = [re.sub(r'[`*_]', '', cell).strip().lower() for cell in cells]
-            continue
-        if not cells or all(re.fullmatch(r':?-+:?', cell) for cell in cells):
-            continue
-        values = dict(zip(headers, cells))
-        repo = table_value(values.get('repo', ''))
-        if not repo or not valid_github_repo(repo):
-            continue
+    morning = load_morning()
+    entries, table_notes = morning.coordination_repository_table(read(root / 'COORDINATION.md') or '')
+    notes = [('COORDINATION.md', number, note) for number, note in table_notes]
+    for repo, _, values in entries:
         profile_cell = values.get('review profile', '')
         if profile_cell.strip('`*_').lower() == 'none':
             repos[repo] = 'none'
@@ -962,16 +939,17 @@ def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Lit
             repos[repo] = None
 
     try:
-        config = load_morning().read_project_config(root)
+        config = morning.read_project_config(root)
     except FileNotFoundError:
-        return repos, []
+        return repos, notes
     except (OSError, ValueError) as error:
-        return repos, [f'coordination.json is unreadable: {error}']
+        notes.append(('coordination.json', 1, f'coordination.json is unreadable: {error}'))
+        return repos, notes
     opted_out = {repo.lower() for repo, store in repos.items() if store == 'none'}
     for repo in config['repos']:
-        if valid_github_repo(repo) and repo.lower() not in opted_out:
+        if morning.valid_github_repo(repo) and repo.lower() not in opted_out:
             repos.setdefault(repo, None)
-    return repos, []
+    return repos, notes
 
 
 def aliased_review_repo(repo: str, store_root: pathlib.Path) -> tuple[str, str | None]:
@@ -1056,19 +1034,15 @@ def review_store_row(owner: str, check: str, key: str, detail: str,
 
 
 def private_review_store_check(root: pathlib.Path, today: dt.date) -> tuple[list[str], list[dict]]:
-    repos, config_notes = coordination_repos(root)
+    repos, notes = coordination_repos(root)
     owner = owner_for(root)
+    lines = [f'- {file}:{number}: {note}' for file, number, note in notes]
+    # Table diagnostics are advisory; unreadable JSON still makes the check unknown.
+    rows = [review_store_row(owner, 'review-store-unknown', note, note, file)
+            for file, _, note in notes if file == 'coordination.json']
     if not repos:
-        note = 'not checked: no repositories in COORDINATION.md or coordination.json'
-        return [note, *config_notes], [
-            review_store_row(owner, 'review-store-unknown', config_note, config_note,
-                             'coordination.json')
-            for config_note in config_notes
-        ]
+        return ['not checked: no repositories in COORDINATION.md or coordination.json', *lines], rows
     cutoff = today - dt.timedelta(days=STORE_DAYS)
-    lines = []
-    rows = [review_store_row(owner, 'review-store-unknown', note, note, 'coordination.json')
-            for note in config_notes]
     for repo, configured in sorted(repos.items()):
         if configured == 'none':
             lines.append(f'- `{repo}`: skipped (Review profile: none)')
@@ -1090,7 +1064,7 @@ def private_review_store_check(root: pathlib.Path, today: dt.date) -> tuple[list
             rows.append(review_store_row(owner, 'review-store-stale', repo, detail))
         else:
             lines.append(f'- `{repo}`: {commit_text}; {pr_text}; current')
-    return [*config_notes, *lines], rows
+    return lines, rows
 
 
 def open_asks(root: pathlib.Path) -> tuple[list[dict], str | None]:

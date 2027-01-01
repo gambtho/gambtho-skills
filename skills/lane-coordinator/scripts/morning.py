@@ -147,6 +147,95 @@ def markdown_lane_prefix(markdown: str) -> str | None:
     return match[1] if match else None
 
 
+def uncommented_lines(text):
+    """Yield numbered Markdown lines outside HTML comments and fenced code."""
+    fence, comment = None, False
+    for number, line in enumerate(text.splitlines(), 1):
+        if not fence and (comment or '<!--' in line):
+            parts, cursor = [], 0
+            while True:
+                if comment:
+                    end = line.find('-->', cursor)
+                    if end < 0:
+                        break
+                    cursor, comment = end + 3, False
+                start = line.find('<!--', cursor)
+                if start < 0:
+                    parts.append(line[cursor:])
+                    break
+                parts.append(line[cursor:start])
+                cursor, comment = start + 4, True
+            line = ''.join(parts)
+            if not line.strip():
+                continue
+        if marker := re.match(r'^ {0,3}(`{3,}|~{3,})', line):
+            if fence is None:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not line[marker.end():].strip(' \t'):
+                fence = None
+            continue
+        if not fence:
+            yield number, line
+
+
+def valid_github_repo(value: str) -> bool:
+    parts = value.split('/')
+    return len(parts) == 2 and all(
+        part not in ('.', '..') and re.fullmatch(r'[A-Za-z0-9_.-]+', part) for part in parts)
+
+
+def coordination_repository_table(text: str) -> tuple[
+    list[tuple[str, str, dict[str, str]]], list[tuple[int, str]]
+]:
+    """Return (repo, alias, row metadata) entries and line-numbered diagnostics."""
+    entries, notes = [], []
+    inside, header, in_rows = False, None, False
+    for number, raw in uncommented_lines(text):
+        line = raw.strip()
+        if re.match(r'^#{1,6}\s', line):
+            inside = line == '## Repositories'
+        if not inside or not line.startswith('|'):
+            header, in_rows = None, False
+            continue
+        cells = [cell.strip() for cell in line[1:].removesuffix('|').split('|')]
+        if not in_rows:
+            if header is None:
+                columns = [cell.strip('`*_').strip().casefold() for cell in cells]
+                if columns[0] in {'repo', 'repository', 'repositories'}:
+                    header = columns
+                else:
+                    notes.append((number, 'expected a repo, repository or repositories column first'))
+            elif len(cells) == len(header) and all(re.fullmatch(r':?-+:?', cell) for cell in cells):
+                in_rows = True
+            else:
+                notes.append((number, 'expected a repository table separator'))
+                header = None
+            continue
+        if len(cells) != len(header):
+            notes.append((number, 'repository row has the wrong number of columns'))
+            continue
+        values = dict(zip(header, cells))
+        # Use Markdown link labels, not destinations. Split only on commas outside parentheses.
+        cell = re.sub(r'\[([^]]+)\]\([^)]*\)', r'\1', cells[0])
+        start = 0
+        separators = (match.start() for match in re.finditer(r'\([^()]*\)|,', cell) if match[0] == ',')
+        invalid = False
+        for end in itertools.chain(separators, (len(cell),)):
+            entry = cell[start:end].strip()
+            start = end + 1
+            match = re.fullmatch(r'([^()]+?)(?:\s*\(([^()]+)\))?', entry)
+            repo = match[1].strip().strip('`*') if match else ''
+            label = match[2] if match else None
+            alias = (label or '').strip()
+            if not valid_github_repo(repo) or (label is not None and not alias):
+                invalid = True
+            else:
+                entries.append((repo, alias, values))
+        if invalid:
+            notes.append((number, 'expected comma-separated owner/repo entries with optional (Alias)'))
+    return entries, notes
+
+
 def configure(root):
     """Validate base and optional supplemental settings before publishing globals."""
     global ROOT, STAMP, REPOS, WATCH, OWN_ONLY, OURS, ALIASES, NOTIFICATIONS, INTERNAL_TRACKER

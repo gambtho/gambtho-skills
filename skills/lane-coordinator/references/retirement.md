@@ -10,8 +10,10 @@ for when to run it, reference review and cleanup approval.
   checklist. `Old small groups` lists up to 20 groups of 50 MB or less whose newest file
   is at least 90 days old. That view is advisory only.
 - `Declared repositories` lists each `owner/repo` from the COORDINATION `## Repositories`
-  table once, with a count of distinct associated lane IDs. Its first column accepts
-  comma-separated repositories and optional `owner/repo (Alias)` labels. Numbered records
+  table once, with a count of distinct associated lane IDs. Like the weekly review-store
+  check, it accepts `Repo`, `Repository` or `Repositories` as the first column, with
+  comma-separated repositories and optional `owner/repo (Alias)` labels. Both checks
+  report malformed entries by line and still use valid entries. Numbered records
   link through `prs:` references or explicit metadata. STATE lane rows can link through
   explicit project fields, launch task IDs such as `<project>-<number>`, or qualified PRs in
   dedicated `PR`/`PRs` columns, not from dependency PRs in descriptions. Prompts and reports

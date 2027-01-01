@@ -185,7 +185,6 @@ def state_rows(state, prefix):
 SLUG = r'[A-Za-z0-9][A-Za-z0-9_.-]*'
 REPO_NAME = r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+'
 PROJECT_NAME = rf'(?:{REPO_NAME}|{SLUG})'
-REPO_ENTRY = re.compile(r'^(?P<repo>.+?)(?:\s*\((?P<alias>[^()]*)\))?$')
 REPO_REF = re.compile(rf'(?<![\w./-])({REPO_NAME})(?=#\d+)', re.I)
 GITHUB_REPO = re.compile(rf'https://github\.com/({REPO_NAME})(?![\w.-])', re.I)
 PROJECT_FIELD = re.compile(r'(?:^|[;|])[ \t]*(?:\*\*)?(?:Project|Repo(?:sitory)?):(?:\*\*)?[ \t]*([^;|]+)', re.I)
@@ -203,34 +202,6 @@ QUALIFIED_PR = re.compile(rf'(?<![\w./-])({REPO_NAME})#([1-9][0-9]*)(?!\w)'
                           rf'|https://github\.com/({REPO_NAME})/pull/([1-9][0-9]*)(?!\w)', re.I)
 
 
-def uncommented_lines(text):
-    fence, comment = None, False
-    for line in text.splitlines():
-        if not fence and (comment or '<!--' in line):
-            parts, cursor = [], 0
-            while True:
-                if comment:
-                    end = line.find('-->', cursor)
-                    if end < 0:
-                        break
-                    cursor, comment = end + 3, False
-                start = line.find('<!--', cursor)
-                if start < 0:
-                    parts.append(line[cursor:])
-                    break
-                parts.append(line[cursor:start])
-                cursor, comment = start + 4, True
-            line = ''.join(parts)
-            if not line.strip():
-                continue
-        if marker := re.match(r'^ {0,3}(`{3,}|~{3,})', line):
-            if fence is None or marker[1].startswith(fence):
-                fence = marker[1] if fence is None else None
-            continue
-        if not fence:
-            yield line
-
-
 def project_name(value):
     if not isinstance(value, str):
         return ''
@@ -245,42 +216,15 @@ def project_name(value):
 
 def coordination_repos(config):
     names, aliases = set(), defaultdict(set)
-    in_section, table, project_col = False, '', None
-    for line in uncommented_lines(config):
-        if line.startswith('#'):
-            in_section = line.rstrip() == '## Repositories'
-        if not in_section or not (line.strip().startswith('|') and line.rstrip().endswith('|')):
-            table = ''
-            continue
-        cells = [cell.strip() for cell in line.strip()[1:-1].split('|')]
-        headers = [cell.casefold() for cell in cells]
-        if headers[0] in {'repo', 'repository', 'repositories'}:
-            table = 'header'
-            project_col = next((headers.index(h) for h in ('project', 'lane project') if h in headers), None)
-            continue
-        if table == 'header':
-            table = 'rows' if all(re.fullmatch(r':?-{3,}:?', cell) for cell in cells) else ''
-            continue
-        if table != 'rows':
-            continue
-        # Split comma lists, not Markdown link targets or parenthesized aliases.
-        for entry in re.split(r',\s*(?![^()]*\))', cells[0]):
-            match = REPO_ENTRY.fullmatch(entry.strip())
-            if not match:
-                continue
-            repo, alias = project_name(match['repo']), project_name(match['alias'])
-            if '/' not in repo:
-                repo, alias = project_name(entry), ''
-            if '/' not in repo:
-                continue
-            names.add(repo)
-            aliases[repo.split('/')[1]].add(repo)
-            if alias and '/' not in alias:
+    entries, notes = morning.coordination_repository_table(config)
+    for repo, label, row in entries:
+        repo = repo.casefold()
+        names.add(repo)
+        aliases[repo.split('/')[1]].add(repo)
+        for value in (label, row.get('project', row.get('lane project', ''))):
+            if (alias := project_name(value)) and '/' not in alias:
                 aliases[alias].add(repo)
-            if project_col is not None and project_col < len(cells):
-                if (alias := project_name(cells[project_col])) and '/' not in alias:
-                    aliases[alias].add(repo)
-    return names, aliases
+    return names, aliases, notes
 
 
 def project_fields(text):
@@ -290,7 +234,7 @@ def project_fields(text):
 def state_lane_hints(text, prefix):
     lanes = defaultdict(set)
     section, task_columns, pr_columns = '', None, ()
-    for line in uncommented_lines(text):
+    for _, line in morning.uncommented_lines(text):
         if re.match(r'^#{1,6} ', line):
             section = line[3:].split(' (', 1)[0].strip().casefold() if line.startswith('## ') else ''
             task_columns, pr_columns = None, ()
@@ -422,7 +366,7 @@ def artifact_hints(path, data, prefix, activity=None):
         return names - {''}
 
     names, scope_pending = set(), False
-    for line in uncommented_lines(text):
+    for _, line in morning.uncommented_lines(text):
         if not line.strip():
             continue
         scope = re.match(r'^\s*(?:#{1,6}\s+Scope(?:\s*:|\s*$)|Scope:)\s*', line, re.I)
@@ -791,7 +735,7 @@ class LanePRs:
     def add_state(self, text, prefix, *, current=False):
         section, task_columns, pr_columns = '', (), ()
         lane_label = re.compile(rf'{re.escape(prefix)}[1-9][0-9]*', re.I)
-        for line in uncommented_lines(text):
+        for _, line in morning.uncommented_lines(text):
             if re.match(r'^#{1,6} ', line):
                 section = line[3:].split(' (', 1)[0].strip().casefold() if line.startswith('## ') else ''
                 task_columns, pr_columns = (), ()
@@ -985,7 +929,7 @@ def audit(args, today, lane_prefix):
             groups, unknown_entries = reports(root, prefix)
             old_topics = [(key, (today - last).days, source) for key, last, source in topics
                           if (today - last).days >= IDLE_DAYS]
-            repos, aliases = coordination_repos(config)
+            repos, aliases, repo_notes = coordination_repos(config)
             inventory_error = None
             counts, unattributed = {}, set()
             activity = LanePRs(repos, aliases)
@@ -1072,6 +1016,8 @@ def audit(args, today, lane_prefix):
     for key, files, detail in old_small[:OLD_GROUP_LIMIT]:
         consider(key, group_keys(key, files), detail)
     print('Declared repositories:')
+    for number, note in repo_notes:
+        print(f'- COORDINATION.md:{number}: {note}')
     if not repos:
         print('  none found')
     budget = morning.Budget(seconds=PR_READ_SECONDS + 5, queries=PR_READ_LIMIT)

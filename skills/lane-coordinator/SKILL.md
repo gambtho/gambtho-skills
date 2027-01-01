@@ -97,7 +97,7 @@ Put only facts you act on (head, verdict, decisions, learnings) in STATE or the 
 Park a lane blocked only on the owner with a stop/resume line; resume it, not a replacement, if the answer unblocks it.
 Otherwise close that turn under bundled rules unless a PR is open or commits are unpublished. Respect closure gates.
 
-1. **Try result first.** A product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
+1. **Check the try result.** Under `# Details`, a product report says `works`, `doesn't` or `not tried (why)`. Only a try moves an outcome;
    after closure before a try, its status remains `untried`. Record the pending try, owner and next try date separately.
    If the private prompt quotes the owner's deciding sentence, check what the report delivers against it.
 2. Use [lean review fixes](references/base-rules.md#pace-and-risk) and [pr-closeout's coordinator check](../pr-closeout/references/coordinator-check.md)

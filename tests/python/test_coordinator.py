@@ -634,7 +634,7 @@ class RoutineTests(Base):
         self.assertIn('repos must be a nonempty owner/name list', note)
         repos, notes = module.coordination_repos(root)
         self.assertNotIn('example/project', repos)
-        self.assertIn('repos must be a nonempty owner/name list', notes[0])
+        self.assertIn('repos must be a nonempty owner/name list', notes[0][2])
 
     def test_invalid_utf8_config_is_reported_as_unknown(self):
         root = self.dir / 'clean-local'
@@ -997,6 +997,42 @@ class RoutineTests(Base):
         result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
         self.assertIn('no repositories in COORDINATION.md or coordination.json', result.stdout)
         self.assertEqual(self.calls(), [])
+
+    def test_weekly_checks_repository_lists_and_reports_bad_entries(self):
+        store = self.tmp / 'shared-store'
+        self.commit_review_store(store, '2026-11-27T12:00:00Z')
+        root = self.dir / 'clean-local'
+        (root / 'COORDINATION.md').write_text(f'''## Other repositories
+| Repo | Review profile |
+|---|---|
+| stranger/ignore | none |
+
+## Repositories <!-- actual inventory -->
+```text
+```sh
+| stranger/example | none |
+```
+| Repository | Review profile |
+|:---|---:|
+| example/first (First/Team), `example/second` | `{store}` |
+| ../outside, example/third | none |
+''')
+        (root / 'coordination.json').write_text(json.dumps({'repos': ['example/third'], 'me': 'reader'}))
+        (root / 'PEOPLE.md').write_text('# People\n')
+        self.respond({**self.merged_prs(),
+                      'gh api -X': {'out': '{"total_count": 0, "items": [], "incomplete_results": false}'}})
+        result = self.run_script('weekly', '--root', 'clean-local', '--today', TODAY)
+        self.assertIn('Failed queries: none.', result.stdout)
+        self.assertIn('COORDINATION.md:14: expected comma-separated owner/repo', result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('review-store-unknown', result.stdout)
+        self.assertIn('`example/third`: skipped (Review profile: none)', result.stdout)
+        for repo in ('example/first', 'example/second'):
+            self.assertIn(f'`{repo}`: last commit 2026-11-27', result.stdout)
+        self.assertNotIn('stranger/ignore', result.stdout)
+        self.assertNotIn('COORDINATION.md:9:', result.stdout)  # Fenced example, not a table row.
+        self.assertEqual([call[4] for call in self.calls() if call[:3] == ['gh', 'pr', 'list']],
+                         ['example/first', 'example/second'])
 
     def test_weekly_preserves_markdown_link_labels_in_repository_table(self):
         store = self.tmp / 'linked-store'

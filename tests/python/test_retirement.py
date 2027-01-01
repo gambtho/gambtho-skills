@@ -120,7 +120,7 @@ print(json.dumps(response))
                                                                    capture_output=True).stdout))
 
     def test_declared_inventory_counts_distinct_lanes_without_dating(self):
-        self.config.write_text('## Repositories\n| Repo | Checkout |\n|---|---|\n'
+        self.config.write_text('## Repositories\n| **Repositories** | Checkout |\n|---|---|\n'
                                '| `example/atlas` (Atlas Launch), ours | checkout |\n'
                                '| example/beacon, example/cinder, external | checkout |\n'
                                '| example/atlas, example/delta, example/ember, example/fir | checkout |\n'
@@ -144,10 +144,14 @@ print(json.dumps(response))
         self.init_history()
         out = self.audit('--references-reviewed')
         section = self.repositories(out)
-        self.assertEqual([line.split('; activity:')[0] for line in section.splitlines() if line.startswith('- ')], [
+        self.assertEqual([line.split('; activity:')[0] for line in section.splitlines() if line.startswith("- '")], [
             "- 'example/atlas': 452 lanes", "- 'example/beacon': 1 lane", "- 'example/cinder': 0 lanes",
             "- 'example/delta': 0 lanes", "- 'example/ember': 0 lanes", "- 'example/fir': 0 lanes",
         ])
+        for number in (4, 5):
+            self.assertIn(f'COORDINATION.md:{number}: expected comma-separated owner/repo', section)
+        self.assertIn('COORDINATION.md:8: expected a repo', section)  # No table header for this row.
+        self.assertNotIn('COORDINATION.md:12:', section)  # Under a different heading.
         self.assertIn("unattributed: 4 (examples: 'lanes/W3-foreign.md', 'lanes/W4.record.md', 'lanes/W5.record.md')", section)
         self.assertNotIn('2026-12-15', section)
         self.assertNotIn('Mark ', out.stdout)

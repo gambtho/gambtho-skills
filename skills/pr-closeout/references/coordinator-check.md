@@ -14,9 +14,9 @@ any required review or check for work that proceeds.
 
 ## Summary and evidence
 
-- Require a decision summary of at most ten lines at the top of the report: PR/head and
-  CI at that head, ready or blocked, and the human's next action. Have the owner fix a
-  buried or oversized summary; don't relay or save a copy of the whole report.
+- Read the report's `Result:`, `Next:` and `Not verified:` lines for readiness,
+  the next action and limits. Check the PR, head and CI at that head under `# Details`.
+  Don't relay or save a copy of the whole report.
 - Reuse review evidence before reviewing again. Match base, scope, content identity and
   profile identity under the [shared review contract](project-review-contract.md#review-evidence);
   keep the reviewed head as provenance. For a match, check freshness, blockers and the
