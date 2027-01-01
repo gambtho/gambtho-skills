@@ -3,6 +3,15 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.33] - 2027-01-01
+
+- Removed the experimental open-items ledger and its command and flags. Record waits in STATE and refresh live lane status and pending attention after a restart. The ordinary watch can still exit on an actionable lane change, and the retirement audit still checks STATE and explicit pins. (#134)
+- Coordinator routines resolve yearless deadlines and STATE history across New Year. Recent missed deadlines stay overdue, and December history shown in January belongs to the previous year. `eod` and `weekly` no longer fail just because the closed-lane archive is absent or the coordinator folder isn't a Git worktree. (#130)
+- The weekly prompt audit skips lane input files. Repositories can opt out of the weekly review-store check with `Review profile: none`. The coordinator guide explains what to give workers and what to check before treating an idle lane as healthy. (#135)
+- Failed review reruns no longer leave a previous result looking current. PR closeout counts added lines once and keeps readiness facts in the report rather than a separate readiness JSON file. Package validation fails if it can't read the Git index to check tracked symlinks. (#136)
+- The weekly review-store check and retirement audit read the same repository table. Both understand comma-separated repositories and aliases, and report malformed rows by line. Lane reports lead with `Result`, `Next`, and `Not verified`, with PR and test evidence under `Details`. (#137)
+- `coordinator.py morning`, `eod`, `weekly`, and `audit` exit `0` for no findings, `1` for confirmed findings after successful reads, and `2` when evidence is incomplete. Failed reads don't hide findings already collected. Update callers that used `1` to detect failed reads; standalone `morning.py` and `asks.py` keep their existing exit codes. (#139)
+
 ## [0.3.32] - 2026-12-31
 
 - Removed `jekyll-media-gallery` from both Pi and Claude Code. If you still use it, stay on `v0.3.31` or copy the skill out before upgrading. (#113)
