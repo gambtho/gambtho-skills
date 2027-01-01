@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -376,6 +377,19 @@ class Audit:
         self.rows.append({'id': digest, 'file': where, 'line': line, 'check': check, 'owner': owner,
                           'detail': detail, 'repeat': False})
 
+    def list_paths(self, directory: pathlib.Path, pattern: str, where: str, owner: str, *,
+                   optional: bool = False) -> list[pathlib.Path]:
+        try:
+            if optional:
+                try:
+                    directory.lstat()
+                except FileNotFoundError:
+                    return []
+            return sorted(path for path in directory.iterdir() if fnmatch.fnmatchcase(path.name, pattern))
+        except OSError:
+            self.add(where, 1, 'read', owner, f'could not list {pattern}', incomplete=True)
+            return []
+
     def run_root(self, root: pathlib.Path, owner: str):
         label = root.name
         rel = lambda path: f'{label}/{path.relative_to(root).as_posix()}'
@@ -426,7 +440,7 @@ class Audit:
         canonical = root / 'STATE-archive.md'
         if canonical.exists() or canonical.is_symlink():
             archive_paths.append(canonical)
-        legacy = sorted(root.glob('CLOSED-*.md'))
+        legacy = self.list_paths(root, 'CLOSED-*.md', label, owner)
         if len(legacy) > 100:
             self.add(rel(root), 1, 'archive', owner, 'archive coverage truncated: more than 100 CLOSED-*.md files',
                      incomplete=True)
@@ -448,7 +462,7 @@ class Audit:
         prefix = lane_prefix(config, overlay.get('COORDINATION.md') or '')
         input_prefix = f'{prefix or "W"}-input-'.lower()
         prompts = root / 'lanes'
-        for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
+        for path in self.list_paths(prompts, '*.md', rel(prompts), owner, optional=True):
             if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
                 text = read(path) if path.is_file() else None
                 if text is None:

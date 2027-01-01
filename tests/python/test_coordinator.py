@@ -470,6 +470,31 @@ class AuditTests(Base):
         self.assertEqual(code, 2)
         self.assertTrue(any('unreadable AGENTS.md' in row['detail'] for row in doc['rows']))
 
+    def test_audit_failed_directory_listing_is_unknown(self):
+        module = load_script(SCRIPT)
+        root = self.dir / 'clean-local'
+        iterdir = pathlib.Path.iterdir
+        for unreadable, pattern in ((root, 'CLOSED-*.md'), (root / 'lanes', '*.md')):
+            with self.subTest(unreadable=unreadable):
+                def list_dir(path):
+                    if path == unreadable:
+                        raise PermissionError('fixture cannot list directory')
+                    return iterdir(path)
+
+                with mock.patch.object(pathlib.Path, 'iterdir', list_dir), \
+                     mock.patch('sys.stdout', new_callable=io.StringIO) as output:
+                    self.assertEqual(module.main(['audit', '--root', str(root), '--today', TODAY]), 2)
+                self.assertIn(f'could not list {pattern}', output.getvalue())
+
+    def test_audit_lanes_missing_is_optional_but_not_a_plain_file(self):
+        lanes = self.dir / 'clean-local/lanes'
+        lanes.rename(lanes.with_name('parked-prompts'))
+        self.assertEqual(self.audit('clean-local')[0], 0)
+        lanes.touch()
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 2)
+        self.assertEqual([row['detail'] for row in doc['rows']], ['could not list *.md'])
+
     def test_audit_unreadable_previous_is_unknown_even_without_rows(self):
         code, doc = self.audit('clean-local', extra=('--previous', 'missing.json'))
         self.assertEqual((code, doc['rows']), (2, []))
