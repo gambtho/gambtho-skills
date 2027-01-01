@@ -24,7 +24,13 @@ review_prepare() {
       return 2
     fi
   done
-  rm -f -- "$out.model" "$out.exit" "$out.md" "$out.stderr" || return 2
+  if ! rm -f -- "$out.model" "$out.exit" "$out.md" "$out.stderr"; then
+    # Do not write through a receipt that cleanup could not remove.
+    if [[ ! -e "$out.exit" && ! -L "$out.exit" ]]; then
+      (set -C; printf '2\n' >"$out.exit") || true
+    fi
+    return 2
+  fi
   if [[ ! -f "$prompt" || ! -r "$prompt" ]]; then
     echo "${0##*/}: prompt file not readable: $prompt" >&2
   elif review_resolve_root; then

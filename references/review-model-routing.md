@@ -122,8 +122,8 @@ fallback themselves. In Microsoft/default mode they skip personal CLIs and call
 `pi-review.sh` directly. Use one output prefix per concurrent run in a private directory.
 Once an invocation accepts the prefix, it clears the old `.md`, `.model`, `.stderr` and
 `.exit` before checking the prompt and repository root. Read `.exit` for the recorded
-status, including preflight failures. A missing receipt (for example after an interruption
-or an output write failure) is not success. Treat `.md` as a review only with exit status 0
+status, including preflight failures when the receipt can be written safely. A missing
+receipt (for example after an interruption or an output write failure) is not success. Treat `.md` as a review only with exit status 0
 and a `.model` record from that run; Codex can leave raw diagnostics in `.md` on failure.
 `.stderr` is optional and is not review evidence.
 

@@ -103,6 +103,28 @@ SH
   done
 }
 
+@test "failed output cleanup records status without touching a blocked sidecar" {
+  for script in claude codex pi; do
+    args=()
+    if [ "$script" = pi ]; then args=(claude); fi
+    mkdir "$TEST_ROOT/out.md"
+    printf '0\n' >"$TEST_ROOT/out.exit"
+    printf 'old model\n' >"$TEST_ROOT/out.model"
+    run bash "$SKILL_DIR/scripts/$script-review.sh" "${args[@]}" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+    [ "$status" -eq 2 ]
+    [ "$(<"$TEST_ROOT/out.exit")" = 2 ]
+    [ ! -e "$TEST_ROOT/out.model" ]
+    [ -d "$TEST_ROOT/out.md" ]
+    rmdir "$TEST_ROOT/out.md"
+  done
+  rm "$TEST_ROOT/out.exit"
+  mkdir "$TEST_ROOT/out.exit"
+  printf 'leave alone\n' >"$TEST_ROOT/out.exit/marker"
+  run bash "$SKILL_DIR/scripts/pi-review.sh" claude "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+  [ "$status" -eq 2 ]
+  [ "$(<"$TEST_ROOT/out.exit/marker")" = 'leave alone' ]
+}
+
 @test "a prompt that aliases an output is left alone" {
   ln "$TEST_ROOT/prompt.md" "$TEST_ROOT/out.md"
   printf '0\n' >"$TEST_ROOT/out.exit"
