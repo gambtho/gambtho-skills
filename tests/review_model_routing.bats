@@ -37,7 +37,7 @@ stub_pi_review() {
       if [ "$1" = --model ]; then model=$2; break; fi
       shift
     done
-    if [ "${BLOCK_REVIEW_BODY:-0}" = 1 ]; then mkdir "$TEST_ROOT/out.md"; fi
+    if [ -n "${BLOCK_REVIEW_OUTPUT:-}" ]; then mkdir "$TEST_ROOT/out.$BLOCK_REVIEW_OUTPUT"; fi
     bare=${model#github-copilot/}
     printf '\''%s\n'\'' "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"pi review body\"}],\"provider\":\"github-copilot\",\"model\":\"$bare\",\"stopReason\":\"stop\"}}"
   '
@@ -397,14 +397,20 @@ SH
   done
 }
 
-@test "Pi fallback removes raw output when body publication fails" {
+@test "Pi fallback records failure and removes raw output when writing the body or model fails" {
   mkdir -p "$TEST_ROOT/tmp"
   stub_pi_review
-  BLOCK_REVIEW_BODY=1 TMPDIR="$TEST_ROOT/tmp" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
-    run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -ne 0 ]
-  [ -d "$TEST_ROOT/out.md" ]
-  [ -z "$(find "$TEST_ROOT/tmp" -mindepth 1 -maxdepth 1 -print -quit)" ]
+  for suffix in md model; do
+    BLOCK_REVIEW_OUTPUT="$suffix" TMPDIR="$TEST_ROOT/tmp" REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo" PATH="$STUB_BIN:$REVIEW_BIN" \
+      run bash "$SKILL_DIR/scripts/pi-review.sh" mai "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
+    [ "$status" -eq 70 ]
+    [ "$(cat "$TEST_ROOT/out.exit")" = 70 ]
+    [ ! -f "$TEST_ROOT/out.model" ]
+    [[ "$output" != *REVIEW_MODEL_RECORD=* ]]
+    [ -d "$TEST_ROOT/out.$suffix" ]
+    [ -z "$(find "$TEST_ROOT/tmp" -mindepth 1 -maxdepth 1 -print -quit)" ]
+    rmdir "$TEST_ROOT/out.$suffix"
+  done
 }
 
 @test "Pi fallback can execute one explicitly selected model" {

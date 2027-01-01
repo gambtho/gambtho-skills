@@ -151,11 +151,14 @@ PY
     exit 70
   fi
   if [[ "$outcome" == success ]] && ((status == 0)); then
-    printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' >"$out.md"
-    printf 'REVIEW_MODEL_RECORD={"mode":"%s","route":"pi","model":"%s","model_observed":true,"fallback_count":%d}\n' "$mode" "$model" "$fallbacks" >"$out.model"
-    cat -- "$out.model"
+    if ! { printf '%s' "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' >"$out.md"; } ||
+        ! printf 'REVIEW_MODEL_RECORD={"mode":"%s","route":"pi","model":"%s","model_observed":true,"fallback_count":%d}\n' "$mode" "$model" "$fallbacks" >"$out.model"; then
+      echo "pi-review.sh: could not write review body or model record" >&2
+      echo 70 >"$out.exit"
+      exit 70
+    fi
     echo 0 >"$out.exit"
-    rm -f -- "$raw"
+    cat -- "$out.model"
     echo 0
     exit 0
   fi
