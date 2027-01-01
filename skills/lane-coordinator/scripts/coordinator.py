@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import time
+from typing import Literal
 
 HERE = pathlib.Path(__file__).resolve().parent
 REFS = HERE.parent / 'references'
@@ -35,7 +36,7 @@ FRICTION_FORMAT = re.compile(r'^- \d{4}-\d{2}-\d{2}: .+ · .+ · generic\? \([yn
 FRICTION_DATE = re.compile(r'^-\s*(?:\*\*)?(?:(\d{4})-)?(\d{2})-(\d{2})\b')
 UNTIL = re.compile(r'\buntil\s+(?:(\d{4})-)?(\d{1,2})-(\d{1,2})\b', re.I)
 LAUNCH = re.compile(r'\blane\s+(?:--host\s+\S+\s+)?start\s')
-PROMPT_NAME = re.compile(r'^(?:[A-Za-z]+(?:-[a-z]+)?-?\d+|\d+)(?:[-.](?P<topic>.*))?\.md$')
+PROMPT_NAME = re.compile(r'^(?:[A-Za-z]+(?:-[a-z]+)?-?\d+|\d+)(?:[-.].*)?\.md$')
 PROMPT_HEADINGS = ('# Goal', '# Scope', '# Done when', '# Report location')
 STATE_SECTIONS = ('Goal', 'Outcomes', 'Critical path', 'Open lanes', 'Needs the human', 'Decisions in force')
 PLANS_HEADINGS = {'## Plans in flight', '## Plans in flight (required)'}
@@ -399,12 +400,13 @@ class Audit:
         # Never direct new writes to monthly CLOSED files; legacy history stays read-only.
         archive_sources = dict(scanned)
         prompt_paths = []
+        prefix = load_lane_prefix(root)
+        input_prefix = f'{prefix or "W"}-input-'.lower()
         prompts = root / 'lanes'
         for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
-            match = PROMPT_NAME.match(path.name)
-            if match and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
+            if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
                 archive_sources[path.relative_to(root).as_posix()] = read(path)
-                if not re.match(r'input(?:[-.]|$)', match['topic'] or '', re.I):
+                if not path.name.lower().startswith(input_prefix):
                     prompt_paths.append(path)
         for name, text in archive_sources.items():
             for number, line in enumerate((text or '').splitlines(), 1):
@@ -451,7 +453,6 @@ class Audit:
                 self.add(rel(path), 1, 'prompt-shape', owner, 'missing ' + ', '.join(f'`{h}`' for h in absent))
             elif present != sorted(present):
                 self.add(rel(path), present[0], 'prompt-shape', owner, 'the four headings are out of order')
-        prefix = load_lane_prefix(root)
         for name in ('STATE.md', 'COORDINATION.md', 'AGENTS.md'):
             text = scanned.get(name)
             for number, line in enumerate((text or '').splitlines(), 1):
@@ -925,9 +926,9 @@ def valid_github_repo(value: str) -> bool:
         part not in ('.', '..') and SAFE_COMPONENT.fullmatch(part) for part in parts)
 
 
-def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | None], list[str]]:
-    """Resolve repository/store pairs from the table and configured repository list."""
-    repos: dict[str, pathlib.Path | None] = {}
+def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Literal['none'] | None], list[str]]:
+    """Resolve explicit paths, opt-outs and default stores from the project config."""
+    repos: dict[str, pathlib.Path | Literal['none'] | None] = {}
     coordination = read(root / 'COORDINATION.md') or ''
     headers = []
     inside = False
@@ -951,8 +952,10 @@ def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Non
         repo = table_value(values.get('repo', ''))
         if not repo or not valid_github_repo(repo):
             continue
-        profile = table_value(values.get('review profile', ''))
-        if profile:
+        profile_cell = values.get('review profile', '')
+        if profile_cell.strip('`*_').lower() == 'none':
+            repos[repo] = 'none'
+        elif profile := table_value(profile_cell):
             path = pathlib.Path(profile).expanduser()
             repos[repo] = path if path.is_absolute() else root / path
         else:
@@ -964,8 +967,9 @@ def coordination_repos(root: pathlib.Path) -> tuple[dict[str, pathlib.Path | Non
         return repos, []
     except (OSError, ValueError) as error:
         return repos, [f'coordination.json is unreadable: {error}']
+    opted_out = {repo.lower() for repo, store in repos.items() if store == 'none'}
     for repo in config['repos']:
-        if valid_github_repo(repo):
+        if valid_github_repo(repo) and repo.lower() not in opted_out:
             repos.setdefault(repo, None)
     return repos, []
 
@@ -1066,6 +1070,9 @@ def private_review_store_check(root: pathlib.Path, today: dt.date) -> tuple[list
     rows = [review_store_row(owner, 'review-store-unknown', note, note, 'coordination.json')
             for note in config_notes]
     for repo, configured in sorted(repos.items()):
+        if configured == 'none':
+            lines.append(f'- `{repo}`: skipped (Review profile: none)')
+            continue
         path, alias_error = review_store_path(repo, configured)
         commit, store_error = store_commit_date(path)
         prs, gh_error = merged_pull_requests(repo, cutoff)
