@@ -17,12 +17,12 @@ python3 /path/to/lane-coordinator/scripts/asks.py example/project#12
 
 Exit codes for `morning`, `eod`, `weekly` and `audit`:
 
-- **0**: required reads succeeded and the routine flagged nothing in its exit status.
+- **0**: required reads succeeded and nothing in the attention list below applies.
 - **1**: required reads succeeded, but the fleet disk floor was breached, the review store
   is stale, or the audit found drift.
 - **2**: a required read failed or coverage is incomplete. This takes precedence over any
-  findings; read the report for both. Invalid CLI usage or failure to write a requested
-  `--json-out` also exits 2.
+  findings; check the report and stderr. An unexpected error, invalid CLI usage, or
+  failure to write a requested `--json-out` also exits 2.
 
 Optional checks that aren't configured do not count as failed reads. The exit code
 is not a health verdict on everything printed by `lane brief`, the shared checker or

@@ -8,17 +8,16 @@ morning.py writes what references/morning.md says: `morning` runs its sweep (adv
 `.morning-last-run`); `eod` and `weekly` run `--check --no-save` (writes STATE-DRIFT
 receipts, never the sweep stamp).
 
-Exit codes for morning, eod, weekly and audit: 0 = required reads worked and no
-routine findings; 1 = reads worked with findings; 2 = a required read failed
-(result unknown, even if there are findings), --json-out could not be written,
-or a usage error.
+Exit codes for morning, eod, weekly and audit: 0 = required reads worked and
+nothing in the routine's attention list applies; 1 = reads worked and needs
+attention; 2 = unknown (incomplete reads or an unexpected error), a failed
+--json-out write, or a usage error.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import difflib
-import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -104,26 +103,6 @@ def read(path: pathlib.Path) -> str | None:
         return path.read_text(encoding='utf-8')
     except (OSError, UnicodeError):
         return None
-
-
-def optional_file(path: pathlib.Path) -> bool:
-    """Only an absent entry is optional; broken links and non-files fail the read."""
-    try:
-        path.lstat()
-    except FileNotFoundError:
-        return False
-    if not path.is_file():
-        raise OSError(f'not a readable file: {path.name}')
-    return True
-
-
-def optional_json_object(path: pathlib.Path) -> dict:
-    if not optional_file(path):
-        return {}
-    document = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(document, dict):
-        raise ValueError(f'{path.name} is not a JSON object')
-    return document
 
 
 def section(text: str, heading: str) -> list[tuple[int, str]]:
@@ -241,6 +220,15 @@ def sentences(text: str) -> list[tuple[int, str]]:
     return out
 
 
+def base_sentences() -> list[tuple[str, str, set]]:
+    rows = []
+    for name in ('base-rules.md', 'lane-rules.md'):
+        text = (REFS / name).read_text(encoding='utf-8')
+        text = text.split('\n## Effort file', 1)[0]
+        rows += [(name, sentence, set(sentence.split())) for _, sentence in sentences(text)]
+    return rows
+
+
 def copied(text: str, base: list[tuple[str, str, set]]) -> list[tuple[int, str]]:
     hits = []
     for offset, sentence in sentences(text):
@@ -283,22 +271,16 @@ def prompt_dates(root: pathlib.Path, paths: list[pathlib.Path], today: dt.date) 
     """Index the last change on the checked-out line of history in one Git walk."""
     if not paths:
         return {}
-    env = {**git_environment(), 'GIT_NO_LAZY_FETCH': '1', 'LC_ALL': 'C'}
+    env = {**git_environment(), 'GIT_NO_LAZY_FETCH': '1'}
 
     def git(*args):
         return subprocess.run(['git', '-C', str(root), *args], capture_output=True, timeout=TIMEOUT,
                               stdin=subprocess.DEVNULL, env=env, check=False)
 
-    try:
-        repository = git('rev-parse', '--is-inside-work-tree')
-    except FileNotFoundError:
-        if os.path.lexists(root / '.git'):
-            raise
-        return {path: filesystem_date(path) for path in paths}
-    if repository.returncode != 0 and (os.path.lexists(root / '.git') or not repository.stderr.startswith(
-            b'fatal: not a git repository (or any of the parent directories)')):
-        raise OSError('could not determine whether the coordinator folder is in a Git worktree')
-    if repository.stdout.strip() != b'true':
+    repository = git('rev-parse', '--is-inside-work-tree')
+    if repository.returncode != 0 and (root / '.git').exists():
+        repository.check_returncode()
+    if repository.returncode != 0 or repository.stdout.strip() != b'true':
         return {path: filesystem_date(path) for path in paths}
 
     dates = dict.fromkeys(paths, today)
@@ -306,8 +288,7 @@ def prompt_dates(root: pathlib.Path, paths: list[pathlib.Path], today: dt.date) 
     history = git('log', '--first-parent', '--diff-merges=first-parent', '--relative',
                   '--no-renames', '--no-show-signature', '--no-notes', '--format=%x00%ct',
                   '--name-only', '-z', '--', 'lanes/')
-    if history.returncode != 0:
-        raise OSError('could not read prompt Git history')
+    history.check_returncode()
     # Empty field starts a commit header; Git prefixes its first filename with a newline.
     fields = iter(history.stdout.split(b'\0'))
     date = today
@@ -353,17 +334,10 @@ class Audit:
                  prompt_days: int):
         self.today, self.fleet, self.state_words, self.prompt_days = today, fleet, state_words, prompt_days
         self.stale = sorted(set([*fleet['retired'], *stale]))
+        self.base = base_sentences()
         self.default_state_words = load_morning().WORD_BUDGETS['STATE']
         self.rows: list[dict] = []
         self.incomplete = False
-        self.base: list[tuple[str, str, set]] = []
-        for name in ('base-rules.md', 'lane-rules.md'):
-            text = read(REFS / name)
-            if text is None:
-                self.add(name, 1, 'read', 'skill package', f'unreadable bundled {name}', incomplete=True)
-                continue
-            text = text.split('\n## Effort file', 1)[0]
-            self.base.extend((name, sentence, set(sentence.split())) for _, sentence in sentences(text))
 
     @property
     def outcome(self) -> Outcome:
@@ -378,33 +352,11 @@ class Audit:
         self.rows.append({'id': digest, 'file': where, 'line': line, 'check': check, 'owner': owner,
                           'detail': detail, 'repeat': False})
 
-    def list_paths(self, directory: pathlib.Path, pattern: str, where: str, owner: str, *,
-                   optional: bool = False) -> list[pathlib.Path]:
-        try:
-            if optional:
-                try:
-                    directory.lstat()
-                except FileNotFoundError:
-                    return []
-            return sorted(path for path in directory.iterdir() if fnmatch.fnmatchcase(path.name, pattern))
-        except OSError:
-            self.add(where, 1, 'read', owner, f'could not list {pattern}', incomplete=True)
-            return []
-
     def run_root(self, root: pathlib.Path, owner: str):
         label = root.name
         rel = lambda path: f'{label}/{path.relative_to(root).as_posix()}'
         project = owner[:-len('-coord')] if owner.endswith('-coord') else owner
-        overlay = {}
-        for name in (*OVERLAY_FILES, 'PEOPLE.md'):
-            path = root / name
-            try:
-                if optional_file(path):
-                    overlay[name] = path.read_text(encoding='utf-8')
-            except (OSError, UnicodeError):
-                overlay[name] = None
-                self.add(rel(path), 1, 'read', owner, f'unreadable {name}', incomplete=True)
-        people = overlay.pop('PEOPLE.md', None)
+        overlay = {name: read(root / name) for name in OVERLAY_FILES if (root / name).is_file()}
         state_path = root / 'STATE.md'
         state = read(state_path)
         # Pointers, not copies.
@@ -426,10 +378,13 @@ class Audit:
         scanned = dict(overlay)
         if state is not None:
             scanned['STATE.md'] = state
-        if people is not None:
-            scanned['PEOPLE.md'] = people
+        if (root / 'PEOPLE.md').is_file():
+            scanned['PEOPLE.md'] = read(root / 'PEOPLE.md')
         for name, text in scanned.items():
-            for number, line in enumerate((text or '').splitlines(), 1):
+            if text is None:
+                self.add(f'{label}/{name}', 1, 'read', owner, f'unreadable {name}', incomplete=True)
+                continue
+            for number, line in enumerate(text.splitlines(), 1):
                 if HISTORY.search(line):
                     continue
                 for term in self.stale:
@@ -439,39 +394,40 @@ class Audit:
         # Read all current and legacy archive history. A missing archive is valid.
         archive_paths = []
         canonical = root / 'STATE-archive.md'
-        if canonical.exists() or canonical.is_symlink():
+        if canonical.is_file():
             archive_paths.append(canonical)
-        legacy = self.list_paths(root, 'CLOSED-*.md', label, owner)
+        legacy = sorted(root.glob('CLOSED-*.md'))
         if len(legacy) > 100:
             self.add(rel(root), 1, 'archive', owner, 'archive coverage truncated: more than 100 CLOSED-*.md files',
                      incomplete=True)
             legacy = legacy[:100]
         archive_paths.extend(legacy)
         for path in archive_paths:
-            if not path.is_file() or read(path) is None:
+            if read(path) is None:
                 self.add(rel(path), 1, 'archive', owner, f'unreadable archive history: {path.name}', incomplete=True)
 
         # Never direct new writes to monthly CLOSED files; legacy history stays read-only.
         archive_sources = dict(scanned)
-        prompt_sources = {}
+        prompt_paths = []
         config_path = root / 'coordination.json'
         try:
-            config = optional_json_object(config_path)
+            config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.is_file() else {}
+            if not isinstance(config, dict):
+                raise ValueError('coordination.json is not an object')
         except (OSError, ValueError):
             self.add(rel(config_path), 1, 'read', owner, 'unreadable or invalid coordination.json', incomplete=True)
             config = {}
         prefix = lane_prefix(config, overlay.get('COORDINATION.md') or '')
         input_prefix = f'{prefix or "W"}-input-'.lower()
         prompts = root / 'lanes'
-        for path in self.list_paths(prompts, '*.md', rel(prompts), owner, optional=True):
+        for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
             if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
-                text = read(path) if path.is_file() else None
+                text = read(path)
+                archive_sources[path.relative_to(root).as_posix()] = text
                 if text is None:
                     self.add(rel(path), 1, 'prompt-shape', owner, 'unreadable prompt', incomplete=True)
-                    continue
-                archive_sources[path.relative_to(root).as_posix()] = text
-                if not path.name.lower().startswith(input_prefix):
-                    prompt_sources[path] = text
+                elif not path.name.lower().startswith(input_prefix):
+                    prompt_paths.append(path)
         for name, text in archive_sources.items():
             for number, line in enumerate((text or '').splitlines(), 1):
                 archive_write = LEGACY_ARCHIVE_WRITE.search(line)
@@ -506,14 +462,14 @@ class Audit:
                 self.add(rel(state_path), 1, 'state-budget', owner, f'{words}/{budget} words', key='budget')
         cutoff = self.today - dt.timedelta(days=self.prompt_days)
         try:
-            dates = prompt_dates(root, list(prompt_sources), self.today)
-        except (OSError, subprocess.TimeoutExpired, ValueError, OverflowError):
+            dates = prompt_dates(root, prompt_paths, self.today)
+        except (OSError, subprocess.SubprocessError, ValueError, OverflowError):
             self.add(rel(prompts), 1, 'read', owner, 'could not determine prompt change dates', incomplete=True)
             dates = {}
         for path, date in dates.items():
             if date < cutoff:
                 continue
-            lines = prompt_sources[path].splitlines()
+            lines = archive_sources[path.relative_to(root).as_posix()].splitlines()
             found = [next((n for n, line in enumerate(lines, 1) if line.strip() == heading), None)
                      for heading in PROMPT_HEADINGS]
             absent = [heading for heading, number in zip(PROMPT_HEADINGS, found) if number is None]
@@ -546,11 +502,9 @@ class Audit:
                              key=normalize(line))
         # Loop health.
         friction_path = root / 'reports' / 'SKILL-FRICTION.md'
-        try:
-            friction = friction_path.read_text(encoding='utf-8') if optional_file(friction_path) else None
-        except (OSError, UnicodeError):
+        friction = read(friction_path)
+        if friction is None and friction_path.is_file():
             self.add(rel(friction_path), 1, 'read', owner, 'unreadable friction file', incomplete=True)
-            friction = None
         if friction is not None:
             bad, retired_section = [], False
             for number, line in enumerate(friction.splitlines(), 1):
@@ -597,7 +551,7 @@ class Audit:
                                      '--limit', str(REVIEW_PR_LIMIT), '--json', 'number,title,createdAt,url'], capture_output=True, text=True,
                                     timeout=TIMEOUT, stdin=subprocess.DEVNULL, check=False)
             prs = json.loads(result.stdout) if result.returncode == 0 else None
-        except (OSError, UnicodeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
             prs = None
         if not isinstance(prs, list):
             self.add(repo, '-', 'lane-review', owner, 'unknown: could not list open PRs', incomplete=True)
@@ -605,24 +559,13 @@ class Audit:
         if len(prs) >= REVIEW_PR_LIMIT:
             self.add(repo, '-', 'lane-review', owner,
                      f'unknown: {REVIEW_PR_LIMIT}+ matching open PRs; coverage incomplete', incomplete=True)
-        malformed = False
-        for pr in prs:
-            try:
-                if not re.search(r'lane review', pr['title'], re.I):
-                    continue
-                opened = dt.datetime.fromisoformat(pr['createdAt'].replace('Z', '+00:00')).date()
-                url, number = pr['url'], pr['number']
-                if not isinstance(url, str) or type(number) is not int:
-                    raise ValueError
-            except (AttributeError, KeyError, TypeError, ValueError):
-                malformed = True
-                continue
+        found = [pr for pr in prs if re.search(r'lane review', pr.get('title', ''), re.I)]
+        for pr in found:
+            opened = dt.datetime.fromisoformat(pr['createdAt'].replace('Z', '+00:00')).date()
             age = (self.today - opened).days
             if age > LANE_REVIEW_DAYS:
-                self.add(url, '-', 'lane-review', owner, f'open {age} days; read it, then merge or close it',
-                         key=str(number))
-        if malformed:
-            self.add(repo, '-', 'lane-review', owner, 'unknown: invalid PR data', incomplete=True)
+                self.add(pr['url'], '-', 'lane-review', owner, f'open {age} days; read it, then merge or close it',
+                         key=str(pr['number']))
 
 
 def owner_for(root: pathlib.Path) -> str:
@@ -675,13 +618,8 @@ def run_audit(roots: list[pathlib.Path], args, today: dt.date) -> tuple[Audit, l
     return audit, notes
 
 
-def write_json(path: pathlib.Path, document: dict) -> bool:
-    try:
-        path.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
-    except OSError as error:
-        print(f'error: could not write audit JSON: {error}', file=sys.stderr)
-        return False
-    return True
+def write_json(path: pathlib.Path, document: dict):
+    path.write_text(json.dumps(document, indent=2) + '\n', encoding='utf-8')
 
 
 # ---------------------------------------------------------------- watch
@@ -939,7 +877,7 @@ def lane_brief(project: str) -> tuple[str, bool]:
     try:
         result = subprocess.run(['lane', 'brief', project, '--json'], capture_output=True, text=True,
                                 timeout=TIMEOUT * 2, stdin=subprocess.DEVNULL, check=False)
-    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return f'- {project}: unknown (lane brief failed: {error.__class__.__name__})', False
     try:
         data = json.loads(result.stdout)
@@ -966,11 +904,7 @@ def lane_brief(project: str) -> tuple[str, bool]:
 
 
 def run_checker(root: pathlib.Path, mode: str, state_words: int | None = None) -> tuple[str, bool]:
-    try:
-        configured = optional_file(root / 'coordination.json')
-    except OSError:
-        return 'unknown: cannot read coordination.json', False
-    if not configured:
+    if not (root / 'coordination.json').is_file():
         return 'not checked: no coordination.json in this folder (see references/morning.md)', True
     command = [sys.executable, str(HERE / 'morning.py'), '--root', str(root)]
     if mode != 'morning':
@@ -980,7 +914,7 @@ def run_checker(root: pathlib.Path, mode: str, state_words: int | None = None) -
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=330,
                                 stdin=subprocess.DEVNULL, check=False)
-    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return f'unknown: morning.py did not finish ({error.__class__.__name__})', False
     output = result.stdout.strip() or '(no output)'
     if result.returncode != 0:
@@ -1051,10 +985,13 @@ def coordination_repos(root: pathlib.Path) -> tuple[
 
 
 def aliased_review_repo(repo: str, store_root: pathlib.Path) -> tuple[str, str | None]:
+    path = store_root / 'aliases.json'
     try:
-        aliases = optional_json_object(store_root / 'aliases.json')
+        aliases = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
     except (OSError, ValueError):
         return repo, 'aliases.json is unreadable or invalid'
+    if not isinstance(aliases, dict):
+        return repo, 'aliases.json is not an object'
     seen = []
     current = repo
     while current in aliases:
@@ -1088,7 +1025,7 @@ def store_commit_date(path: pathlib.Path) -> tuple[dt.datetime | None, str | Non
         result = subprocess.run(['git', '-C', str(target), 'log', '-1', '--format=%cI', '--', spec],
                                 capture_output=True, text=True, timeout=TIMEOUT,
                                 stdin=subprocess.DEVNULL, env=git_environment(), check=False)
-    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return None, f'cannot read review store Git history ({error.__class__.__name__})'
     if result.returncode != 0:
         detail = result.stderr.strip().splitlines()
@@ -1108,7 +1045,7 @@ def merged_pull_requests(repo: str, cutoff: dt.date) -> tuple[list[dict], str | 
                                  f'merged:>={cutoff.isoformat()}', '--limit', str(REVIEW_PR_LIMIT),
                                  '--json', 'number,title,mergedAt,url'], capture_output=True,
                                 text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, check=False)
-    except (OSError, UnicodeError, subprocess.TimeoutExpired) as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         return [], f'could not list merged PRs ({error.__class__.__name__})'
     if result.returncode != 0:
         detail = result.stderr.strip().splitlines()
@@ -1250,7 +1187,7 @@ def routine(args, mode: str) -> int:
     root = root.resolve()
     today = args.today or utc_now().date()
     fleet = fleet_info(args.fleet)
-    outcome = Outcome.CLEAN
+    complete = True
     out = [f'# {mode} for {root.name}', f'Observed: {utc_now().isoformat().replace("+00:00", "Z")}']
     def progress(stage):
         if mode == 'weekly':
@@ -1263,37 +1200,32 @@ def routine(args, mode: str) -> int:
     for project in args.project or []:
         line, confirmed = lane_brief(project)
         out.append(line)
-        if not confirmed:
-            outcome = Outcome.UNKNOWN
+        complete &= confirmed
     out.append('\n## Shared checker (morning.py ' + ('sweep' if mode == 'morning' else '--check --no-save') + ')')
     progress('shared checker')
     text, confirmed = run_checker(root, mode, getattr(args, 'state_words', None))
     out.append(text)
-    if not confirmed:
-        outcome = Outcome.UNKNOWN
+    complete &= confirmed
     if mode == 'eod':
         out.append('\n## Coordinator Git')
         line, confirmed = coordinator_git_line(root)
         out.append(line)
-        if not confirmed:
-            outcome = Outcome.UNKNOWN
+        complete &= confirmed
     out.append('\n## Disk')
     progress('disk')
-    line, disk_outcome = disk_line(root, fleet)
+    line, outcome = disk_line(root, fleet)
     out.append(line)
-    outcome = max(outcome, disk_outcome)
     out.append('\n## Open asks in STATE (re-checked live)')
     progress('open asks')
     rows, note = open_asks(root)
     if note:
         out.append(note)
-        outcome = Outcome.UNKNOWN
+        complete = False
     elif not rows:
         out.append('none found in "Needs the human"')
     else:
         out.extend(load_asks().render(row) for row in rows)
-        if any(row['reason'].startswith('unknown') for row in rows):
-            outcome = Outcome.UNKNOWN
+        complete &= not any(row['reason'].startswith('unknown') for row in rows)
     if mode == 'weekly':
         progress('coordination audit')
         audit, notes = run_audit([root], args, today)
@@ -1307,7 +1239,6 @@ def routine(args, mode: str) -> int:
         out.append('\n## Private review store')
         if store_repeat_note:
             out.append(store_repeat_note)
-            outcome = Outcome.UNKNOWN
         out.extend(store_lines)
         if store_rows:
             store_outcome = (Outcome.UNKNOWN if any(row['check'] == 'review-store-unknown' for row in store_rows)
@@ -1316,18 +1247,24 @@ def routine(args, mode: str) -> int:
             out.append(render_rows(store_rows))
         if args.json_out:
             all_rows = [*audit.rows, *store_rows]
-            if write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows}):
-                out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
-            else:
-                outcome = Outcome.UNKNOWN
+            write_json(args.json_out, {'version': 1, 'date': today.isoformat(), 'rows': all_rows})
+            out.append(f'Saved audit JSON to {args.json_out} (pass it as --previous next week).')
         out.append('\n## Friction lines (use the weekly disposition check before retiring)')
         progress('friction lines')
         out.extend(friction_lines(root, today))
     print('\n'.join(out))
-    return outcome
+    return outcome if complete else Outcome.UNKNOWN
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except Exception as error:
+        print(f'coordinator.py: unknown: {type(error).__name__}: {error}', file=sys.stderr)
+        return Outcome.UNKNOWN
+
+
+def _main(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                      epilog='See references/morning.md and references/base-rules.md.')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -1418,14 +1355,13 @@ def main(argv: list[str] | None = None) -> int:
     today = args.today or utc_now().date()
     result, notes = run_audit([root.resolve() for root in roots], args, today)
     document = {'version': 1, 'date': today.isoformat(), 'notes': notes, 'rows': result.rows}
-    outcome = result.outcome
-    if args.json_out and not write_json(args.json_out, document):
-        outcome = Outcome.UNKNOWN
+    if args.json_out:
+        write_json(args.json_out, document)
     if args.json:
         print(json.dumps(document, indent=2))
     else:
         print('\n'.join([*notes, render_rows(result.rows)]))
-    return outcome
+    return result.outcome
 
 
 if __name__ == '__main__':
