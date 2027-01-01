@@ -4,7 +4,7 @@ Plan: "<design's goal sentence>" — <what the design rules out for this piece>.
 Plan: "<owner's request>" (<date>) — <what was ruled out, if anything>. (Use this line instead for Maintenance.)
 
 # Scope
-<lane-id> — `<owner/repo>`: <short title>. Own worktree from a freshly fetched `origin/<base>`; for work stacked on an unmerged branch, say so and merge that branch into the worktree first.
+<lane-id> — `<owner/repo>`: <short title>. Work in the assigned worktree from the delivered base; name any unmerged branch the work is stacked on.
 Date authority: `date -u` on the host gives the current date and time. Dates in the prompt or inputs (deadlines, ranges) are task data, not today's date.
 Read the project's AGENTS.md (its overlay), `<resolved package path>/skills/lane-coordinator/references/lane-rules.md`
 (or, before the project migrates, its `lanes/COMMON-RULES.md`), the repo's
@@ -62,6 +62,10 @@ if automatic), first action, report.
 <!-- Coordinator checklist before sending the prompt; delete from the delivered prompt.
 - Goal cites an outcome or says Maintenance. Keep one Plan line: quote the design goal, or the owner's request and its date for Maintenance. Read the source first and name any relevant exclusions.
 - Prompt agrees with the overlay, shared and repo rules on worktree, publication and stops; contradictions fixed first.
+- Workers have no forge sign-in and receive only the base branch. Put assignments and issue text in the prompt or an input; never ask workers to fetch another branch.
+- Where the project uses publishing, grant it in the prompt: commit everything and write the report's top lines before each publish request, then end the turn.
+- Include only limits the owner approved; don't add stricter rules yourself.
+- When test-merging two PRs before queueing, run the repo's check on the combined tree.
 - Each limit says what it protects; sizes and times are estimates unless the human made them
   caps; stop rules name the failures that count; resource names fit the target host's rules.
 - Standing authority names allowed paths and actions, never blanket approval; keep project stops, WIP limits and PR ownership.

@@ -35,7 +35,7 @@ FRICTION_FORMAT = re.compile(r'^- \d{4}-\d{2}-\d{2}: .+ · .+ · generic\? \([yn
 FRICTION_DATE = re.compile(r'^-\s*(?:\*\*)?(?:(\d{4})-)?(\d{2})-(\d{2})\b')
 UNTIL = re.compile(r'\buntil\s+(?:(\d{4})-)?(\d{1,2})-(\d{1,2})\b', re.I)
 LAUNCH = re.compile(r'\blane\s+(?:--host\s+\S+\s+)?start\s')
-PROMPT_NAME = re.compile(r'^(?:[A-Za-z]+(?:-[a-z]+)?-?\d+|\d+)(?:[-.].*)?\.md$')
+PROMPT_NAME = re.compile(r'^(?:[A-Za-z]+(?:-[a-z]+)?-?\d+|\d+)(?:[-.](?P<topic>.*))?\.md$')
 PROMPT_HEADINGS = ('# Goal', '# Scope', '# Done when', '# Report location')
 STATE_SECTIONS = ('Goal', 'Outcomes', 'Critical path', 'Open lanes', 'Needs the human', 'Decisions in force')
 PLANS_HEADINGS = {'## Plans in flight', '## Plans in flight (required)'}
@@ -398,10 +398,14 @@ class Audit:
 
         # Never direct new writes to monthly CLOSED files; legacy history stays read-only.
         archive_sources = dict(scanned)
+        prompt_paths = []
         prompts = root / 'lanes'
         for path in sorted(prompts.glob('*.md')) if prompts.is_dir() else []:
-            if PROMPT_NAME.match(path.name) and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
+            match = PROMPT_NAME.match(path.name)
+            if match and not re.search(r'RULES|TEMPLATE|OVERLAY', path.name, re.I):
                 archive_sources[path.relative_to(root).as_posix()] = read(path)
+                if not re.match(r'input(?:[-.]|$)', match['topic'] or '', re.I):
+                    prompt_paths.append(path)
         for name, text in archive_sources.items():
             for number, line in enumerate((text or '').splitlines(), 1):
                 archive_write = LEGACY_ARCHIVE_WRITE.search(line)
@@ -435,8 +439,7 @@ class Audit:
             if words > budget:
                 self.add(rel(state_path), 1, 'state-budget', owner, f'{words}/{budget} words', key='budget')
         cutoff = self.today - dt.timedelta(days=self.prompt_days)
-        paths = [root / name for name in archive_sources if name.startswith('lanes/')]
-        for path, date in prompt_dates(root, paths, self.today).items():
+        for path, date in prompt_dates(root, prompt_paths, self.today).items():
             if date < cutoff:
                 continue
             lines = (read(path) or '').splitlines()

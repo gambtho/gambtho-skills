@@ -245,6 +245,18 @@ class AuditTests(Base):
         self.assertEqual(self.audit('clean-local'), (0, {'version': 1, 'date': TODAY,
                                                           'notes': [], 'rows': []}))
 
+    def test_prompt_shape_ignores_lane_inputs_but_checks_prompts(self):
+        lanes = self.dir / 'clean-local/lanes'
+        for name in ('W-input-brief.md', 'W12-input-brief.md', 'W12-fix-input-handling.md'):
+            path = lanes / name
+            path.write_text('# Brief\n')
+            stamp = dt.datetime(2026, 11, 28, 12, tzinfo=dt.timezone.utc).timestamp()
+            os.utime(path, (stamp, stamp))
+        code, doc = self.audit('clean-local')
+        self.assertEqual(code, 1)
+        self.assertEqual([(row['file'], row['check']) for row in doc['rows']],
+                         [('clean-local/lanes/W12-fix-input-handling.md', 'prompt-shape')])
+
     def test_prompt_age_uses_git_history_for_clean_files_and_can_widen(self):
         root = self.dir / 'clean-local'
         prompt = root / 'lanes/W12-fix.md'
