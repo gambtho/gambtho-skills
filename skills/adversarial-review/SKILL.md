@@ -3,7 +3,7 @@ name: adversarial-review
 description: Use when asked for an adversarial code review of a PR or diff, to try to break a change's claims, or to investigate counterexamples involving failures, retries, concurrency, upgrades or misuse, including whether the change carries code or names it does not need.
 ---
 
-# Adversarial Review — Independent Pi Attackers
+# Adversarial Review — Independent Attackers
 
 Judge fit first, then try to break the change. Zero findings is valid.
 Standalone and explicitly requested only; return a report and stop.
@@ -34,51 +34,38 @@ Reuse matching prior coverage; retain repository-required reviews. Never edit pr
 
 ## Select two isolated reviewers
 
-Apply the shared [review-model routing contract](../../references/review-model-routing.md)
-before choosing either reviewer. Prefer the installed `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model`;
-when unavailable, follow its exact ordered table and Pi-role fallback. Microsoft mode
-never reaches personal Claude or Codex CLIs. Record the helper record or resolved route,
-including the actually used model and `model_observed`.
+Run both reviewers with the program in the shared
+[review-model routing contract](../../references/review-model-routing.md). It picks each
+route, runs it read-only and records the model that answered. Do not choose models or
+dispatch subagents for either reviewer, and do not simulate independent reviewers in one
+conversation.
 
-Record current provider/model and known author model. Reviewer A must use a different model family from the current model; prefer a family different from the author too.
-MAI is its own family, distinct from GPT, Claude, Gemini and Grok; a shared provider or API transport does not make models same-family. If the current model's family is unknown, return INCOMPLETE rather than guessing.
-For A, enforce separation from the **current session model's family** before applying the
-substantive author's preference. Call the helper's `resolve` step with the current family
-as its exclusion, then remove routes in the substantive author's family when another
-eligible route remains. Select the first remaining route and execute that route exactly:
-set `REVIEW_MODEL_SELECTED_MODEL` to its provider/model and use the corresponding package
-script for Claude/Codex or `pi-review.sh` for Copilot. A role-based Pi fallback must pass the
-same exact model override. Do not call helper `run` on its default list, because it cannot
-apply both filters. Without the helper, perform the same
-candidate filtering explicitly. An explicit `--model` similarly bypasses default helper
-selection, but must pass the same mode, current-family and identity checks. These are configured roles, not proof of their models. Do not
-silently substitute a same-family reviewer.
+Record the current session and substantive author models and families. MAI is its own
+family, distinct from GPT, Claude, Gemini and Grok. If a family needed for selection is
+unknown, return `INCOMPLETE`; don't guess.
 
-An explicit `--model` selects A: set `REVIEW_MODEL_SELECTED_MODEL` and
-`REVIEW_MODEL_EXPLICIT_MODEL=1`, bypass helper route selection, and run that exact
-mode-eligible provider/model with the same family, current-model and identity checks.
-Pass the override only when supplied. If it is same-family or cannot resolve, report the
-conflict rather than silently falling back.
-Resolve A's actual model before selecting B. Reviewer B must use a different model family
-from A's resolved family. Use helper `resolve` with A's family as the exclusion, then
-execute that selected route exactly; or apply the same ordered fallback without the helper. Keep the route order above; do not prefer `deep` or `inspector` based on the risk theme.
-Express the failure/concurrency/state or consumer/representation risk in B's attack brief
-while retaining the ordered model selection. If the selected model is A's family, move to
-the next eligible route.
-Verify **both actual resolved models** in their tool receipts before accepting coverage: A's family must differ from the current model's, and B's family must differ from A's. Before dispatch, filter configured candidates that are known to be wrong; after dispatch, an actual provider/model mismatch is terminal receipt integrity failure and returns `INCOMPLETE` rather than advancing to another reviewer. If no eligible different-family reviewer is available, or tools/models/context are unavailable, return `INCOMPLETE` with any limited evidence and do not claim complete coverage; do not simulate independent reviewers in one conversation.
+- **A** must differ from the current session model. Use the substantive author's
+  family as `--author-family` and the current model's as `--exclude-family` if they
+  differ. Pass an explicit `--model` only for A; if it conflicts with the current
+  family or policy, report incomplete coverage.
+- **B** must differ from the family in A's completed record. Use the substantive
+  author's family as `--author-family` and A's as `--exclude-family`.
 
-The helper's `resolve` records identify exact A/B selections; a completed exact route is the
-review. For an automatically selected exact route, missing executable (`127`) or positively
-classified availability (`75`) advances to the next eligible candidate and reapplies both
-filters, whether the helper provided the selection or not. Other nonzero results stop. If
-the user explicitly supplied `--model`, every nonzero result is terminal. Dispatch sibling
-`subagent` calls only for eligible Pi-role reviewers still due, with
-`run_in_background: true`, `inherit_context: false`,
-self-contained prompts and 3–5 word descriptions. Record IDs; collect with
-`get_subagent_result` without tight polling.
+Use `resolve` before dispatch to check whether selection outside both families is
+possible. If only the mandatory exclusion is possible on a PR or diff, pass that
+family as `--author-family` for the run and disclose the actual author, the exclusion
+used and any family overlap in the report.
+
+For a design red-team review, separation from the author is mandatory for both. Keep
+route order; express each reviewer's focus in the request, not in model selection.
+
+Write a separate private request for each reviewer. Verify **both actual resolved models**
+in the two records before accepting coverage. A nonzero result is final: return `INCOMPLETE`
+with any limited evidence and do not claim complete coverage.
+
 A covers whole-change behavioral claims and seams. B independently attacks the highest-risk boundary you name before dispatch; it is not another full maintainability pass.
 Give both the pinned repository/content, instructions, approved scope, focus, budget and mandate
-below. Read the shared framing linked in the mandate and include its text in both prompts so
+below. Read the shared framing linked in the mandate and include its text in both requests so
 neither reviewer needs to locate the installed package. Give the context it calls for and ask
 about fit before listing attack areas as “also consider”. Do not send author verdicts, prior
 findings or sibling conclusions during their initial search.

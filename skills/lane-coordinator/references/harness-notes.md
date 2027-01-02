@@ -40,18 +40,12 @@ and `pr-text` (PR bodies, review comments/replies and issues).
 - **Finding the package:** inside Pi or Claude Code, use the loaded skill's directory;
   both harnesses show it. For any other harness (Codex) or a bare script, use the
   `gambtho-skills` path that `pi list` prints on the lane's host, for example
-  `bash <pi list path>/skills/lane-coordinator/scripts/codex-review.sh <prompt> <out>`.
-- `pr-closeout` and `polish-core` can use Claude Code's Agent tool for an isolated,
-  read-only reviewer; Pi's `inspector`/`deep`/`review` routes and
-  `get_subagent_result` are not built-in Claude Code equivalents. Use its native
-  background/result handling. Without an independent agent, disclose self-review
-  and incomplete independence as `polish-core` requires.
-- `second-opinion-core` requires a different-family model; `adversarial-review`
-  requires two isolated reviewers with the specified family separation and verified
-  resolved models. Claude Code's native Claude model selection alone cannot meet
-  these requirements. Linking files does not supply Pi's dispatch/model routing.
-  Use a verified capable lane/tool; otherwise report blocked (`INCOMPLETE` for
-  adversarial review), not an equivalent pass. See [Claude Code subagents](https://code.claude.com/docs/en/sub-agents).
+  `bash <pi list path>/skills/lane-coordinator/scripts/pi-review.sh <author-family> <prompt> <out>`.
+- When `pr-closeout`, `polish-core`, `second-opinion-core` or `adversarial-review`
+  calls for an independent model review, use the bundled program as described in the
+  [routing contract](../../../references/review-model-routing.md). Native subagents
+  are not substitutes. If an eligible route does not complete, disclose the limited
+  coverage and any self-review; do not report equivalent independence.
 
 ## Subscription lanes (Claude Code, Codex)
 
@@ -86,22 +80,14 @@ delivery. Run one only under the prompt's bot-unavailable rule. Each script exit
 its status. For the output files and how to recognize a completed review, see the shared
 [review-model routing contract](../../../references/review-model-routing.md).
 
-- Claude Code lanes: `bash <skill>/scripts/codex-review.sh <prompt-file> <out-prefix>`.
-- Codex lanes: `bash <skill>/scripts/claude-review.sh <prompt-file> <out-prefix>`.
-- The wrappers call `scripts/pi-review.sh <author-family> <prompt-file> <out-prefix>` for the
-  helper-absent Copilot portion. Set `REVIEW_MODEL_AUTHOR_FAMILY` when the reviewed work
-  was authored by a family other than the harness default; otherwise a chained MAI/Gemini
-  route could be filtered incorrectly. Do not call `pi-review.sh` directly unless the
-  documented wrapper route cannot represent the author family.
+Pass the substantive author's known family to
+`bash <skill>/scripts/pi-review.sh <author-family> <prompt-file> <out-prefix>`.
+`scripts/codex-review.sh` and `scripts/claude-review.sh` are shortcuts for Claude and GPT authors
+respectively; set `REVIEW_MODEL_AUTHOR_FAMILY` if the actual author differs.
 
-When `${DOTFILES:-$HOME/.dotfiles}/libexec/review-model` is installed, the scripts delegate
-to it, so Microsoft/default mode stays on Copilot and automatic fallback follows the shared
-order. Without the helper, personal Claude/Codex routes require a trusted base declaring
-`open-source`; they use the exact pinned route model and report `model_observed:false` only
-where the CLI cannot expose identity. Helper-absent `microsoft` mode calls `pi-review.sh`
-instead and never starts personal CLIs.
-They send prompts on stdin and keep direct fallback read-only. When Codex exits 0 but bwrap
-could not start, the script exits 69 and records the install guidance; other exits are kept.
+The wrapper names reflect their assumed author, not the reviewer. All three use the
+bundled program. If it reports that the Codex sandbox failed to start, check
+`codex sandbox -- true`; do not run with weaker permissions.
 
 A nonzero exit is a blocker to report, not a reason to switch reviewers.
 

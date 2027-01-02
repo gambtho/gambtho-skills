@@ -74,10 +74,12 @@ Rule and skill drift stay in Weekly. Design ideas that survive the round get the
    the verifier doesn't need GitHub access. Check the bundle against your data-sharing rules.
    Missing reads are listed in the bundle and on stderr; fix access or leave the affected row
    unverified. To rebuild the bundle after edits, move the old bundle aside first.
-   Keep the product checkout as the working directory. Run
-   `bash "<skill>/scripts/codex-review.sh" "<round-dir>/verify-with-evidence.md" "<private-output-prefix>"`,
-   where `<skill>` is the installed lane-coordinator skill directory. Confirm the resolved
-   reviewer is from a different family.
+   Keep the product checkout as the working directory. Identify the substantive author's
+   family; if it is unknown, mark verification incomplete rather than guessing. Run
+   `bash "<skill>/scripts/pi-review.sh" "<author-family>" "<round-dir>/verify-with-evidence.md" "<private-output-prefix>"`,
+   where `<skill>` is the installed lane-coordinator skill directory. Check the current
+   process exit before using its files, and confirm the recorded reviewer is from a
+   different family.
    Don't send other private coordination files. Collect the verify report the same way.
 
 Keep CONTEXT, the ledger, all prompts, reports and SUMMARY private. Omit hostnames,
