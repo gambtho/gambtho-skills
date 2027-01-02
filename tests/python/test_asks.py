@@ -65,6 +65,23 @@ class AsksTests(base.Base):
         self.assertFalse(row['simplification_review_required'])
         self.assertIn('product lines: 149', self.asks('example/project#7').stdout)
 
+    def test_size_counts_each_addition_in_exactly_one_bucket(self):
+        groups = {
+            'tests': ['tests/lane_coordinator.bats', 'tests/python/pr_snapshot_stable.json', 'test/run.sh',
+                      'pkg/tests/run.py', 'pkg/test/run.py', 'src/app_test.go', 'src/app.spec.ts', 'pkg/test_run.py'],
+            'docs': ['README.md', 'docs/guide.md', 'tests/README.md'],
+            'product': ['bin/dot-install', 'latests/run.sh', 'src/tests.py', 'libexec/testsuite/run.sh',
+                        'src/latest_results.py'],
+            'generated': ['package-lock.json', 'web/Cargo.lock', 'vendor/lib/a.go', 'go.sum', 'tests/vendor/README.md'],
+        }
+        # Distinct bits ensure a misfiled path changes the exact total.
+        files = [{'path': path, 'additions': 1 << bit}
+                 for bit, path in enumerate(path for paths in groups.values() for path in paths)]
+        self.respond_pr(file_pages=[file_page(files)])
+        [row] = json.loads(self.asks('example/project#7', '--json').stdout)['rows']
+        self.assertEqual(row['size'], {kind: sum(f['additions'] for f in files if f['path'] in paths)
+                                       for kind, paths in groups.items()})
+
     def test_at_threshold_requires_verdict_for_this_pr_and_head(self):
         self.respond_pr(file_pages=[file_page([{'path': 'src/feature.py', 'additions': 150}])])
         verdict = 'Keep as is; no simpler option found'
