@@ -615,14 +615,19 @@ class RoutineTests(Base):
         root = self.dir / 'clean-local'
         state = root / 'STATE.md'
         state.write_text(state.read_text().replace('1. none', '1. Merge example/project#7.'))
+        head, base = 'a' * 40, 'b' * 40
         self.respond({'lane brief example': self.brief(),
                       'gh api graphql': {'out': json.dumps({'data': {'repository': {'pullRequest': {
                           'url': 'https://github.com/example/project/pull/7', 'state': 'MERGED', 'isDraft': False,
                           'mergeable': 'UNKNOWN', 'mergeStateStatus': 'UNKNOWN', 'isInMergeQueue': False,
-                          'mergedAt': '2026-11-28T09:00:00Z', 'headRefOid': 'a' * 40,
+                          'mergedAt': '2026-11-28T09:00:00Z', 'headRefOid': head, 'baseRefOid': base,
                           'commits': {'nodes': []}, 'timelineItems': {'nodes': []},
                           'reviewThreads': {'nodes': [], 'pageInfo': {'hasNextPage': False}}}}}})},
-                      'gh api --paginate': {'out': '[[]]'}})
+                      'gh api --paginate': {'out': '[[]]'},
+                      'gh api --slurp': {'out': json.dumps([{'data': {'repository': {'pullRequest': {
+                          'headRefOid': head, 'baseRefOid': base, 'changedFiles': 1,
+                          'files': {'nodes': [{'path': 'main.py', 'additions': 7}],
+                                    'pageInfo': {'hasNextPage': False}}}}}}])}})
         result = self.run_script('morning', '--root', 'clean-local', '--project', 'example', '--fleet', 'fleet.md')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         out = result.stdout
@@ -630,7 +635,7 @@ class RoutineTests(Base):
         self.assertIn('not checked: no coordination.json', out)
         self.assertRegex(out, r'GiB free on .*; floor 1 GiB \(fleet file\)')
         self.assertNotIn('## Unread notes', out)
-        self.assertIn("DON'T ASK example/project#7: merged 2026-11-28T09:00:00Z\n  https://", out)
+        self.assertIn("DON'T ASK example/project#7: merged 2026-11-28T09:00:00Z; product lines: 7", out)
 
     def test_asks_follow_lane_rows_and_keep_other_repos(self):
         root = self.dir / 'clean-local'

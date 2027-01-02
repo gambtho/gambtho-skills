@@ -69,9 +69,26 @@ keep that year; use one if a deadline should keep showing as overdue after 30 da
 `asks.py` prints, for each PR, its state, `mergeable`, merge state, merge queue, head, review
 states and full bodies, plus any unresolved review-thread comments since the last push (the
 later of the head commit's date and its last force-push). Only an open, `MERGEABLE`, unqueued,
-non-draft PR with no change request since that push says `ASK`. A bare `#N` resolves only
-with `--repo` (or, from `coordinator.py`, a `coordination.json` with exactly one repo);
-otherwise it is unknown. Exit 0 means every PR is `ASK`.
+non-draft PR with no effective change request and complete thread and file reads can say
+`ASK`. It prints the product lines added, or `unknown` if the files couldn't be read in full.
+When the [simplification review rule](base-rules.md#before-you-tell-the-human-anything) applies,
+`DON'T ASK` remains until the coordinator supplies the verdict for that PR's current head:
+
+```sh
+python3 /path/to/lane-coordinator/scripts/asks.py example/project#12 \
+  --simplification-review 'example/project#12@<full-head-sha>=Keep as is; no simpler option found'
+```
+
+Copy the verdict shown beside the result into the merge request. The flag records the verdict
+for this run only; it doesn't perform or approve the review. A verdict for an older head won't
+count. `--json` shows the full `head`, the `size` breakdown (`null` if unknown), and, on a live
+read, whether a `simplification_review_required` verdict applies (`null` if size is unknown)
+and the matching `simplification_review` verdict, if supplied.
+
+A bare `#N` resolves only with `--repo` (or, from `coordinator.py`, a `coordination.json`
+with exactly one repo); otherwise it is unknown. The routine wrapper doesn't supply review
+verdicts; use the standalone check for the actual ask. Exit 0 means all `ASK`; 1 means some
+`DON'T ASK` or unknown; 2 means invalid usage.
 
 ## The checker (`morning.py`)
 

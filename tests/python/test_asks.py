@@ -7,13 +7,14 @@ import unittest
 import test_coordinator as base
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / 'skills/lane-coordinator/scripts/asks.py'
-HEAD, OLD = 'b' * 40, 'a' * 40
+HEAD, OLD, BASE = 'b' * 40, 'a' * 40, 'c' * 40
 
 
 def pr(**fields):
     data = {'url': 'https://github.com/example/project/pull/7', 'state': 'OPEN', 'isDraft': False,
             'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'isInMergeQueue': False, 'mergedAt': None,
-            'headRefOid': HEAD, 'commits': {'nodes': [{'commit': {'oid': HEAD, 'committedDate': '2026-11-27T10:00:00Z'}}]},
+            'headRefOid': HEAD, 'baseRefOid': BASE,
+            'commits': {'nodes': [{'commit': {'oid': HEAD, 'committedDate': '2026-11-27T10:00:00Z'}}]},
             'timelineItems': {'nodes': []}, 'reviewThreads': {'nodes': [], 'pageInfo': {'hasNextPage': False}},
             **fields}
     return {'out': json.dumps({'data': {'repository': {'pullRequest': data}}})}
@@ -21,6 +22,13 @@ def pr(**fields):
 
 def review(login, state, at, commit, body=''):
     return {'user': {'login': login}, 'state': state, 'submitted_at': at, 'commit_id': commit, 'body': body}
+
+
+def file_page(nodes, *, changed=None, more=False, head=HEAD):
+    return {'data': {'repository': {'pullRequest': {
+        'headRefOid': head, 'baseRefOid': BASE, 'changedFiles': len(nodes) if changed is None else changed,
+        'files': {'nodes': nodes, 'pageInfo': {'hasNextPage': more, 'endCursor': 'cursor' if more else None}},
+    }}}}
 
 
 class AsksTests(base.Base):
@@ -33,14 +41,74 @@ class AsksTests(base.Base):
         return {**base.os.environ, 'PATH': f'{self.bin}{base.os.pathsep}{base.os.environ["PATH"]}',
                 'FAKE_LOG': str(self.log), 'FAKE_RESPONSES': str(self.responses)}
 
-    def respond_pr(self, reviews_pages=([],), **fields):
-        self.respond({'gh api graphql': pr(**fields), 'gh api --paginate': {'out': json.dumps(list(reviews_pages))}})
+    def respond_pr(self, reviews_pages=([],), file_pages=None, **fields):
+        self.respond({'gh api graphql': pr(**fields), 'gh api --paginate': {'out': json.dumps(list(reviews_pages))},
+                      'gh api --slurp': file_pages if isinstance(file_pages, dict) else {
+                          'out': json.dumps([file_page([])] if file_pages is None else file_pages)}})
 
     def test_open_mergeable_is_ask(self):
         self.respond_pr()
         result = self.asks('example/project#7')
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue(result.stdout.startswith('ASK example/project#7: open, MERGEABLE, merge state CLEAN'))
+
+    def test_below_threshold_counts_product_only_across_pages(self):
+        files = [{'path': path, 'additions': lines} for path, lines in (
+            ('src/feature.py', 149), ('tests/example_test.py', 90),
+            ('tests/notes.md', 80), ('tests/vendor/README.md', 70),
+        )]
+        self.respond_pr(file_pages=[file_page(files[:2], changed=4, more=True), file_page(files[2:], changed=4)])
+        result = self.asks('example/project#7', '--json')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        [row] = json.loads(result.stdout)['rows']
+        self.assertEqual(row['size'], dict(product=149, tests=90, docs=80, generated=70))
+        self.assertFalse(row['simplification_review_required'])
+        self.assertIn('product lines: 149', self.asks('example/project#7').stdout)
+
+    def test_at_threshold_requires_verdict_for_this_pr_and_head(self):
+        self.respond_pr(file_pages=[file_page([{'path': 'src/feature.py', 'additions': 150}])])
+        verdict = 'Keep as is; no simpler option found'
+        for subject in (None, f'example/project#7@{OLD}', f'example/project#8@{HEAD}', f'example/other#7@{HEAD}',
+                        f'example/project#7@{HEAD}'):
+            with self.subTest(subject=subject):
+                args = ['example/project#7']
+                if subject:
+                    args += ['--simplification-review', f'{subject}={verdict}']
+                recorded = subject == f'example/project#7@{HEAD}'
+                result = self.asks(*args)
+                self.assertEqual(result.returncode, 0 if recorded else 1, result.stdout)
+                self.assertIn('product lines: 150', result.stdout)
+                if recorded:
+                    self.assertTrue(result.stdout.startswith('ASK '))
+                    self.assertIn(f'simplification review at {HEAD}: {verdict}', result.stdout)
+                else:
+                    self.assertTrue(result.stdout.startswith("DON'T ASK "))
+                    self.assertIn('simplification review not recorded for this head', result.stdout)
+                    self.assertNotIn(verdict, result.stdout)
+                [row] = json.loads(self.asks(*args, '--json').stdout)['rows']
+                self.assertTrue(row['simplification_review_required'])
+                self.assertEqual(row['simplification_review'], verdict if recorded else None)
+
+    def test_failed_or_incomplete_file_read_is_unknown_even_with_verdict(self):
+        file = {'path': 'src/feature.py', 'additions': 5}
+        cases = {
+            'failed read': {'out': '', 'exit': 1},
+            'malformed entry': [file_page([{'path': 'src/feature.py'}])],
+            'more pages': [file_page([file], more=True)],
+            'missing files': [file_page([file], changed=2)],
+            'duplicate paths': [file_page([file, file])],
+            'moved head': [file_page([file], head=OLD)],
+        }
+        for label, response in cases.items():
+            with self.subTest(label=label):
+                self.respond_pr(file_pages=response)
+                args = ['example/project#7', '--simplification-review', f'example/project#7@{HEAD}=Keep as is']
+                result = self.asks(*args)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn('product lines: unknown', result.stdout)
+                [row] = json.loads(self.asks(*args, '--json').stdout)['rows']
+                self.assertIsNone(row['size'])
+                self.assertIsNone(row['simplification_review_required'])
 
     def test_pasted_urls_and_bare_default_repo(self):
         self.respond_pr()
@@ -198,6 +266,10 @@ class AsksTests(base.Base):
     def test_usage_error(self):
         self.assertEqual(self.asks().returncode, 2)
         self.assertEqual(self.asks('#1', '--repo', 'not a repo').returncode, 2)
+        for value in (f'example/project#7@{HEAD[:12]}=Keep', f'example/project#7@{HEAD}=   ',
+                      f'example/project#7@{HEAD}=Keep\nASK another PR'):
+            self.assertEqual(self.asks('example/project#7', '--simplification-review', value).returncode, 2)
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == '__main__':

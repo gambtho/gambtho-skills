@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Re-check PRs live before asking the human to merge, queue or look at them.
 
-For each PR: state, mergeable, merge state, merge queue, head, review states and full bodies,
-and unresolved thread comments since the last push. The verdict line says ASK only for an open, mergeable, unqueued,
-non-draft PR with no effective change request. Read-only; uses `gh`.
+For each PR: live state, added lines by file type, simplification review verdict, and
+reviews and unresolved thread comments since the last push. ASK requires complete size
+and thread evidence and a recorded simplification review for large PRs, in addition to
+an open, mergeable, unqueued, non-draft PR with no effective change request. Read-only; uses `gh`.
 
 Exit 0: every PR is ASK. Exit 1: at least one is DON'T ASK or unknown. Exit 2: usage error.
 """
@@ -17,11 +18,21 @@ import subprocess
 import sys
 
 QUERY = '''query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-  pullRequest(number:$number){url state isDraft mergeable mergeStateStatus isInMergeQueue mergedAt headRefOid reviewDecision
+  pullRequest(number:$number){url state isDraft mergeable mergeStateStatus isInMergeQueue mergedAt headRefOid baseRefOid reviewDecision
     commits(last:1){nodes{commit{oid committedDate}}}
     timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],last:1){nodes{... on HeadRefForcePushedEvent{createdAt}}}
     reviewThreads(first:100){nodes{isResolved comments(last:100){nodes{author{login} body createdAt}
       pageInfo{hasPreviousPage}}} pageInfo{hasNextPage}}}}}'''
+FILES_QUERY = '''query($owner:String!,$name:String!,$number:Int!,$endCursor:String){
+  repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid changedFiles
+    files(first:100,after:$endCursor){nodes{path additions} pageInfo{hasNextPage endCursor}}}}}'''
+SIMPLIFICATION_THRESHOLD = 150
+FILE_KINDS = (
+    ('generated', re.compile(r'(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|[^/]*\.lock)$'
+                             r'|(^|/)(dist|build|vendor)/|\.pb\.go$|\.min\.')),
+    ('docs', re.compile(r'\.md$')),
+    ('tests', re.compile(r'_test\.|\.(test|spec)\.|(^|/)tests?/|(^|/)test_')),
+)
 TIMEOUT = 30
 REF = re.compile(r'([\w.-]+/[\w.-]+)#(\d+)/?')
 BARE = re.compile(r'#(\d+)')
@@ -132,13 +143,46 @@ def change_request_reason(decision: str | None, reviews: list[dict], head: str) 
     return reason if 'CHANGES_REQUESTED' in latest.values() else None
 
 
-def check(repo: str, number: int) -> dict:
+def pr_size(query_args: list[str], head: str, base: str) -> dict[str, int]:
+    """Count additions once per path, only with complete coverage at the observed head/base."""
+    pages = gh(['api', '--slurp', '--paginate', 'graphql', '-f', f'query={FILES_QUERY}', *query_args])
+    if not isinstance(pages, list) or not pages:
+        raise ReadError('no changed-file pages')
+    counts = dict(generated=0, docs=0, tests=0, product=0)
+    seen = set()
+    for index, page in enumerate(pages):
+        if page.get('errors'):
+            raise ReadError('GitHub returned changed-file errors')
+        pr = page['data']['repository']['pullRequest']
+        if (pr['headRefOid'], pr['baseRefOid']) != (head, base):
+            raise ReadError('PR head or base changed while reading files; run again')
+        files = pr['files']
+        if files['pageInfo']['hasNextPage'] is not (index < len(pages) - 1):
+            raise ReadError('changed-file pages are incomplete')
+        if not isinstance(files['nodes'], list):
+            raise ReadError('invalid changed-file list')
+        for file in files['nodes']:
+            path, additions = file['path'], file['additions']
+            if not isinstance(path, str) or not path or type(additions) is not int or additions < 0:
+                raise ReadError('invalid changed-file entry')
+            if path in seen:
+                raise ReadError('duplicate path in changed-file pages')
+            seen.add(path)
+            kind = next((kind for kind, pattern in FILE_KINDS if pattern.search(path)), 'product')
+            counts[kind] += additions
+    if type(pr['changedFiles']) is not int or len(seen) != pr['changedFiles']:
+        raise ReadError('changed-file count does not match the file list')
+    return counts
+
+
+def check(repo: str, number: int, simplification_reviews: dict | None = None) -> dict:
     """One PR's live state, reviews since the last push and verdict. Never raises ReadError."""
     owner, name = repo.split('/', 1)
-    row: dict = {'ref': f'{repo}#{number}', 'repo': repo, 'number': number}
+    row: dict = {'ref': f'{repo}#{number}', 'repo': repo, 'number': number, 'size': None,
+                 'simplification_review': None, 'simplification_review_required': None}
+    query_args = ['-f', f'owner={owner}', '-f', f'name={name}', '-F', f'number={number}']
     try:
-        data = gh(['api', 'graphql', '-f', f'query={QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
-                   '-F', f'number={number}'])
+        data = gh(['api', 'graphql', '-f', f'query={QUERY}', *query_args])
         pr = data['data']['repository']['pullRequest']  # type: ignore[index]
         if not pr:
             raise ReadError('pull request not found')
@@ -169,6 +213,16 @@ def check(repo: str, number: int) -> dict:
     except (ReadError, KeyError, TypeError, ValueError) as error:
         thread_coverage = f'unknown: {error}'
     row['thread_coverage'] = thread_coverage
+    row['simplification_review'] = (simplification_reviews or {}).get((repo.lower(), number, head))
+    size_block = None
+    try:
+        row['size'] = pr_size(query_args, head, pr['baseRefOid'])
+        row['simplification_review_required'] = row['size']['product'] >= SIMPLIFICATION_THRESHOLD
+        if row['simplification_review_required'] and row['simplification_review'] is None:
+            size_block = 'simplification review not recorded for this head'
+    except (ReadError, KeyError, TypeError, AttributeError) as error:
+        row['size_error'] = str(error)
+        size_block = 'unknown product lines'
     if pr['state'] == 'MERGED':
         reason = f"merged {pr['mergedAt'] or ''}".strip()
     elif pr['state'] != 'OPEN':
@@ -184,16 +238,27 @@ def check(repo: str, number: int) -> dict:
     else:
         reason = change_request_reason(pr.get('reviewDecision'), since, head)
         if reason is None:
-            if thread_coverage == 'complete':
+            if thread_coverage != 'complete':
+                reason = thread_coverage
+            elif size_block:
+                reason = size_block
+            else:
                 row.update(verdict='ASK', reason=f"open, MERGEABLE, merge state {pr['mergeStateStatus']}")
                 return row
-            reason = thread_coverage
     row.update(verdict="DON'T ASK", reason=reason)
     return row
 
 
 def render(row: dict) -> str:
-    lines = [f"{row['verdict']} {row['ref']}: {row['reason']}"]
+    size = row.get('size')
+    summary = f"{row['verdict']} {row['ref']}: {row['reason']}; product lines: {size['product'] if size else 'unknown'}"
+    if row.get('size_error'):
+        summary += f" ({row['size_error']})"
+    if row.get('simplification_review'):
+        summary += f"; simplification review at {row['head']}: {row['simplification_review']}"
+    elif row.get('simplification_review_required') and not row['reason'].startswith('simplification review not recorded'):
+        summary += '; simplification review not recorded for this head'
+    lines = [summary]
     if 'state' in row:
         lines.append(f"  {row['url']} state={row['state']} mergeable={row['mergeable']} "
                      f"merge_state={row['merge_state']} queued={row['queued']} head={row['head'][:12]}")
@@ -212,7 +277,8 @@ def render(row: dict) -> str:
     return '\n'.join(lines)
 
 
-def run(refs: list[str], default_repo: str | None = None) -> list[dict]:
+def run(refs: list[str], default_repo: str | None = None,
+        simplification_reviews: dict | None = None) -> list[dict]:
     rows = []
     for text in refs:
         try:
@@ -220,7 +286,7 @@ def run(refs: list[str], default_repo: str | None = None) -> list[dict]:
         except ValueError as error:
             rows.append({'ref': text, 'verdict': "DON'T ASK", 'reason': f'unknown: {error}'})
             continue
-        rows.append(check(repo, number))
+        rows.append(check(repo, number, simplification_reviews))
     return rows
 
 
@@ -229,11 +295,27 @@ def main(argv: list[str] | None = None) -> int:
                                      epilog='Exit 0: all ASK; 1: some DON\'T ASK or unknown; 2: usage error.')
     parser.add_argument('refs', nargs='+', metavar='REF', help='owner/repo#N, a PR URL, or #N with --repo')
     parser.add_argument('--repo', help='repository for bare #N references')
-    parser.add_argument('--json', action='store_true', help='print one JSON document')
+    parser.add_argument('--json', action='store_true', help='print one JSON document, including size breakdowns')
+    parser.add_argument('--simplification-review', action='append', default=[], metavar='REF@HEAD=VERDICT',
+                        help='record a verdict for a specific PR and full head SHA (repeatable)')
     args = parser.parse_args(argv)
     if args.repo and not REF.fullmatch(f'{args.repo}#1'):
         parser.error('--repo must be owner/name')
-    rows = run(args.refs, args.repo)
+    simplification_reviews = {}
+    for item in args.simplification_review:
+        subject, _, verdict = item.partition('=')
+        ref, _, head = subject.rpartition('@')
+        try:
+            repo, number = parse_ref(ref, args.repo)
+        except ValueError:
+            parser.error('--simplification-review needs REF@HEAD=VERDICT')
+        if not re.fullmatch(r'[0-9a-fA-F]{40}', head) or not verdict.strip() or not verdict.isprintable():
+            parser.error('--simplification-review needs a full head SHA and a nonempty, single-line verdict')
+        key = (repo.lower(), number, head.lower())
+        if key in simplification_reviews:
+            parser.error('duplicate --simplification-review for the same PR head')
+        simplification_reviews[key] = verdict.strip()
+    rows = run(args.refs, args.repo, simplification_reviews)
     if args.json:
         print(json.dumps({'version': 1, 'rows': rows}, indent=2))
     else:
