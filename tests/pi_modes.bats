@@ -55,7 +55,6 @@ PY
   for workflow in \
     "$REPO_ROOT/prompts/fix-pr.md" \
     "$REPO_ROOT/prompts/review-prs.md" \
-    "$REPO_ROOT/skills/polish-core/SKILL.md" \
     "$REPO_ROOT/skills/improve/references/platforms.md"; do
     run grep -F 'run_in_background: true' "$workflow"
     [ "$status" -eq 0 ]
@@ -77,13 +76,11 @@ PY
   [ "$status" -eq 1 ]
 }
 
-@test "second opinion dispatches one described named reviewer" {
+@test "second opinion runs one routed reviewer and dispatches no subagent" {
   local prompt="$REPO_ROOT/skills/second-opinion-core/SKILL.md"
-  run grep -F 'ordered' "$prompt"
+  run grep -F 'Run the contract'"'"'s program once' "$prompt"
   [ "$status" -eq 0 ]
-  run grep -F 'description' "$prompt"
-  [ "$status" -eq 0 ]
-  run grep -F 'one foreground `subagent` call' "$prompt"
+  run grep -F 'Do not choose a model or dispatch a subagent for this review.' "$prompt"
   [ "$status" -eq 0 ]
 }
 
@@ -103,7 +100,9 @@ for phrase in (
     "CONSENSUS",
     "A-ONLY",
     "B-ONLY",
-    "Sol and Astra are the same GPT family",
+    "Both must differ from the author",
+    "B must also differ from A",
+    "Sol and Astra are both GPT",
     "fail closed",
     "COUNTEREXAMPLE FOUND",
     "NO CONFIRMED COUNTEREXAMPLE",
@@ -111,8 +110,8 @@ for phrase in (
 ):
     assert phrase in opinion_words, phrase
 assert "pinned design plus its source repositories" in adversarial
-assert "one isolated subagent" in opinion
-assert "Review a design document or implementation plan against the actual repository using one isolated subagent" in opinion_words
+assert "one isolated reviewer" in opinion
+assert "Review a design document or implementation plan against the actual repository using one isolated reviewer" in opinion_words
 PY
   [ "$status" -eq 0 ]
 }
@@ -124,16 +123,16 @@ import sys
 
 skills = Path(sys.argv[1]) / "skills"
 for name in ("second-opinion-core", "adversarial-review"):
-    text = (skills / name / "SKILL.md").read_text()
+    text = " ".join((skills / name / "SKILL.md").read_text().split())
     for phrase in (
-        "review-model routing contract",
-        "MAI is its own family, distinct from GPT, Claude, Gemini and Grok",
-        "same-family", "cannot resolve", "actual resolved model", "unknown",
+        "review-model routing contract", "MAI is its own family",
+        "actual resolved model", "unknown",
     ):
         assert phrase in text, (name, phrase)
 adversarial = (skills / "adversarial-review/SKILL.md").read_text()
-assert "B's family must differ from A's" in adversarial
-assert "return INCOMPLETE" in adversarial
+assert "A** must differ from the current session model" in adversarial
+assert "B** must differ from the family in A's completed record" in adversarial
+assert "return `INCOMPLETE`" in adversarial
 PY
   [ "$status" -eq 0 ]
 }
@@ -148,9 +147,6 @@ PY
     [ "$status" -eq 1 ]
   done
 
-  run grep -F 'Choose a read-only review role' \
-    "$REPO_ROOT/skills/pr-closeout/references/project-review-contract.md"
-  [ "$status" -eq 0 ]
   run rg -n 'subagent_type: deep' \
     "$REPO_ROOT/skills/improve/references/platforms.md"
   [ "$status" -eq 0 ]

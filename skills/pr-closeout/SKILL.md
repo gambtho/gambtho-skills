@@ -142,10 +142,9 @@ if the reservation or prior history cannot be verified, report incomplete covera
 not start another review. Closeout and overnight wrap-up use the same reservation.
 
 Use the [review-model routing contract](../../references/review-model-routing.md) to review
-the whole change with a different model family. Use the installed helper when executable;
-otherwise follow the contract's ordered routes and Pi-role fallback. Do not install tools,
-ask for a sign-in, or enable paid credits for this review. If no eligible route completes,
-report incomplete coverage. Keep raw output private.
+the whole change with a different model family, and record the actual model it reports.
+Do not install tools, ask for a sign-in, or enable paid credits for this review. If no
+eligible route completes, report incomplete coverage. Keep raw output private.
 
 Record the bot-unavailable reason, reviewed base and head, route, model and `model_observed`,
 coverage, and finding dispositions in the report. When authorized, record `review round:

@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "default_mode": "microsoft",
+  "modes": {
+    "open-source": [
+      {
+        "id": "claude-opus-5.5-via-claude",
+        "family": "claude",
+        "route": "claude",
+        "executable": "claude",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "profiles": ["review"]
+      },
+      {
+        "id": "gpt-6.1-sol-via-codex",
+        "family": "gpt",
+        "route": "codex",
+        "executable": "codex",
+        "provider": "openai",
+        "model": "gpt-6.1-sol",
+        "profiles": ["review"]
+      },
+      {
+        "id": "gpt-6.1-sol-via-copilot",
+        "family": "gpt",
+        "route": "pi",
+        "executable": "pi",
+        "provider": "github-copilot",
+        "model": "github-copilot/gpt-6.1-sol",
+        "profiles": ["review", "cold-read"]
+      },
+      {
+        "id": "gpt-6-astra-via-copilot",
+        "family": "gpt",
+        "route": "pi",
+        "executable": "pi",
+        "provider": "github-copilot",
+        "model": "github-copilot/gpt-6-astra",
+        "profiles": ["review", "cold-read"]
+      },
+      {
+        "id": "mai-code-2-via-copilot",
+        "family": "mai",
+        "route": "pi",
+        "executable": "pi",
+        "provider": "github-copilot",
+        "model": "github-copilot/mai-code-2",
+        "profiles": ["review", "cold-read"]
+      }
+    ],
+    "microsoft": [
+      {
+        "id": "gpt-6.1-sol-via-copilot",
+        "family": "gpt",
+        "route": "pi",
+        "executable": "pi",
+        "provider": "github-copilot",
+        "model": "github-copilot/gpt-6.1-sol",
+        "profiles": ["review", "cold-read"]
+      },
+      {
+        "id": "gpt-6-astra-via-copilot",
+        "family": "gpt",
+        "route": "pi",
+        "executable": "pi",
+        "provider": "github-copilot",
+        "model": "github-copilot/gpt-6-astra",
+        "profiles": ["review", "cold-read"]
+      },
+      {
+        "id": "mai-code-2-via-copilot",
+        "family": "mai",
+        "route": "pi",
+        "executable": "pi",
+        "provider": "github-copilot",
+        "model": "github-copilot/mai-code-2",
+        "profiles": ["review", "cold-read"]
+      }
+    ]
+  }
+}

@@ -87,10 +87,23 @@ To uninstall without updating, run the Claude Code `uninstall` and marketplace
 - `/polish` — review the diff and project-specific expectations; use `--fix` for high-confidence cleanups.
 - `/polish-pr` — run the conservative polish workflow in an isolated PR worktree.
 - `/review-prs` — batch-review open PRs and retain repository-specific learnings.
-- `/second-opinion` — ask a different GitHub Copilot model to review a spec or plan against the repository.
+- `/second-opinion` — ask a model from a different family to review a spec or plan against the repository.
 
 Some prompts dispatch Pi subagents by name (`inspector`, `deep`, `review`, `rush`).
 Your Pi setup must define those agents.
+
+## What the skills expect
+
+Most skills need Git and, for PR work, `gh`. These have additional requirements:
+
+| Skill | Needs |
+|---|---|
+| `polish-core`, `pr-closeout`, `second-opinion-core`, `adversarial-review` | Python 3.10+ and an eligible reviewer from a different model family. The bundled [review program](references/review-model-routing.md) can use Pi with GitHub Copilot or, in a gateway lane, the granted review model. It can use the `claude` and `codex` CLIs only if `.review-model.json` at the trusted merge base declares `{"mode":"open-source"}`. The feature branch cannot enable those CLIs. If no eligible route completes, the review is incomplete. |
+| `cold-read` | Python 3.10+, the `pi` CLI and an eligible GitHub Copilot model. The bundled program runs a fresh reader without tools or project context. The gateway review grant does not cover cold reads. |
+| `overnight-improve` | Pi only: the `pi-ralph-wiggum` extension (`ralph_start`, `ralph_done`), `/permission-system`, the worktree guard and a `using-git-worktrees` skill. |
+| `implementation-plan` | For an executable plan, the `writing-plans` task format from the superpowers skills. |
+| `lane-coordinator` | The developerlanes `lane` CLI, `gh` and Python 3.10+. |
+| `pr-closeout` | `gh`, `jq` and Python 3.11+ for the content-identity helper. |
 
 ## Project-aware polish
 
