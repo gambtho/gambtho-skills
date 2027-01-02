@@ -214,7 +214,9 @@ for check in ("**Tie work to the goal.**", "**Step back at set points.**", "**Re
 assert "off-goal and **stop and ask**" in partner
 for phrase in ("**3 merges in one area**", "overrides it in one word", "log the override",
                "`tried: <how>` or `guess`", "recorded environment limits", "`Decisions in force: D3, D7`",
-               "Re-test machine or tool facts", "that drive a recommendation that turn"):
+               "Re-test machine or tool facts", "that drive a recommendation that turn",
+               "[Check the source before asking for manual work or calling something wrong]"
+               "(references/base-rules.md#before-you-tell-the-human-anything)"):
     assert phrase in partner, phrase
 for phrase in ("Only a try moves an outcome", "after closure before a try",
                "The human confirms proposed rows and status changes",

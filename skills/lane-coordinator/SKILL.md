@@ -56,8 +56,8 @@ lanes. It is a default: the human overrides it in one word (`skip`, or `later` p
 revisit date), and you log the override and any revisit date in STATE's Session notes.
 
 **Check before telling.** Trace or run the path, read COORDINATION.md's recorded environment limits and recorded facts,
-and end the line `tried: <how>` or `guess`. [Re-test machine or tool facts](references/base-rules.md#before-you-tell-the-human-anything)
-that drive a recommendation that turn. See the screen for UI proposals and the lane's plan for its deliverable.
+and end the line `tried: <how>` or `guess`. [Check the source before asking for manual work or calling something wrong](references/base-rules.md#before-you-tell-the-human-anything).
+Re-test machine or tool facts that drive a recommendation that turn. See the screen for UI proposals and the lane's plan for its deliverable.
 Test coverage on real failing cases; re-read the PR or report before giving its status.
 Before advising action, refresh the live PR/head/CI and session state it relies on; an open lane is not a running session.
 Check what printed a refusal; prefer a credential-free path to a token ask; quote times from `date -u`; name the exact PRs gating prompts.
