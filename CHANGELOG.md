@@ -3,6 +3,13 @@
 All notable changes to this package are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Each release has a matching `v` tag.
 
+## [0.3.34] - 2027-01-02
+
+- The coordinator won't ask to merge a PR with 150 or more added product lines until the simplification review verdict is recorded for the current PR head. (#142)
+- Coordinators check and name the source before asking someone to do work by hand or saying their data, credentials or setup are wrong. (#144)
+- Review skills share one bundled runner. There's no separate `review-model` helper to install, and the README lists what each skill needs. (#145)
+- If you call the lane review scripts, update callers to expect `0` for a completed review, `2` for invalid arguments or configuration, or `70` for an incomplete review instead of provider exit codes. `--model` accepts only an eligible configured model or the exact gateway review grant. Cold reads no longer filter by model family. The runner no longer reads `REVIEW_MODEL_SELECTED_MODEL` or `REVIEW_MODEL_REPO_ROOT`; use `--model` and `--repo-root` on the bundled runner instead. (#145)
+
 ## [0.3.33] - 2027-01-01
 
 - Removed the experimental open-items ledger and its command and flags. Record waits in STATE and refresh live lane status and pending attention after a restart. The ordinary watch can still exit on an actionable lane change, and the retirement audit still checks STATE and explicit pins. (#134)
