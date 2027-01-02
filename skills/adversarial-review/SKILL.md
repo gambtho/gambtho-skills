@@ -59,9 +59,11 @@ used and any family overlap in the report.
 For a design red-team review, separation from the author is mandatory for both. Keep
 route order; express each reviewer's focus in the request, not in model selection.
 
-Write a separate private request for each reviewer. Verify **both actual resolved models**
-in the two records before accepting coverage. A nonzero result is final: return `INCOMPLETE`
-with any limited evidence and do not claim complete coverage.
+Write a separate private request for each reviewer. Accept coverage only if both records
+have `model_observed: true` and verify the required family separation. A Codex record names
+the requested model, not the model that answered. If either result is nonzero or either
+model was not observed, return `INCOMPLETE` with any limited evidence; do not substitute
+another reviewer.
 
 A covers whole-change behavioral claims and seams. B independently attacks the highest-risk boundary you name before dispatch; it is not another full maintainability pass.
 Give both the pinned repository/content, instructions, approved scope, focus, budget and mandate

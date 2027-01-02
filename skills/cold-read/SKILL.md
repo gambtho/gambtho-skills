@@ -30,7 +30,10 @@ Run the bundled program in the [review-model routing contract](../../references/
 with `--profile cold-read`. `--prompt-file` is the input: a private file with only the
 stated audience and full document. `--body-file` is the output path for the reader's
 response, not the document. Use the Git worktree root for `--repo-root`, even when the
-input is outside it. No author family is required: this tests the text, not the author.
+input is outside it. If there is no worktree, create an empty Git worktree with
+`git init` in a private temporary directory and use that directory as `--repo-root`.
+No commit or remote is needed; keep the document and intent file separate. No author
+family is required: this tests the text, not the author.
 
 The program starts a fresh Pi process outside the checkout, with no tools or project
 context. Its reader prompt asks what a person can do because of the document, what the

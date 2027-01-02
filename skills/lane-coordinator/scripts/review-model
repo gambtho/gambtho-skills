@@ -507,9 +507,10 @@ def parse_pi(
     if isinstance(content, str):
         body = content
     elif isinstance(content, list):
-        body = "".join(
-            part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text"
-        )
+        parts = [part.get("text") for part in content if isinstance(part, dict) and part.get("type") == "text"]
+        if any(not isinstance(text, str) for text in parts):
+            return None, None, "malformed Pi text content"
+        body = "".join(parts)
     else:
         body = ""
     if not body:

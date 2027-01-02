@@ -87,7 +87,7 @@ To uninstall without updating, run the Claude Code `uninstall` and marketplace
 - `/polish` — review the diff and project-specific expectations; use `--fix` for high-confidence cleanups.
 - `/polish-pr` — run the conservative polish workflow in an isolated PR worktree.
 - `/review-prs` — batch-review open PRs and retain repository-specific learnings.
-- `/second-opinion` — ask a different GitHub Copilot model to review a spec or plan against the repository.
+- `/second-opinion` — ask a model from a different family to review a spec or plan against the repository.
 
 Some prompts dispatch Pi subagents by name (`inspector`, `deep`, `review`, `rush`).
 Your Pi setup must define those agents.

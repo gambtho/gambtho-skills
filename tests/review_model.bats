@@ -576,6 +576,17 @@ CASES
   [[ "$output" == *"malformed Pi output"* ]]
 }
 
+@test "non-string Pi text in a terminal reply fails without falling back" {
+  stub_pi 'printf '\''%s\n'\'' '\''{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"body"},{"type":"text","text":null}],"provider":"github-copilot","model":"gpt-6.1-sol","stopReason":"stop"}}'\'''
+  run "$REVIEW_MODEL" run --repo-root "$TEST_REPO" --author-family mai \
+    --prompt-file "$TEST_ROOT/prompt.md" --body-file "$TEST_ROOT/review.md"
+  [ "$status" -eq 70 ]
+  [[ "$output" == *"malformed Pi text content"* ]]
+  [[ "$output" != *"trying next route"* ]]
+  [[ "$output" != *REVIEW_MODEL_RECORD=* ]]
+  [ ! -e "$TEST_ROOT/review.md" ]
+}
+
 @test "nonzero completed output never falls back on stderr text" {
   stub_pi 'printf '\''%s\n'\'' '\''{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"body"}],"provider":"github-copilot","model":"gpt-6.1-sol","stopReason":"stop"}}'\''; echo '\''usage limit exceeded'\'' >&2; exit 1'
   run "$REVIEW_MODEL" run \
@@ -1121,9 +1132,10 @@ JSON
   [ ! -e "$TEST_ROOT/review.md" ]
 }
 
-@test "a cold read needs no author and keeps routes in the author's family" {
+@test "a cold read works with an empty Git root and does not filter families" {
   write_fake_pi
-  run "$REVIEW_MODEL" resolve --config "$ROUTES" --repo-root "$TEST_REPO" --profile cold-read
+  git init -q "$TEST_ROOT/empty"
+  run "$REVIEW_MODEL" resolve --config "$ROUTES" --repo-root "$TEST_ROOT/empty" --profile cold-read
   [ "$status" -eq 0 ]
   run jq -r '.[0].model' <<<"$output"
   [ "$output" = github-copilot/gpt-6.1-sol ]
@@ -1138,6 +1150,10 @@ JSON
   [ "$status" -eq 0 ]
   run jq -e '.family == "gpt" and .profile == "cold-read"' <<<"${output#REVIEW_MODEL_RECORD=}"
   [ "$status" -eq 0 ]
+
+  run "$REVIEW_MODEL" resolve --repo-root "$TEST_REPO" --profile cold-read --exclude-family gpt
+  [ "$status" -eq 0 ]
+  jq -e '.[0].family == "gpt"' <<<"$output"
 }
 
 @test "a review without an author family is refused" {

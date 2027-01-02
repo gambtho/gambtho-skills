@@ -33,10 +33,11 @@ Options:
 
 - `--model <model>` runs only a configured model or the exact gateway review grant.
   It is refused if the route is not allowed by the current mode or its family is excluded.
-- `--exclude-family <family>` removes one more family, and can be repeated. Use it for a
-  second reviewer that must differ from the first.
+- For `--profile review`, `--exclude-family <family>` removes one more family and can be
+  repeated. Use it for a second reviewer that must differ from the first.
 - `--profile cold-read` runs the [cold-read](../skills/cold-read/SKILL.md) reader: Pi
-  with no tools, outside the repository. It needs no `--author-family`.
+  with no tools, outside the repository. It needs no `--author-family` and does not
+  filter routes by family, including `--exclude-family`.
 - `resolve`, with the same selection options, prints the eligible routes in order without
   running one.
 
@@ -80,6 +81,12 @@ removing every route in an excluded family:
 
 In a Lanes gateway lane the only route is the one review model the lane was granted.
 That grant does not allow a cold read or fallback to worker credentials.
+
+Pi's review tools (`read`, `grep`, `find`, `ls`) are read-only, not confined to the worktree.
+The repository boundary in the prompt is guidance, not an access control. Use tool-enabled
+Pi only in an execution environment where the reviewer may read every file accessible to
+those tools. If the material is untrusted and the environment exposes unrelated private
+files or credentials, use an already-confined environment or report the review incomplete.
 
 It moves to the next route only when a CLI is not installed, or when the route's final
 structured result says the model is unavailable, capped, rate-limited or not signed in.
