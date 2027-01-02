@@ -5,7 +5,6 @@ set -euo pipefail
 # review_run <script-name> <author-family> <prompt-file> <out-prefix>
 review_run() {
   local name=$1 author=$2 prompt=$3 out=$4 directory prompt_directory suffix repo_root script_dir status=0
-  local -a model=()
   umask 077
   [[ "$out" == /* ]] || out="${PWD%/}/$out"
   [[ "$prompt" == /* ]] || prompt="${PWD%/}/$prompt"
@@ -34,20 +33,11 @@ review_run() {
     (set -C; printf '2\n' >"$out.exit") || true
     return 2
   fi
-  repo_root=${REVIEW_MODEL_REPO_ROOT:-}
-  if [[ -z "$repo_root" ]]; then
-    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-  fi
-  if [[ ! -d "$repo_root" ]]; then
-    echo "$name: repository root is not a directory: $repo_root" >&2
-    (set -C; printf '2\n' >"$out.exit") || true
-    return 2
-  fi
-  [[ -z "${REVIEW_MODEL_SELECTED_MODEL:-}" ]] || model=(--model "$REVIEW_MODEL_SELECTED_MODEL")
+  repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
   script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 
   (set -C; python3 "$script_dir/review-model" run --repo-root "$repo_root" --author-family "$author" \
-    "${model[@]}" --prompt-file "$prompt" --body-file "$out.md" >"$out.model" 2>"$out.stderr") || status=$?
+    --prompt-file "$prompt" --body-file "$out.md" >"$out.model" 2>"$out.stderr") || status=$?
   case $status in 0|2|70) ;; *) status=70 ;; esac
   if ((status != 0)); then
     rm -f -- "$out.md" "$out.model" || true

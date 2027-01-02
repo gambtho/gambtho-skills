@@ -31,9 +31,8 @@ reviewer, a subagent or a same-family substitute in its place.
 
 Options:
 
-- `--model <model>` runs only that model: a route from the list, or any
-  `github-copilot/<model>`. It is still refused when it is in an excluded family or the
-  repository's mode does not allow it.
+- `--model <model>` runs only a configured model or the exact gateway review grant.
+  It is refused if the route is not allowed by the current mode or its family is excluded.
 - `--exclude-family <family>` removes one more family, and can be repeated. Use it for a
   second reviewer that must differ from the first.
 - `--profile cold-read` runs the [cold-read](../skills/cold-read/SKILL.md) reader: Pi
@@ -106,7 +105,7 @@ review bodies, diagnostics, credentials and local paths out of published output.
 
 `claude-review.sh <prompt-file> <out-prefix>`, `codex-review.sh <prompt-file> <out-prefix>`
 and `pi-review.sh <author-family> <prompt-file> <out-prefix>`, beside the program, run it
-for a lane and name the output files. The first two assume a GPT and a Claude author;
+for a lane and name the output files. Run them from inside the worktree under review. The first two assume a GPT and a Claude author;
 `REVIEW_MODEL_AUTHOR_FAMILY` overrides that. The wrappers return the program's `0`,
 `2` or `70`, not raw provider exit codes.
 

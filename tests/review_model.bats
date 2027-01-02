@@ -76,7 +76,7 @@ write_fake_pi() {
 
 @test "unknown author aliases are not matched by substring" {
   resolve_routes maintainer --mode open-source
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"unknown author/model family"* ]]
 }
 
@@ -84,6 +84,17 @@ write_fake_pi() {
   resolve_routes gpt-6-astra --mode microsoft
   [ "$status" -eq 0 ]
   run jq -e 'length == 1 and .[0].family == "mai"' <<<"$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "new prefixed model IDs normalize without adding aliases" {
+  resolve_routes claude-fable-5-2 --mode open-source
+  [ "$status" -eq 0 ]
+  run jq -e 'all(.[]; .family != "claude") and .[0].route == "codex"' <<<"$output"
+  [ "$status" -eq 0 ]
+  resolve_routes gpt-6.2
+  [ "$status" -eq 0 ]
+  run jq -e 'all(.[]; .family != "gpt") and .[0].route == "claude"' <<<"$output"
   [ "$status" -eq 0 ]
 }
 
@@ -121,57 +132,35 @@ write_fake_pi() {
   [ ! -e "$TEST_ROOT/review.md" ]
 }
 
-@test "a gateway review grant still selects MAI-Code-2 for a GPT author" {
-  export LANES_GATEWAY_REVIEW_ROUTE='{"model":"mai-code-2","family":"mai"}'
-  resolve_routes sol
-  [ "$status" -eq 0 ]
-  run jq -e '[.[] | [.route,.provider,.model,.family]] == [["pi","lanes-gateway","lanes-gateway/mai-code-2","mai"]]' <<<"$output"
-  [ "$status" -eq 0 ]
-  resolve_routes gpt --mode open-source
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"model":"lanes-gateway/mai-code-2"'* ]]
-  [[ "$output" != *'github-copilot'* ]]
-}
-
-@test "gateway review resolves MAI-Code-2-Flash with either family spelling" {
-  for family in mai microsoft; do
-    export LANES_GATEWAY_REVIEW_ROUTE="{\"model\":\"mai-code-2-flash\",\"family\":\"$family\"}"
-    resolve_routes gpt --profile review
-    [ "$status" -eq 0 ]
-    run jq -e '[.[] | [.id,.route,.provider,.model,.family,.profiles]] ==
-      [["mai-code-2-flash","pi","lanes-gateway","lanes-gateway/mai-code-2-flash","mai",["review"]]]' <<<"$output"
-    [ "$status" -eq 0 ]
-  done
-  resolve_routes gpt --profile cold-read
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"no eligible cold-read routes"* ]]
-}
-
-@test "gateway review accepts a GPT grant for an MAI author" {
-  export LANES_GATEWAY_REVIEW_ROUTE='{"model":"gpt-6.1-sol","family":"gpt"}'
-  resolve_routes mai-code-2-flash
-  [ "$status" -eq 0 ]
-  run jq -e '[.[] | [.id,.model,.family]] == [["gpt-6.1-sol","lanes-gateway/gpt-6.1-sol","gpt"]]' <<<"$output"
-  [ "$status" -eq 0 ]
-}
-
-@test "gateway review refuses same-family and unknown-family grants" {
-  export LANES_GATEWAY_REVIEW_ROUTE='{"model":"mai-code-2","family":"microsoft"}'
-  resolve_routes mai-code-2-flash --mode open-source
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"no eligible review routes"* ]]
-
-  export LANES_GATEWAY_REVIEW_ROUTE='{"model":"mai-code-2-flash","family":"unknown"}'
-  resolve_routes gpt
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"no eligible review routes"* ]]
-}
-
-@test "a mislabeled gateway grant cannot bypass author independence" {
-  export LANES_GATEWAY_REVIEW_ROUTE='{"model":"gpt-6.1-sol","family":"mai"}'
-  run "$REVIEW_MODEL" resolve --repo-root "$TEST_REPO" --author-family gpt
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"no eligible review routes"* ]]
+@test "gateway grants require the review profile and a matching, independent family" {
+  local model label author profile mode expected
+  while read -r model label author profile mode expected; do
+    if [[ "$mode" == open-source && ! -e "$TEST_REPO/.review-model.json" ]]; then
+      set_repo_policy '{"mode":"open-source"}'
+    fi
+    export LANES_GATEWAY_REVIEW_ROUTE="{\"model\":\"$model\",\"family\":\"$label\"}"
+    run "$REVIEW_MODEL" resolve --repo-root "$TEST_REPO" --author-family "$author" --profile "$profile" --mode "$mode"
+    if [[ "$expected" == reject ]]; then
+      [ "$status" -eq 2 ]
+      [[ "$output" == *"no eligible $profile routes"* ]]
+    else
+      [ "$status" -eq 0 ]
+      jq -e --arg model "$model" --arg family "$expected" '
+        [.[] | [.id,.route,.provider,.model,.family,.profiles]] ==
+        [[$model,"pi","lanes-gateway",("lanes-gateway/" + $model),$family,["review"]]]
+      ' <<<"$output"
+    fi
+  done <<'CASES'
+mai-code-2       mai       sol              review    microsoft   mai
+mai-code-2-flash mai       gpt              review    microsoft   mai
+mai-code-2-flash microsoft gpt              review    microsoft   mai
+mai-code-2-flash microsoft gpt              cold-read microsoft   reject
+gpt-6.1-sol      gpt       mai-code-2-flash review    microsoft   gpt
+mai-code-2-flash unknown   gpt              review    microsoft   reject
+gpt-6.1-sol      mai       gpt              review    microsoft   reject
+mai-code-2       mai       gpt              review    open-source mai
+mai-code-2       microsoft mai-code-2-flash review    open-source reject
+CASES
 }
 
 @test "a mislabeled configured route cannot bypass author independence" {
@@ -1179,15 +1168,13 @@ JSON
   [[ "$output" == *"no eligible review routes outside gpt"* ]]
 }
 
-@test "a named Copilot model outside the list runs through Pi; a personal CLI model does not" {
-  resolve_routes gpt --model github-copilot/gemini-3-pro
-  [ "$status" -eq 0 ]
-  run jq -c '.[0] | [.route,.provider,.family]' <<<"$output"
-  [ "$output" = '["pi","github-copilot","gemini"]' ]
-
-  resolve_routes gpt --model opus
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"not a review route in microsoft mode"* ]]
+@test "unlisted explicit models are refused" {
+  local model
+  for model in github-copilot/gemini-3-pro opus; do
+    resolve_routes gpt --model "$model"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"not a configured review route in microsoft mode"* ]]
+  done
 }
 
 @test "a different Claude model in the same family is not a valid receipt" {

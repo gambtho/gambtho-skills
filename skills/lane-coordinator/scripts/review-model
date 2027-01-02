@@ -28,17 +28,9 @@ FAMILIES = {
     "openai": "gpt",
     "sol": "gpt",
     "astra": "gpt",
-    "gpt-6": "gpt",
-    "gpt-6-astra": "gpt",
-    "gpt-6.1-sol": "gpt",
     "claude": "claude",
     "opus": "claude",
-    "claude-opus-5.5": "claude",
-    "claude-opus-5-5": "claude",
     "mai": "mai",
-    "mai-code": "mai",
-    "mai-code-2": "mai",
-    "mai-code-2-flash": "mai",
     "gemini": "gemini",
     "grok": "grok",
     "human": "human",
@@ -113,7 +105,7 @@ def model_family(value: str) -> str | None:
 
 
 def normalize_family(value: str) -> str:
-    family = FAMILIES.get(value.strip().lower())
+    family = model_family(value)
     if family is None:
         raise ReviewModelError(f"unknown author/model family: {value}")
     return family
@@ -241,29 +233,15 @@ def load_config(path: Path) -> dict[str, Any]:
 
 
 def explicit_routes(routes: list[dict[str, Any]], model: str, mode: str) -> list[dict[str, Any]]:
-    """The configured routes for one named model, or that Copilot model when none is configured."""
     wanted = model.strip()
     matched = [
         route
         for route in routes
         if wanted in {route["id"], route["model"], route["model"].rsplit("/", 1)[-1]}
     ]
-    if matched:
-        return matched
-    family = model_family(wanted)
-    if not wanted.startswith("github-copilot/") or family in {None, "human"}:
-        raise ReviewModelError(
-            f"model {wanted} is not a review route in {mode} mode; name a configured route or a github-copilot/ model"
-        )
-    return [{
-        "id": wanted,
-        "family": family,
-        "route": "pi",
-        "executable": "pi",
-        "provider": "github-copilot",
-        "model": wanted,
-        "profiles": ["review", "cold-read"],
-    }]
+    if not matched:
+        raise ReviewModelError(f"model {wanted} is not a configured review route in {mode} mode")
+    return matched
 
 
 def candidates(
@@ -285,7 +263,7 @@ def candidates(
             raise ReviewModelError("invalid gateway review route")
         granted = grant["model"]
         name = grant["family"].strip().lower()
-        family = "mai" if name == "microsoft" else FAMILIES.get(name)
+        family = "mai" if name == "microsoft" else model_family(name)
         if (
             profile != "review"
             or not granted.strip()
@@ -866,7 +844,7 @@ def parser() -> argparse.ArgumentParser:
             "--exclude-family", action="append", default=[], metavar="FAMILY",
             help="another family the reviewer must not come from; repeatable",
         )
-        command.add_argument("--model", metavar="MODEL", help="use only this route or Copilot model")
+        command.add_argument("--model", metavar="MODEL", help="use only this configured route or gateway grant")
         command.add_argument("--profile", choices=sorted(PROFILES), default="review")
     run = next(action for action in commands.choices.values() if action.prog.endswith("run"))
     run.add_argument("--prompt-file", type=Path, required=True)

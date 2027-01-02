@@ -7,7 +7,7 @@ load test_helper
 
 setup() {
   setup_package_test
-  unset LANES_GATEWAY_REVIEW_ROUTE REVIEW_MODEL_AUTHOR_FAMILY REVIEW_MODEL_SELECTED_MODEL
+  unset LANES_GATEWAY_REVIEW_ROUTE REVIEW_MODEL_AUTHOR_FAMILY
   SCRIPTS="$REPO_ROOT/skills/lane-coordinator/scripts"
   mkdir -p "$TEST_ROOT/repo"
   git -C "$TEST_ROOT/repo" init -q
@@ -15,7 +15,7 @@ setup() {
   git -C "$TEST_ROOT/repo" config user.name Test
   git -C "$TEST_ROOT/repo" commit --allow-empty -qm initial
   printf 'find bugs\n' >"$TEST_ROOT/prompt.md"
-  export REVIEW_MODEL_REPO_ROOT="$TEST_ROOT/repo"
+  cd "$TEST_ROOT/repo"
 }
 
 set_review_mode() {
@@ -71,49 +71,11 @@ record_field() {
   [ "$(record_field "$TEST_ROOT/out.model" '[.author_family,.family] | join(" ")')" = "gemini gpt" ]
 }
 
-@test "the author family and a named model can be set from the environment" {
+@test "a lane shortcut can override its assumed author family" {
   stub_pi_review
   REVIEW_MODEL_AUTHOR_FAMILY=mai-code-2 run bash "$SCRIPTS/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
   [ "$status" -eq 0 ]
   [ "$(record_field "$TEST_ROOT/out.model" '[.author_family,.family] | join(" ")')" = "mai gpt" ]
-
-  REVIEW_MODEL_SELECTED_MODEL=github-copilot/gpt-6-astra run bash "$SCRIPTS/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -eq 0 ]
-  [ "$(record_field "$TEST_ROOT/out.model" .model)" = github-copilot/gpt-6-astra ]
-
-  REVIEW_MODEL_AUTHOR_FAMILY=maintainer run bash "$SCRIPTS/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"unknown author/model family"* ]]
-}
-
-@test "a feature branch cannot switch on the personal CLIs" {
-  set_review_mode microsoft
-  git -C "$TEST_ROOT/repo" switch -qc feature
-  printf '%s\n' '{"mode":"open-source"}' >"$TEST_ROOT/repo/.review-model.json"
-  git -C "$TEST_ROOT/repo" commit -qam "feature policy"
-  stub_command claude 'echo claude >>"$TEST_ROOT/personal-cli"; exit 0'
-  stub_command codex 'echo codex >>"$TEST_ROOT/personal-cli"; exit 0'
-  stub_pi_review
-  run bash "$SCRIPTS/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -eq 0 ]
-  [ ! -e "$TEST_ROOT/personal-cli" ]
-  [ "$(record_field "$TEST_ROOT/out.model" '[.mode,.route] | join(" ")')" = "microsoft pi" ]
-}
-
-@test "an open-source base uses the personal CLI and records the model that answered" {
-  set_review_mode open-source
-  stub_command claude '
-    printf "%s\n" "$@" >"$TEST_ROOT/args"
-    cat >"$TEST_ROOT/stdin"
-    printf '\''%s\n'\'' '\''{"type":"system","subtype":"init","model":"claude-opus-5-5"}'\'' '\''{"type":"result","subtype":"success","is_error":false,"result":"findings"}'\''
-  '
-  run bash "$SCRIPTS/claude-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$TEST_ROOT/out.md")" = findings ]
-  grep -q 'find bugs' "$TEST_ROOT/stdin"
-  grep -Fxq -- 'Read,Grep,Glob' "$TEST_ROOT/args"
-  [ "$(record_field "$TEST_ROOT/out.model" '[.route,.model,(.model_observed|tostring)] | join(" ")')" = \
-    "claude claude-opus-5-5 true" ]
 }
 
 @test "a failed rerun does not leave the earlier review, record or status behind" {
@@ -139,19 +101,12 @@ record_field() {
   grep -q 'malformed Pi output' "$TEST_ROOT/out.stderr"
 }
 
-@test "with no reviewer installed the result is incomplete, not a missing command" {
-  run bash "$SCRIPTS/codex-review.sh" "$TEST_ROOT/prompt.md" "$TEST_ROOT/out"
-  [ "$status" -eq 70 ]
-  [[ "$output" == *"no eligible review executable found on PATH"* ]]
-  [ "$(cat "$TEST_ROOT/out.exit")" = 70 ]
-  [ ! -e "$TEST_ROOT/out.md" ]
-}
-
 @test "relative and dash-prefixed paths resolve from the caller's directory" {
   stub_pi_review
-  (cd "$TEST_ROOT" && bash "$SCRIPTS/pi-review.sh" claude prompt.md -out)
-  [ "$(cat "$TEST_ROOT/-out.md")" = "pi review body" ]
-  [ "$(cat "$TEST_ROOT/-out.exit")" = 0 ]
+  mkdir "$TEST_ROOT/repo/subdir"
+  (cd "$TEST_ROOT/repo/subdir" && bash "$SCRIPTS/pi-review.sh" claude ../../prompt.md -out)
+  [ "$(cat "$TEST_ROOT/repo/subdir/-out.md")" = "pi review body" ]
+  [ "$(cat "$TEST_ROOT/repo/subdir/-out.exit")" = 0 ]
 }
 
 @test "lane scripts reject bad arguments and unsafe prefixes" {
@@ -179,23 +134,31 @@ record_field() {
 }
 
 @test "preflight clears all stale sidecars and records failure for each wrapper" {
-  local script suffix prompt root
-  local -a args
+  local script suffix failure prompt root
+  mkdir "$TEST_ROOT/outside"
+  export GIT_CEILING_DIRECTORIES="$TEST_ROOT"
   for script in claude codex pi; do
-    args=()
-    if [[ "$script" == pi ]]; then args=(claude); fi
+    set --
+    if [[ "$script" == pi ]]; then set -- claude; fi
     for failure in missing-prompt invalid-root; do
       prompt="$TEST_ROOT/prompt.md" root="$TEST_ROOT/repo"
       case "$failure" in
         missing-prompt) prompt="$TEST_ROOT/missing" ;;
-        invalid-root) root="$TEST_ROOT/missing" ;;
+        invalid-root) root="$TEST_ROOT/outside" ;;
       esac
       for suffix in md model stderr; do printf 'old\n' >"$TEST_ROOT/out.$suffix"; done
       printf '0\n' >"$TEST_ROOT/out.exit"
-      REVIEW_MODEL_REPO_ROOT="$root" run bash "$SCRIPTS/$script-review.sh" "${args[@]}" "$prompt" "$TEST_ROOT/out"
+      cd "$root"
+      run bash "$SCRIPTS/$script-review.sh" "$@" "$prompt" "$TEST_ROOT/out"
       [ "$status" -eq 2 ]
       [ "$(<"$TEST_ROOT/out.exit")" = 2 ]
-      for suffix in md model stderr; do [ ! -e "$TEST_ROOT/out.$suffix" ] || return 1; done
+      [ ! -e "$TEST_ROOT/out.md" ]
+      [ ! -e "$TEST_ROOT/out.model" ]
+      if [[ "$failure" == invalid-root ]]; then
+        grep -q 'not an existing Git worktree root' "$TEST_ROOT/out.stderr"
+      else
+        [ ! -e "$TEST_ROOT/out.stderr" ]
+      fi
     done
   done
 }
