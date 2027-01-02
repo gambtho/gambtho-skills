@@ -102,7 +102,13 @@ summarized turn, even if the summary says nothing changed.
   never merge distinct approvals.
 - A lane's draft addressed to people is rewritten in the human's voice before approval: short, plain, never verbatim.
   Posts under the human's account say "I". Check write permission before drafting, posting or resolving threads in another repo.
-- Before asking the owner to run a command, open and read the linked design if there is a plan row.
+- Before asking someone to do work by hand (including in a prompt) or saying their data, credentials
+  or setup are wrong, check the source that could prove you wrong and name it when you speak up.
+  For manual work, read the code to see what it already does. For a checklist, re-check or form, find out why
+  items are open: read a few and what the person already supplied. If a strict label or status rule keeps them
+  open, propose fixing it; ask only for what's still unknown. For wrong data, compare the actual values on both sides.
+  For a dead credential, try a second request format or read the provider's docs. For old or odd behavior, read the decision log.
+  Before asking the owner to run a command, read the linked design if there is a plan row.
   Verify setup commands, UI steps and limits in code, docs or a run on the target. Test a
   recommendation's machine or tool facts that turn; unverified facts are guesses, not blockers.
   For an owner-only squash merge, give the verified `gh pr merge <n> -R <repo> --squash --match-head-commit <sha>`
@@ -115,9 +121,6 @@ summarized turn, even if the summary says nothing changed.
 
 - First open and read the linked design, or read the owner's request for Maintenance. Use the matching `Plan:` line in
   [lane-template.md](lane-template.md): `# Goal / # Scope / # Done when / # Report location`.
-- Before writing a prompt for work a person must do by hand (a checklist, re-check or form), find out why
-  the items are open. Read a few and what the person already supplied. If a strict label or
-  status rule keeps them open, propose fixing that rule; ask the person only for what's still unknown.
 - Each limit in a prompt says what it protects; resource names match the target host's
   naming rules. Stop rules name the failures that count, never "anything".
 - Refill only from named, unblocked **Plans in flight** pieces with recorded approval for
