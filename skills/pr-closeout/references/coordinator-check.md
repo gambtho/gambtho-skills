@@ -48,19 +48,14 @@ mandatory PR review still blocks.
 
 ## Size
 
-Count added lines once per path, in this order: generated, docs, tests, then product.
-The patterns are a first pass; check any path they misfile.
+Use [`asks.py --json`](../../lane-coordinator/references/morning.md#routines-through-coordinatorpy)
+for the `size` breakdown. It counts added lines once per path, in this order: generated,
+docs, tests, then product. Flag paths the patterns misfile. A `null` size is unknown, not small.
 
-```sh
-gh pr view <n> -R <repo> --json files --jq '
-  def kind:
-    if test("(^|/)(package-lock\\.json|yarn\\.lock|pnpm-lock\\.yaml|go\\.sum|[^/]*\\.lock)$|(^|/)(dist|build|vendor)/|\\.pb\\.go$|\\.min\\.") then "generated"
-    elif test("\\.md$") then "docs"
-    elif test("_test\\.|\\.(test|spec)\\.|(^|/)tests?/|(^|/)test_") then "tests"
-    else "product" end;
-  reduce .files[] as $file ({generated: 0, docs: 0, tests: 0, product: 0};
-    .[$file.path | kind] += $file.additions)'
-```
+When `simplification_review_required` is true, require the verdict under the
+[simplification review rule](../../lane-coordinator/references/base-rules.md#before-you-tell-the-human-anything).
+Pass it to `asks.py` for the reviewed head with `--simplification-review` and include the
+verdict with the merge request.
 
 Flag tests above ~1.5× product unless each test is a distinct safety invariant, and flag
 new scripts or tools outside the lane's goal.
